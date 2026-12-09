@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-09
 
 First usable release: M1–M5 from `BUILD_SPEC.md`.
 
@@ -20,7 +20,17 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **Tested privacy guarantee** — adversarial `pnpm test:privacy` suite (unknown agents, spoofed payloads, broken policy files, stale or skewed heartbeats, crashes mid-route, concurrency, fuzzing) plus `pnpm test:privacy:mutants`, which removes each of the 11 privacy defences in turn and checks a test fails. Fixes found by it: unrecognised tiers fail closed to private (`mayRunInCloud`), prototype-safe node lookups, and cloud forwards no longer carry the dispatcher's shared secret. Docs: `docs/privacy-guarantee.md`.
 - **Durable defer queue** — crash-safe wake claims (leases, reclaimed at startup and when they expire), one idempotency key per task with dedupe of re-submitted runs at `/run`, bounded retries with exponential backoff, a `dead` state with the last error recorded, per-task TTL (`agents.<id>.deferTtlHours`) with a recorded terminal reason, graceful shutdown that releases claims, WAL + `synchronous=FULL` + `busy_timeout`. New `queue:` config section and migration `005_durable_queue.sql`. Docs: `docs/durable-queue.md`.
 - **Explainable decisions** — every `decide()` / `decideAdmission()` result carries `why`: a stable reason code plus a short sentence (e.g. `HELD_PRIVATE_MAC_OFFLINE`: "held because it's private and your Mac is offline"), with tier, presence and matched rule. Append-only `decision_audit` table (no payloads; retention via optional `audit.retentionDays` / `audit.maxRows`); `GET /status` lists why each waiting task waits; new `GET /decisions`; `ebbgate status [--json]`, `ebbgate why <taskId>`, `ebbgate decisions`; SwiftBar shows held count and top reason. Docs: `docs/explainability.md`.
-- **Five-minute setup** — `ebbgate init` writes secure defaults (every agent private, no cloud unless configured, secrets in a mode-600 `.env` and never printed), `ebbgate doctor` checks the setup with a fix hint per check, and one-command launchd install for the presence agent. `cloud:` is now optional.
+- **Five-minute setup** — `ebbgate init` writes secure defaults (every agent private, no cloud unless configured, secrets in a mode-600 `.env` and never printed; `--force` keeps existing secrets), `ebbgate doctor` checks Node, config, secrets-file permissions, dispatcher reachability and auth, presence heartbeat, Ollama, cloud runner, SQLite and Paperclip with a fix hint per check, `--json`, and a non-zero exit on failure, and one-command launchd install for the presence agent (`ebbgate agent install` infers the node from a one-node config). `cloud:` is now optional; without it, rules may not use `cloud`.
+- **`ebbgate serve`** — start the dispatcher in one command from the folder with `ebbgate.yaml` (loads `.env` beside it; `--config` / `--env` for other paths), print its listen and `/run` URLs, and shut down cleanly on SIGINT/SIGTERM. `ebbgate agent install` defaults the dispatcher URL to `server.publicUrl` from the config; `ebbgate doctor` and `ebbgate init` point at `ebbgate serve`.
+- **A working local model from `init`** — if Ollama isn't reachable, `ebbgate init` explains why it's needed and offers to install it (`brew install ollama` on macOS, the download link without Homebrew, the official install script on Linux only after an interactive yes), starts it, and offers to pull a small default model (`llama3.2`, or `--model NAME`). The model is recorded under a new optional `local:` section in `ebbgate.yaml` and used for LiteLLM's `private-fast` alias. `--yes` accepts, `--no-ollama` skips, and non-interactive runs skip with a message. `ebbgate doctor` gives the same platform-specific hints and warns when the configured model isn't pulled.
+- **From-zero getting started guide** — `docs/getting-started.md` and a short README Prerequisites block: Node, Ollama, Paperclip (including how to get `PAPERCLIP_API_KEY` and point the `http` adapter at Ebbgate), and honest time estimates.
+
+### Fixed
+
+- Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).
+- `GET` / `HEAD /run` answer `405` with `Allow: POST`, so Paperclip's `http` adapter "Test Environment" probe passes and a new agent can leave `verifying` (#19).
+- The runner shim forwards `Idempotency-Key` to the gateway (#21).
+- A better-sqlite3 load failure, such as an ABI mismatch after switching Node versions, is reported in one line with the command that fixes it (#23).
 
 ### Known gaps
 
@@ -28,4 +38,4 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - `ebbgate admit` targets an unmerged Paperclip PR; Paperclip passes no run context to admission commands yet.
 - Paperclip handshake details marked `TODO(verify-paperclip)` are untested against a live Paperclip.
 
-[0.1.0]: https://github.com/patilswapnilv/ebbgate/compare/8959091...v0.1.0
+[0.1.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.0
