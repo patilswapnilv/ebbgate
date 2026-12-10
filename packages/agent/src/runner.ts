@@ -1,5 +1,16 @@
 import { createServer, type Server } from "node:http";
 
+/**
+ * The only request headers the shim passes to the gateway: the ones the dispatcher
+ * sends on a forward. `idempotency-key` (`ebbgate-run-<root run id>`) lets the
+ * gateway recognise a re-dispatch after crash recovery. Everything else is dropped.
+ */
+export const RUNNER_FORWARDED_HEADERS = [
+  "content-type",
+  "authorization",
+  "idempotency-key",
+] as const;
+
 export interface RunnerShimOptions {
   port: number;
   gatewayUrl: string;
@@ -33,11 +44,10 @@ export function startRunnerShim(opts: RunnerShimOptions): Promise<Server> {
         }
         const body = chunks.length ? Buffer.concat(chunks) : undefined;
 
-        const headers: Record<string, string> = {
-          "content-type": incoming.headers["content-type"] ?? "application/json",
-        };
-        if (incoming.headers.authorization) {
-          headers.authorization = String(incoming.headers.authorization);
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        for (const name of RUNNER_FORWARDED_HEADERS) {
+          const value = incoming.headers[name];
+          if (typeof value === "string" && value) headers[name] = value;
         }
 
         const init: RequestInit = {

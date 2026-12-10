@@ -28,6 +28,16 @@ Ebbgate sits between [Paperclip](https://paperclip.ing) and your agent runtimes.
 4. Local/cloud: forward the original body to the chosen runner and track the run in SQLite.
 5. Defer: **persist first**, then optionally comment/label on the issue, then return `202` so Paperclip does not count a failure.
 
+### Headers on a forward
+
+The dispatcher sends a runner exactly these headers, and the local runner shim (`ebbgate runner`) passes exactly these on to the gateway, dropping all others:
+
+| Header            | Value                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `content-type`    | `application/json`                                                                                                              |
+| `authorization`   | Paperclip's bearer, for local runners only; never sent to the cloud runner                                                      |
+| `idempotency-key` | `ebbgate-run-<root run id>`, the same on a re-dispatch after crash recovery, so a runner can recognise work it already received |
+
 ## Presence
 
 Each Mac node runs `@ebbgate/agent`, which POSTs a `PresenceReport` every 30s. The dispatcher derives `available` | `busy` | `offline` (`mode=busy` or `onBattery` → busy; no report past `offlineAfterSeconds` → offline).
