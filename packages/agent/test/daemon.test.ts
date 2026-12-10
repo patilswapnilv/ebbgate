@@ -11,6 +11,7 @@ function fakeConfig(): AgentRuntimeConfig {
     gatewayUrl: "http://gateway.test",
     runnerPort: 8787,
     runnerHost: "127.0.0.1",
+    runnerTimeoutMs: 600_000,
     ollamaUrl: "http://ollama.test",
     configPath: "/tmp/ebbgate.yaml",
   };
