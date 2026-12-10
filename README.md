@@ -105,7 +105,7 @@ It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; 
    ebbgate runner          # local runner shim on :8787 (separate terminal)
    ```
 
-   It reports to the dispatcher at `server.publicUrl` from `ebbgate.yaml` by default (override with `--dispatcher URL`). `ebbgate agent uninstall` removes it.
+   It reports to the dispatcher at `server.publicUrl` from `ebbgate.yaml` by default (override with `--dispatcher URL`). `ebbgate agent uninstall` removes it. Optional menu bar toggle: the npm package ships the SwiftBar plugin; see [SwiftBar](./docs/explainability.md#swiftbar).
 
 3. **Point Paperclip at it.** Set the agent's `http` adapter to the `/run` URL `ebbgate serve` printed (`http://127.0.0.1:8790/run` by default) with `Authorization: Bearer <EG_PAPERCLIP_SECRET from .env>`. Paperclip blocks loopback addresses until you allowlist them; the exact steps are in [Getting started → Point Paperclip's `http` adapter at Ebbgate](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
 
