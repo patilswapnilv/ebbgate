@@ -1,0 +1,9 @@
+{
+  "_comment": "Paperclip http adapter 'Test Environment' probe, read from @paperclipai/server 2026.1207.0 (dist/adapters/http/test.js) and observed live: it sends HEAD to adapterConfig.url without the configured headers, with a 3 s timeout, and passes on 2xx, 405 or 501. Any other status is the warning 'Endpoint probe returned HTTP <status>.', and the agent's lifecycle verification then fails ('Execution configuration check failed').",
+  "paperclipVersion": "2026.1207.0",
+  "request": {
+    "method": "HEAD",
+    "path": "/run"
+  },
+  "acceptedStatuses": ["2xx", 405, 501]
+}

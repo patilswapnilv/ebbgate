@@ -258,7 +258,15 @@ curl -s -X PATCH \
 
 `TODO(verify-paperclip)`: the hire and PATCH endpoints and the `adapterConfig` fields above are documented. We have not yet run this exact payload against a live Paperclip to confirm a hire-or-edit of an existing first-agent works end to end with Ebbgate, including whether `timeoutMs` of 10000 is enough for a deferred `202`. The [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/) guide also says to store the webhook secret as a Paperclip secret rather than in the JSON config; the exact `secret_ref` shape for `headers` is not shown there, so this page keeps the documented plaintext-header example.
 
-Paperclip expects a **2xx** from `/run` when the wake was accepted, not when the work has finished. Ebbgate returns 2xx (including `202` when a task is deferred). If a request never lands, the agent's adapter has a **Test Environment** button that sends a `HEAD` probe; a private origin must still be on the allowlist or the real request is rejected before it connects.
+Paperclip expects a **2xx** from `/run` when the wake was accepted, not when the work has finished. Ebbgate returns 2xx (including `202` when a task is deferred).
+
+### Run the adapter test
+
+A newly hired or re-configured agent starts out `paused` and is verified before it runs. Paperclip's verification runs the adapter's **Test Environment** check, which sends a `HEAD` probe (no headers) to the adapter `url`. Ebbgate answers `HEAD` and `GET /run` with `405 Method Not Allowed` and `Allow: POST`, which Paperclip accepts. Open the agent's configuration and click **Test Environment** after you point it at Ebbgate:
+
+- **Pass** (`Endpoint responded to a HEAD probe`): the agent can run, and wakes reach Ebbgate.
+- **`Endpoint probe returned HTTP 404`**: the URL does not end in `/run`, or the dispatcher predates this probe support.
+- **Any other probe failure**: check that `ebbgate serve` is running and that the exact origin is in `PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST` (see above); the probe is subject to the same private-address rule as real requests.
 
 Admission-based environment overflow (`ebbgate admit`, proposed in [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402)) is a separate, still-unmerged path. See [`paperclip-admission.md`](./paperclip-admission.md).
 

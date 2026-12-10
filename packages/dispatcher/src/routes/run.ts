@@ -22,6 +22,12 @@ function ttl(expiresAt: string | undefined): { expiresAt?: string } {
 export function runRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
+  // Paperclip's http adapter "Test Environment" probe sends HEAD and accepts only
+  // 2xx, 405 or 501 (fixtures/paperclip/http-adapter-probe.json); a 404 leaves a
+  // new agent stuck in `verifying`. Hono answers HEAD from this GET route. No auth:
+  // the probe carries none, and the answer reveals nothing.
+  app.get("/run", (c) => c.body(null, 405, { allow: "POST" }));
+
   app.post("/run", async (c) => {
     // TODO(verify-paperclip): HMAC signing of webhook bodies — docs currently only confirm bearer.
     if (!bearerMatches(c.req.header("authorization"), c.get("config").paperclip.sharedSecret)) {
