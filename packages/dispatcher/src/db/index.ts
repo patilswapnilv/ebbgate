@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
+import { describeNativeLoadError, NativeModuleError } from "./native.js";
 
 export type Db = Database.Database;
 
@@ -29,7 +30,15 @@ export function findMigrationsDir(candidates = MIGRATION_DIR_CANDIDATES): string
  * Pass `:memory:` for tests.
  */
 export function openDb(path: string): Db {
-  const db = new Database(path);
+  let db: Db;
+  try {
+    db = new Database(path);
+  } catch (err) {
+    // better-sqlite3 loads its native addon here, on first use.
+    const friendly = describeNativeLoadError(err);
+    if (friendly) throw new NativeModuleError(friendly, { cause: err });
+    throw err;
+  }
   configureDb(db);
   migrate(db, findMigrationsDir());
   return db;
