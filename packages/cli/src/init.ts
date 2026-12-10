@@ -181,6 +181,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     const nodesRaw = await p.text({
       message: "Node id for this Mac (comma-separate to add more machines)",
       initialValue: nodeIds.join(","),
+      defaultValue: nodeIds.join(","),
       validate: (v) => {
         const parts = splitCsv(v ?? "");
         if (parts.length === 0) return "add at least one node";
@@ -209,6 +210,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     const v = await p.text({
       message: "Cloud runner URL (optional; leave blank to keep all work local)",
       placeholder: "blank = no cloud: non-private work waits for your Mac too",
+      defaultValue: "",
       validate: (raw) => {
         const s = (raw ?? "").trim();
         if (!s) return;
@@ -220,7 +222,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
       },
     });
     if (p.isCancel(v)) return cancel();
-    cloudRunner = v.trim() || undefined;
+    cloudRunner = blankToEmpty(v) || undefined;
   }
 
   const existingSecrets = readExistingSecrets(secretsPath);
@@ -236,13 +238,17 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
         message: "Paperclip API key (optional; stored only in .env, mode 600)",
       });
       if (p.isCancel(key)) return cancel();
-      paperclipApiKey = key.trim() || undefined;
+      paperclipApiKey = blankToEmpty(key) || undefined;
     }
 
     if (!opts.answers?.agents) {
       const companyId =
         opts.answers?.companyId ??
-        (await askText("Paperclip company id (optional, to list your agents)", ""));
+        (await askText(
+          "Paperclip company id (optional, to list your agents)",
+          "",
+          "blank = skip; list agents by hand next",
+        ));
       if (companyId.trim() && paperclipApiKey) {
         const listed = await listPaperclipAgents(
           paperclipApiUrl,
@@ -270,6 +276,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
         const manual = await p.text({
           message: "Non-private agents as id:tier (optional; unlisted agents stay private)",
           placeholder: "e.g. agent_research:public,agent_ops:internal",
+          defaultValue: "",
           validate: (v) => {
             if (!(v ?? "").trim()) return;
             try {
@@ -280,7 +287,8 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
           },
         });
         if (p.isCancel(manual)) return cancel();
-        if (manual.trim()) agents.push(...parseAgents(manual));
+        const manualAgents = blankToEmpty(manual);
+        if (manualAgents) agents.push(...parseAgents(manualAgents));
       }
     }
   }
@@ -430,10 +438,26 @@ function parseAgents(raw: string): Array<{ id: string; tier: Tier }> {
   return out;
 }
 
-async function askText(message: string, initialValue: string): Promise<string> {
-  const v = await p.text({ message, initialValue });
+async function askText(
+  message: string,
+  initialValue: string,
+  placeholder?: string,
+): Promise<string> {
+  // A blank submit finalizes to `defaultValue` (undefined unless set) and is echoed
+  // as `value || placeholder`, so an optional prompt needs both.
+  const v = await p.text({
+    message,
+    initialValue,
+    defaultValue: initialValue,
+    ...(placeholder ? { placeholder } : {}),
+  });
   if (p.isCancel(v)) return cancel();
-  return v ?? "";
+  return blankToEmpty(v);
+}
+
+/** Prompt answers are `undefined` when submitted blank without a default. */
+function blankToEmpty(v: string | undefined): string {
+  return (v ?? "").trim();
 }
 
 function cancel(): never {
