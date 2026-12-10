@@ -10,33 +10,35 @@ const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
 // Packs the CLI the way the Release workflow does (`pnpm pack` runs prepack and the
 // root pnpmfile's beforePacking hook) and inspects the tarball. Takes about a second.
-describe("packed ebbgate tarball", () => {
-  let dir: string;
-  let pkg: {
-    exports?: unknown;
-    devDependencies?: unknown;
-    dependencies?: Record<string, string>;
-    scripts?: Record<string, string>;
-    files?: string[];
-  };
+let dir: string;
+let pkg: {
+  version: string;
+  exports?: unknown;
+  devDependencies?: unknown;
+  dependencies?: Record<string, string>;
+  scripts?: Record<string, string>;
+};
+let readme: string;
 
-  beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), "ebbgate-pack-"));
-    execFileSync("pnpm", ["pack", "--pack-destination", dir], {
-      cwd: cliDir,
-      stdio: "pipe",
-      timeout: 60_000,
-    });
-    const tarball = readdirSync(dir).find((f) => f.endsWith(".tgz"));
-    if (!tarball) throw new Error("pnpm pack wrote no tarball");
-    execFileSync("tar", ["-xzf", tarball], { cwd: dir, timeout: 30_000 });
-    pkg = JSON.parse(readFileSync(join(dir, "package", "package.json"), "utf8"));
-  }, 90_000);
-
-  afterAll(() => {
-    rmSync(dir, { recursive: true, force: true });
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "ebbgate-pack-"));
+  execFileSync("pnpm", ["pack", "--pack-destination", dir], {
+    cwd: cliDir,
+    stdio: "pipe",
+    timeout: 60_000,
   });
+  const tarball = readdirSync(dir).find((f) => f.endsWith(".tgz"));
+  if (!tarball) throw new Error("pnpm pack wrote no tarball");
+  execFileSync("tar", ["-xzf", tarball], { cwd: dir, timeout: 30_000 });
+  pkg = JSON.parse(readFileSync(join(dir, "package", "package.json"), "utf8"));
+  readme = readFileSync(join(dir, "package", "README.md"), "utf8");
+}, 90_000);
 
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("packed package.json", () => {
   it("has no ebbgate-source export condition", () => {
     expect(JSON.stringify(pkg.exports)).not.toContain("ebbgate-source");
     expect(pkg.exports).toEqual({
@@ -61,6 +63,33 @@ describe("packed ebbgate tarball", () => {
       readFileSync(join(repoRoot, "plugins", "swiftbar", "ebbgate.30s.sh"), "utf8"),
     );
     expect(statSync(shipped).mode & 0o111).not.toBe(0);
+  });
+});
+
+describe("packed README", () => {
+  const base = "https://github.com/patilswapnilv/ebbgate/";
+  const targets = (md: string) =>
+    [...md.replace(/```[\s\S]*?```/g, "").matchAll(/\]\(([^)\s]+)/g)].map((m) => m[1]);
+
+  it("has no relative links", () => {
+    const relative = targets(readme).filter((t) => !/^(https?:|mailto:|#)/.test(t));
+    expect(relative).toEqual([]);
+  });
+
+  it("links to files that exist at the release tag's paths", () => {
+    const prefix = `${base}blob/v${pkg.version}/`;
+    const repoLinks = targets(readme).filter((t) => t.startsWith(base) && !t.includes("/issues"));
+    expect(repoLinks.length).toBeGreaterThan(5);
+    for (const link of repoLinks.filter((t) => t.startsWith(prefix))) {
+      const path = link.slice(prefix.length).split("#")[0];
+      expect(() => statSync(join(repoRoot, path)), link).not.toThrow();
+    }
+  });
+
+  it("is the repo README apart from the links", () => {
+    const source = readFileSync(join(repoRoot, "README.md"), "utf8");
+    const strip = (md: string) => md.replace(/\]\([^)]*\)/g, "]()");
+    expect(strip(readme)).toBe(strip(source));
   });
 });
 
