@@ -69,7 +69,7 @@ describe("packed package.json", () => {
 describe("packed README", () => {
   const base = "https://github.com/patilswapnilv/ebbgate/";
   const targets = (md: string) =>
-    [...md.replace(/```[\s\S]*?```/g, "").matchAll(/\]\(([^)\s]+)/g)].map((m) => m[1]);
+    [...md.replace(/```[\s\S]*?```/g, "").matchAll(/\]\(([^)\s]+)/g)].map((m) => m[1] ?? "");
 
   it("has no relative links", () => {
     const relative = targets(readme).filter((t) => !/^(https?:|mailto:|#)/.test(t));
@@ -81,7 +81,7 @@ describe("packed README", () => {
     const repoLinks = targets(readme).filter((t) => t.startsWith(base) && !t.includes("/issues"));
     expect(repoLinks.length).toBeGreaterThan(5);
     for (const link of repoLinks.filter((t) => t.startsWith(prefix))) {
-      const path = link.slice(prefix.length).split("#")[0];
+      const path = link.slice(prefix.length).split("#")[0] ?? "";
       expect(() => statSync(join(repoRoot, path)), link).not.toThrow();
     }
   });
