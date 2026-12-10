@@ -12,6 +12,11 @@ export interface TaskContextInput {
 }
 
 export interface PaperclipClient {
+  /**
+   * Set when the Paperclip API cannot be called (no API key). Callers skip
+   * wakes, comments and labels and record this as the reason instead.
+   */
+  readonly unavailable?: string;
   parseRun(body: unknown, headers: Headers): TaskContextInput;
   wakeAgent(args: {
     agentId: string;

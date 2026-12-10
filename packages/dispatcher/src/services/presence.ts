@@ -17,8 +17,10 @@ import type { Db } from "../db/index.js";
 import { type DemoWriter, logDemoDecision, logDemoPresence } from "../demo.js";
 import type { Logger } from "../logger.js";
 import type { PaperclipClient } from "../paperclip/types.js";
+import { annotateDeferral, postPendingAnnotations } from "./annotate.js";
 import type { Notifier } from "./notifier.js";
 import {
+  clearSkippedReasons,
   countPendingDeferred,
   drainDeferred,
   expiryFor,
@@ -70,6 +72,11 @@ export interface PresenceService {
   reconcileAfterRestart(): Promise<OrphanReport>;
   listNodeStatuses(): NodeStatus[];
   ensureConfiguredNodes(): void;
+  /**
+   * Post deferral comments skipped while no Paperclip key was configured.
+   * Started by `reconcileAfterRestart`; a no-op while the key is still missing.
+   */
+  retrySkippedAnnotations(): Promise<void>;
   /** Lease owner id for the deferred-queue claims this instance takes. */
   readonly owner: string;
   /**
@@ -110,6 +117,23 @@ export function createPresenceService(deps: {
   let stopping = false;
   const deferExpiry = (agentId: string, createdAt: string): string | undefined =>
     expiryFor(createdAt, config.agents[agentId]?.deferTtlHours);
+  const annotateDeps = { db, config, paperclip, logger };
+
+  /* Deferral comments skipped without a Paperclip key: one pass at a time. */
+  let annotating: Promise<void> | null = null;
+  function retrySkippedAnnotations(): Promise<void> {
+    if (stopping || paperclip.unavailable) return Promise.resolve();
+    if (annotating) return annotating;
+    annotating = Promise.resolve().then(async () => {
+      try {
+        const posted = await postPendingAnnotations(annotateDeps);
+        if (posted > 0) logger.info({ posted }, "skipped deferral comments posted");
+      } finally {
+        annotating = null;
+      }
+    });
+    return annotating;
+  }
 
   function ensureConfiguredNodes(): void {
     const at = now().toISOString();
@@ -341,17 +365,11 @@ export function createPresenceService(deps: {
         await notifier.notify("task_deferred", nodeId, `re-deferred ${run.run_id}`);
       }
       if (run.issue_id) {
-        try {
-          await paperclip.commentOnIssue(
-            run.issue_id,
-            "Ebbgate: local node dropped; deferred until a local node returns (waiting-for-local).",
-          );
-          if (config.paperclip.labelDeferred) {
-            await paperclip.addLabel(run.issue_id, "waiting-for-local");
-          }
-        } catch (err) {
-          logger.warn({ err: String(err) }, "paperclip notify on re-defer failed");
-        }
+        await annotateDeferral(annotateDeps, {
+          runId: `${run.run_id}:redecide`,
+          issueId: run.issue_id,
+          body: "Ebbgate: local node dropped; deferred until a local node returns (waiting-for-local).",
+        });
       }
       return;
     }
@@ -465,12 +483,15 @@ export function createPresenceService(deps: {
     listNodeStatuses,
     drain,
     recoverInterrupted,
+    retrySkippedAnnotations,
     owner,
 
     async shutdown(opts: { graceMs?: number } = {}): Promise<ShutdownReport> {
       stopping = true;
       const graceMs = opts.graceMs ?? config.queue.shutdownGraceSeconds * 1000;
-      const inFlight = [draining, recovering].filter((p): p is Promise<void> => p !== null);
+      const inFlight = [draining, recovering, annotating].filter(
+        (p): p is Promise<void> => p !== null,
+      );
       let timedOut = false;
       if (inFlight.length > 0) {
         let timer: NodeJS.Timeout | undefined;
@@ -517,6 +538,16 @@ export function createPresenceService(deps: {
         );
       }
       await recoverInterrupted();
+      if (!paperclip.unavailable) {
+        const cleared = clearSkippedReasons(db);
+        if (cleared > 0) {
+          logger.info({ tasks: cleared }, "Paperclip key configured; skipped calls are retried");
+        }
+        // In the background: comments must not hold up listening.
+        void retrySkippedAnnotations().catch((err: unknown) => {
+          logger.warn({ err: String(err) }, "posting skipped deferral comments failed");
+        });
+      }
       return report;
     },
 

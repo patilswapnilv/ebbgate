@@ -44,6 +44,7 @@ export interface DeferredRow {
   expires_at: string | null;
   terminal_reason: string | null;
   finished_at: string | null;
+  annotation_pending: string | null;
 }
 
 /** How long a `waking` claim is held before it is considered abandoned (crash, restart). */
@@ -191,6 +192,68 @@ export function listDeadLetters(db: Db, limit = 50): DeferredRow[] {
       `SELECT * FROM deferred WHERE status = 'dead' ORDER BY finished_at DESC, id DESC LIMIT ?`,
     )
     .all(limit) as DeferredRow[];
+}
+
+/** `last_error` for a task whose Paperclip calls were skipped. */
+export function skippedReason(unavailable: string): string {
+  return `skipped: ${unavailable}; retried once a key is configured`;
+}
+
+/**
+ * Degraded mode: remember the deferral comment that could not be posted and
+ * record why on the row. Only touches a task that is still held.
+ */
+export function markAnnotationPending(
+  db: Db,
+  runId: string,
+  body: string,
+  unavailable: string,
+): boolean {
+  return (
+    db
+      .prepare(
+        `UPDATE deferred SET annotation_pending = ?, last_error = ?
+         WHERE run_id = ? AND status IN ('pending', 'waking')`,
+      )
+      .run(body, skippedReason(unavailable), runId).changes === 1
+  );
+}
+
+/** Held tasks with a deferral comment still owed to their issue, oldest first. */
+export function listPendingAnnotations(db: Db): DeferredRow[] {
+  return db
+    .prepare(
+      `SELECT * FROM deferred WHERE annotation_pending IS NOT NULL
+         AND status IN ('pending', 'waking') AND issue_id IS NOT NULL
+       ORDER BY created_at ASC, id ASC`,
+    )
+    .all() as DeferredRow[];
+}
+
+/**
+ * Take the owed comment off a row before posting it. Only one caller wins, so
+ * the comment is posted at most once; a failed post is logged, not retried
+ * (the same single attempt a deferral gets when the key is present).
+ */
+export function takePendingAnnotation(db: Db, id: number): boolean {
+  return (
+    db
+      .prepare(
+        `UPDATE deferred SET annotation_pending = NULL
+         WHERE id = ? AND annotation_pending IS NOT NULL`,
+      )
+      .run(id).changes === 1
+  );
+}
+
+/** A key is configured now: drop the "skipped" reasons recorded without one. */
+export function clearSkippedReasons(db: Db): number {
+  return db
+    .prepare(
+      `UPDATE deferred SET last_error = NULL
+       WHERE status IN ('pending', 'waking') AND last_error LIKE 'skipped: %'`,
+    )
+    .run().changes;
 }
 
 function leaseExpiry(at: Date, leaseMs: number): string {
@@ -411,6 +474,26 @@ export async function drainDeferred(args: {
     primaryForIssue.set(issueKey, row.id);
     coveredBy.set(row.id, []);
     toWake.push(row);
+  }
+
+  if (paperclip.unavailable) {
+    // Nothing is claimed, so no attempt is spent: the tasks stay pending and are
+    // woken by the first drain after a restart with a key.
+    const reason = skippedReason(paperclip.unavailable);
+    const mark = db.prepare(
+      `UPDATE deferred SET last_error = ?
+       WHERE id = ? AND status = 'pending' AND last_error IS NOT ?`,
+    );
+    let marked = 0;
+    for (const row of toWake) {
+      for (const id of [row.id, ...(coveredBy.get(row.id) ?? [])]) {
+        marked += mark.run(reason, id, reason).changes;
+      }
+    }
+    if (marked > 0) {
+      logger.warn({ tasks: marked, reason: paperclip.unavailable }, "deferred wakes skipped");
+    }
+    return result;
   }
 
   const succeed = db.transaction((row: DeferredRow, at: string) => {

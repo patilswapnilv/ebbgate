@@ -95,7 +95,12 @@ export const configSchema = z
     paperclip: z
       .object({
         apiUrl: z.url(),
-        apiKey: z.string().min(1),
+        /**
+         * Optional at load time (see `OPTIONAL_ENV_PATHS`). Without it the
+         * dispatcher runs degraded: deferrals still persist, but comments, labels
+         * and wakes are skipped with a recorded reason until a key is configured.
+         */
+        apiKey: z.string().min(1).optional(),
         sharedSecret: secretSchema,
         /**
          * Also add a `waiting-for-local` label to deferred issues. Off by default:
@@ -392,6 +397,25 @@ function validateNoCloudRunner(policies: readonly PolicyRule[]): ConfigIssue[] {
 /* Loading                                                             */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Config keys whose `${VAR}` may be unset: the key is then left out instead of
+ * failing the load. Only keys the dispatcher can run without belong here.
+ */
+export const OPTIONAL_ENV_PATHS: ReadonlySet<string> = new Set(["paperclip.apiKey"]);
+
+function unsetPath(value: unknown, path: string): void {
+  const keys = path.split(".");
+  const last = keys.pop();
+  let cur: unknown = value;
+  for (const k of keys) {
+    if (cur === null || typeof cur !== "object") return;
+    cur = (cur as Record<string, unknown>)[k];
+  }
+  if (last && cur !== null && typeof cur === "object") {
+    delete (cur as Record<string, unknown>)[last];
+  }
+}
+
 /** Validate an already-parsed config object. Throws `ConfigError`. */
 export function parseConfig(
   raw: unknown,
@@ -399,7 +423,9 @@ export function parseConfig(
 ): EbbgateConfig {
   const missing: ConfigIssue[] = [];
   const interpolated = interpolateEnv(raw, env, [], missing);
-  if (missing.length > 0) throw new ConfigError(missing);
+  const required = missing.filter((i) => !OPTIONAL_ENV_PATHS.has(i.path));
+  if (required.length > 0) throw new ConfigError(required);
+  for (const i of missing) unsetPath(interpolated, i.path);
 
   const result = configSchema.safeParse(interpolated);
   if (!result.success) {

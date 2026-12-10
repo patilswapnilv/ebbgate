@@ -525,7 +525,9 @@ async function checkPaperclip(ctx: Context): Promise<CheckResult> {
       id: "paperclip",
       title,
       status: "warn",
-      message: "skipped: PAPERCLIP_API_KEY not configured",
+      message:
+        "PAPERCLIP_API_KEY not configured: `ebbgate serve` still queues deferred tasks, " +
+        "but skips issue comments and wakes until it is set",
       fix: "add PAPERCLIP_API_KEY to .env (Paperclip → Settings → API keys)",
     };
   }

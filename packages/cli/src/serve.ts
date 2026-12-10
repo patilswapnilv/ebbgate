@@ -155,6 +155,7 @@ export async function startServe(args: string[], opts: ServeOptions = {}): Promi
   write(`  config: ${paths.configPath}`);
   write(`  env:    ${paths.envFile ?? "(process environment only)"}`);
   write(`  Paperclip http adapter → ${url}/run`);
+  for (const warning of server.warnings) write(`WARN ${warning}`);
   write("  stop with Ctrl-C");
 
   const signals = opts.signals ?? process;
