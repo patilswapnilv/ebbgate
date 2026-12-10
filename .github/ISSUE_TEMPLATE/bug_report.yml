@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in Ebbgate doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For a security problem (a secret leaking, private work reaching the cloud), don't open an issue: use **Security → Report a vulnerability** instead (see SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The command you ran, what you expected, and what you got. Paste exact error output.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`ebbgate doctor --json` output"
+      description: Run it in the folder with ebbgate.yaml. It never prints secret values, but check before pasting.
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ebbgate version or commit
+      placeholder: "0.1.0, or the git commit for a checkout"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "macOS 15.2 / Ubuntu 24.04 / Windows 11"
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      description: "Output of `node --version`."
+      placeholder: v22.12.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run Ebbgate
+      options:
+        - npx ebbgate
+        - npm install -g ebbgate
+        - From a git checkout (pnpm)
+        - Docker Compose example
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: paperclip
+    attributes:
+      label: Paperclip version (if relevant)
+      description: "From Paperclip's /api/health."
