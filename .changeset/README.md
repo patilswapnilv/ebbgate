@@ -3,7 +3,13 @@
 Only the `ebbgate` npm package (`packages/cli`) is published; the `@ebbgate/*`
 workspace packages are private and bundled into it.
 
-- Add a changeset with every user-visible change: `pnpm changeset` (pick `ebbgate`).
+- **Until `v0.1.0` is tagged, do not add changesets.** The package already says
+  `0.1.0`, so any pending changeset would make `pnpm version-packages` bump it to
+  0.1.1 or 0.2.0. Add user-visible changes to the `[0.1.0]` section of
+  `CHANGELOG.md` by hand instead. The "before the first release" block in
+  `packages/cli/test/release.test.ts` enforces this.
+- After `v0.1.0` is tagged: delete that test block, then add a changeset with every
+  user-visible change: `pnpm changeset` (pick `ebbgate`).
 - To cut a release: `pnpm version-packages` in a PR, merge it, then tag `vX.Y.Z`
   (or run the **Release** workflow manually). The workflow publishes to npm with the
   `NPM_TOKEN` repository secret.
