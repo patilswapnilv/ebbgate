@@ -161,7 +161,7 @@ ebbgate serve     # the dispatcher; leave it running in its own terminal
 
 Once the package is on npm, the same commands are `npx ebbgate init`, `npx ebbgate doctor` and `npx ebbgate serve`, with no clone.
 
-`init` also offers the Ollama install and model pull from step 2 if you skipped it. `serve` loads `ebbgate.yaml` and the `.env` next to it, prints the URL it listens on and the `/run` URL for Paperclip, and stops cleanly on Ctrl-C.
+`init` also offers the Ollama install and model pull from step 2 if you skipped it. `serve` loads `ebbgate.yaml` and the `.env` next to it, prints the URL it listens on and the `/run` URL for Paperclip, and stops cleanly on Ctrl-C. In a terminal its logs are human-readable; piped, or with `--json-logs`, they are pino JSON on stdout. If the dispatcher and the runner are on the same machine, `ebbgate serve --with-runner` starts the runner shim too, so there is no separate `ebbgate runner` terminal. Local runs still need the OpenClaw gateway it forwards to (`--gateway URL`, default `http://127.0.0.1:18789/paperclip`); `serve` warns if nothing answers there.
 
 The Quickstart then has you install the presence agent on a Mac (`ebbgate agent install`, which by default reports to `server.publicUrl` from `ebbgate.yaml`) and point Paperclip at Ebbgate. The next section is that last step in more detail.
 

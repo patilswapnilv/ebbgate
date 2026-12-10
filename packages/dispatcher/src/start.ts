@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { dirname, resolve } from "node:path";
 import { loadConfig } from "@ebbgate/core";
+import type { DestinationStream } from "pino";
 import { createApp } from "./app.js";
 import { openDb } from "./db/index.js";
 import { createLogger } from "./logger.js";
@@ -20,13 +21,19 @@ export function ensureDbDir(dbPath: string): void {
 /** A listening dispatcher. `shutdown()` stops it gracefully (idempotent). */
 export type DispatcherServer = Server & { shutdown(): Promise<void> };
 
+export interface StartOptions {
+  /** Where logs go. Defaults to pino JSON on stdout. */
+  logDestination?: DestinationStream;
+}
+
 /** Start the dispatcher from an environment. Resolves once it is listening. */
 export async function startDispatcher(
   env: NodeJS.ProcessEnv = process.env,
+  opts: StartOptions = {},
 ): Promise<DispatcherServer> {
   const configPath = resolve(env.EBBGATE_CONFIG ?? "ebbgate.yaml");
   const config = loadConfig(readFileSync(configPath, "utf8"), env);
-  const logger = createLogger(env.LOG_LEVEL ?? "info");
+  const logger = createLogger(env.LOG_LEVEL ?? "info", opts.logDestination);
 
   const dbPath = resolve(env.EBBGATE_DB ?? "./data/ebbgate.db");
   ensureDbDir(dbPath);
@@ -106,11 +113,14 @@ export function formatStartupError(err: unknown): string {
 export async function runMain(
   env: NodeJS.ProcessEnv = process.env,
   writeErr: (line: string) => void = (line) => process.stderr.write(`${line}\n`),
+  opts: StartOptions = {},
 ): Promise<{ code: 0; server: DispatcherServer } | { code: 1 }> {
   try {
-    return { code: 0, server: await startDispatcher(env) };
+    return { code: 0, server: await startDispatcher(env, opts) };
   } catch (err) {
     writeErr(formatStartupError(err));
     return { code: 1 };
   }
 }
+
+export { createPrettyDestination } from "./logger.js";
