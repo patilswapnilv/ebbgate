@@ -35,7 +35,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 ### Known gaps
 
 - npm publish has not happened yet.
-- `ebbgate admit` targets an unmerged Paperclip PR; Paperclip passes no run context to admission commands yet.
+- `ebbgate admit` is experimental: it targets an unmerged Paperclip PR (paperclipai/paperclip#17402), and Paperclip passes no run context to admission commands yet.
 - Paperclip handshake details marked `TODO(verify-paperclip)` are untested against a live Paperclip.
 
 [0.1.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.0

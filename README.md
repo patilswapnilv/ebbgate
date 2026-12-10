@@ -198,16 +198,16 @@ Auth, redaction, and invariants: [`docs/security.md`](./docs/security.md).
 
 ## Roadmap
 
-| Milestone                    | Status                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| M1 Core + policy             | done                                                                                      |
-| M2 Dispatcher                | done                                                                                      |
-| M3 Presence agent + SwiftBar | done                                                                                      |
-| M4 Init + compose            | done                                                                                      |
-| M5 Docs + `EG_DEMO`          | done                                                                                      |
-| v0.1.0                       | M1–M5 on `main`, `ebbgate demo`, `ebbgate admit`, npm package `ebbgate` (publish pending) |
-| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                      |
-| Later                        | Windows/Linux agents, menu-bar app, multi-user auth, more orchestrators                   |
+| Milestone                    | Status                                                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| M1 Core + policy             | done                                                                                                                          |
+| M2 Dispatcher                | done                                                                                                                          |
+| M3 Presence agent + SwiftBar | done                                                                                                                          |
+| M4 Init + compose            | done                                                                                                                          |
+| M5 Docs + `EG_DEMO`          | done                                                                                                                          |
+| v0.1.0                       | In preparation on `develop`: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package `ebbgate` (not published yet) |
+| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                                                          |
+| Later                        | Full Linux presence (service install, idle detection), Windows agent, menu-bar app, multi-user auth, more orchestrators       |
 
 Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
 
@@ -218,7 +218,7 @@ pnpm install
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
-User-visible change? Add a changeset: `pnpm changeset`. Releases are published from the **Release** workflow (tag `v*` or manual run); see [`.changeset/README.md`](./.changeset/README.md).
+Branch from `develop` and open your PR against `develop`. User-visible change? Until `v0.1.0` is tagged, add a line to the `[0.1.0]` section of [`CHANGELOG.md`](./CHANGELOG.md) instead of a changeset; after that, use `pnpm changeset`. Releases are published from the **Release** workflow (tag `v*` or manual run); see [`.changeset/README.md`](./.changeset/README.md).
 
 - One milestone-sized change at a time; keep `@ebbgate/core` free of I/O.
 - Never invent Paperclip API shapes — fixtures + `TODO(verify-paperclip)` if unsure.
