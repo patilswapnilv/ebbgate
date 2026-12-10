@@ -31,6 +31,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - `GET` / `HEAD /run` answer `405` with `Allow: POST`, so Paperclip's `http` adapter "Test Environment" probe passes and a new agent can leave `verifying` (#19).
 - The runner shim forwards `Idempotency-Key` to the gateway (#21).
 - A better-sqlite3 load failure, such as an ABI mismatch after switching Node versions, is reported in one line with the command that fixes it (#23).
+- The npm package ships the SwiftBar plugin, and its `package.json` no longer lists the private `@ebbgate/*` packages or the source-only `ebbgate-source` export condition (#48).
 
 ### Known gaps
 

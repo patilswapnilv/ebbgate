@@ -17,6 +17,7 @@ Guidance for coding agents (Cursor, Claude Code, Codex) working on Ebbgate.
 ## Workspace packages
 
 - **Every package must resolve from source for typecheck and tests.** CI runs `pnpm typecheck` and `pnpm test` before `pnpm build`, so `dist/` does not exist yet. Each package's `package.json` `exports["."]` starts with `"ebbgate-source": "./src/index.ts"` (as in `packages/core`), each `tsconfig.build.json` sets `"customConditions": []`, and `vitest.config.ts` aliases every `@ebbgate/*` package to its `src/index.ts`.
+- The packed `ebbgate` manifest drops the `ebbgate-source` condition, `devDependencies` and `scripts` in the root `.pnpmfile.cjs` (`beforePacking`), so the checked-in manifests keep them. `packages/cli/test/pack.test.ts` packs the CLI and checks the result.
 - Verify the CI order from a clean tree: `rm -rf packages/*/dist && pnpm lint && pnpm typecheck && pnpm test && pnpm build`.
 
 ## Patterns that already exist (reuse them, do not reinvent)
