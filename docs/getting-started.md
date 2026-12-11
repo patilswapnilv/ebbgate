@@ -311,13 +311,13 @@ Work through FAIL lines until they are gone. `doctor` checks Node, the config, `
 
 ## Time, at a glance
 
-| Step                                          | Rough time        | Notes                                                                           |
-| --------------------------------------------- | ----------------- | ------------------------------------------------------------------------------- |
-| Node.js 24.11+ and pnpm                       | ~5 minutes        | Required by Paperclip; also covers Ebbgate                                      |
-| Ollama + a model                              | ~10–30 minutes    | Almost all of this is the model download                                        |
-| Paperclip + API key                           | ~15–30 minutes    | Biggest unknown; not timed here                                                 |
-| Ebbgate (init, doctor, serve, agent, adapter) | ~5–10 minutes     | Plus ~3–5 minutes to clone and build, until the package is on npm               |
-| **Total from a clean machine**                | **about an hour** | The README "Quickstart (5 minutes)" starts after these prerequisites            |
+| Step                                          | Rough time        | Notes                                                                                |
+| --------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------ |
+| Node.js 24.11+ and pnpm                       | ~5 minutes        | Required by Paperclip; also covers Ebbgate                                           |
+| Ollama + a model                              | ~10–30 minutes    | Almost all of this is the model download                                             |
+| Paperclip + API key                           | ~15–30 minutes    | Biggest unknown; not timed here                                                      |
+| Ebbgate (init, doctor, serve, agent, adapter) | ~5–10 minutes     | Plus ~3–5 minutes to clone and build, until the package is on npm                    |
+| **Total from a clean machine**                | **about an hour** | The README "Quickstart (5 minutes)" starts after these prerequisites                 |
 | Playground (`ebbgate try`) or demo            | under 5 minutes   | No Paperclip, OpenClaw, config, or keys; CI asserts a completed try task under 5 min |
 
 ## Official sources
