@@ -170,6 +170,14 @@ Once the package is on npm, the same commands are `npx ebbgate init`, `npx ebbga
 
 `init` also offers the Ollama install and model pull from step 2 if you skipped it. `serve` loads `ebbgate.yaml` and the `.env` next to it, prints the URL it listens on and the `/run` URL for Paperclip, and stops cleanly on Ctrl-C.
 
+To check the dispatcher before Paperclip is connected, submit a task from the same folder:
+
+```bash
+ebbgate task add "summarise my notes"             # --agent ID, --label L (repeatable), --dispatcher URL
+```
+
+It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` lets you try `match.label` rules locally; real Paperclip does not send labels.
+
 The Quickstart then has you install the presence agent on a Mac (`ebbgate agent install`, which by default reports to `server.publicUrl` from `ebbgate.yaml`) and point Paperclip at Ebbgate. The next section is that last step in more detail.
 
 ## Point Paperclip's `http` adapter at Ebbgate
