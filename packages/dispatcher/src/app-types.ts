@@ -22,6 +22,12 @@ export type AppVariables = {
    * unless the operator explicitly opts in.
    */
   simulateAllowed: boolean;
+  /**
+   * True only for an actual playground (`ebbgate try` / in-process demo).
+   * A production dispatcher with EG_DEMO=1 allows simulate but is not a
+   * playground — `/healthz` must not advertise `playground: true` there.
+   */
+  playground: boolean;
 };
 
 export type AppEnv = { Variables: AppVariables };

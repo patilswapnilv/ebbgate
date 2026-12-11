@@ -156,13 +156,18 @@ export interface RunOutcome {
 /** Latest finished/interrupted row for a task id (matches derived ids). */
 export function getRunOutcome(db: Db, taskId: string): RunOutcome | null {
   const base = baseTaskId(taskId);
+  // Prefix match must be literal: SQL LIKE treats `_` as any character, so
+  // `run_1` would incorrectly match `run-1:cloud`. Compare the prefix with
+  // substr instead.
   const row = db
     .prepare(
       `SELECT status, http_status FROM runs
-       WHERE run_id = ? OR run_id LIKE ? || ':%'
+       WHERE run_id = ?
+          OR (length(run_id) > length(?) + 1
+              AND substr(run_id, 1, length(?) + 1) = ? || ':')
        ORDER BY started_at DESC, run_id DESC LIMIT 1`,
     )
-    .get(base, base) as { status: RunStatus; http_status: number | null } | undefined;
+    .get(base, base, base, base) as { status: RunStatus; http_status: number | null } | undefined;
   if (!row || row.status === "running") return null;
   return { status: row.status, httpStatus: row.http_status };
 }

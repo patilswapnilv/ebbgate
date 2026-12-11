@@ -116,6 +116,10 @@ export function runRoutes(): Hono<AppEnv> {
     logDemoDecision(c.get("demo"), { task, tier, nodes, decision });
 
     if (decision.action === "defer") {
+      // CLI-origin tasks (`wakeReason: ebbgate_cli`) have no Paperclip issue/agent
+      // to wake; drain re-dispatches the stored payload instead.
+      const resumeVia =
+        input.wakeReason === "ebbgate_cli" ? ("replay" as const) : ("wake" as const);
       // Persist first, then notify Paperclip / notifier (invariant 3).
       const persisted = persistDeferred(db, {
         runId: task.runId,
@@ -126,6 +130,7 @@ export function runRoutes(): Hono<AppEnv> {
         reason: decision.reason,
         payload: body,
         createdAt: decidedAt,
+        resumeVia,
         ...ttl(expiryFor(decidedAt, config.agents[task.agentId]?.deferTtlHours)),
       });
       if (!persisted.created) {

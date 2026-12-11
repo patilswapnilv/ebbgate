@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -5,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type EbbgateConfig, parseConfig, resolveTier } from "@ebbgate/core";
 import { createApp } from "./app.js";
-import { openDb } from "./db/index.js";
+import { type Db, openDb } from "./db/index.js";
 import {
   createDemoPaperclip,
   DEMO_NODE_TOKEN,
@@ -13,6 +14,7 @@ import {
   DEMO_SECRET,
 } from "./demo-scenario.js";
 import { createLogger } from "./logger.js";
+import type { PaperclipClient } from "./paperclip/types.js";
 import { listen } from "./serve.js";
 import type { Notifier } from "./services/notifier.js";
 
@@ -271,6 +273,79 @@ function startOllamaRunner(
   });
 }
 
+/**
+ * Demo Paperclip fake plus the missing link for the playground: when drain
+ * wakes an agent, re-POST the held payload to `/run` (new run id, same issue)
+ * so away → task add → back actually runs the deferred prompt locally.
+ */
+function createTryPaperclip(
+  db: Db,
+  dispatcherRef: { url: string },
+  fetchFn: typeof fetch,
+  write: (line: string) => void,
+): PaperclipClient & { wakes: Array<{ agentId: string; issueId?: string }> } {
+  const base = createDemoPaperclip(write);
+  return {
+    ...base,
+    async wakeAgent(args) {
+      await base.wakeAgent(args);
+      const url = dispatcherRef.url;
+      if (!url) return;
+      // Prefer the covering deferred row for this issue (payload still readable
+      // after succeed() marks it done — same row, terminal status).
+      const row = (
+        args.issueId
+          ? db
+              .prepare(
+                `SELECT payload_json, agent_id FROM deferred
+                 WHERE issue_id = ? ORDER BY id DESC LIMIT 1`,
+              )
+              .get(args.issueId)
+          : db
+              .prepare(
+                `SELECT payload_json, agent_id FROM deferred
+                 WHERE agent_id = ? ORDER BY id DESC LIMIT 1`,
+              )
+              .get(args.agentId)
+      ) as { payload_json: string; agent_id: string } | undefined;
+      if (!row) return;
+      let payload: Record<string, unknown>;
+      try {
+        payload = JSON.parse(row.payload_json) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      const resumeId = `run-try-resume-${randomUUID().slice(0, 8)}`;
+      const body = {
+        ...payload,
+        runId: resumeId,
+        agentId: args.agentId || row.agent_id,
+      };
+      // Fire after the drain marks the row done (microtask), matching runDemo.
+      queueMicrotask(() => {
+        void fetchFn(`${url}/run`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${DEMO_SECRET}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(30_000),
+        })
+          .then(async (res) => {
+            await res.arrayBuffer();
+            write(
+              `  ↻ try: re-ran deferred ${args.issueId ?? args.agentId} as ${resumeId} (HTTP ${res.status})`,
+            );
+          })
+          .catch((err) => {
+            write(`  ↻ try: re-run failed: ${String(err).slice(0, 120)}`);
+          });
+      });
+    },
+  };
+}
+
 function writeEnvFile(stateDir: string): string {
   mkdirSync(stateDir, { recursive: true });
   const envPath = join(stateDir, ".env");
@@ -351,7 +426,9 @@ export async function startTry(opts: TryOptions = {}): Promise<TryHandle> {
 
   const envPath = writeEnvFile(stateDir);
   const db = openDb(":memory:");
-  const paperclip = createDemoPaperclip();
+  // Dispatcher URL is filled in after listen; wake re-submits need it.
+  const dispatcherRef: { url: string } = { url: "" };
+  const paperclip = createTryPaperclip(db, dispatcherRef, fetchFn, write);
   const notifier: Notifier = { notify: async () => {} };
   const { app, tick, presence } = createApp({
     config: configRef,
@@ -361,6 +438,7 @@ export async function startTry(opts: TryOptions = {}): Promise<TryHandle> {
     logger: createLogger("silent"),
     fetch: fetchFn,
     demo: true,
+    playground: true,
     demoWrite: write,
   });
 
@@ -370,6 +448,7 @@ export async function startTry(opts: TryOptions = {}): Promise<TryHandle> {
     maxBodyBytes: configRef.server.maxBodyBytes,
   });
   const dispatcherUrl = listenUrl(dispatcher, host);
+  dispatcherRef.url = dispatcherUrl;
 
   const sendPresence = async () => {
     const res = await fetchFn(`${dispatcherUrl}/presence`, {

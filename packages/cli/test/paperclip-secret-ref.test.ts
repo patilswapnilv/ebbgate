@@ -94,6 +94,18 @@ describe("paperclip-secret-ref helpers", () => {
     expect(adapterConfigLeaksSharedSecret(config, SECRET)).toBe(false);
     expect(JSON.stringify(config)).not.toContain(SECRET);
     expect(JSON.stringify(config)).not.toContain("Bearer ");
+    // Adapter timeout covers the dispatcher runner bound + margin (not 10s).
+    expect(config.timeoutMs).toBe(10 * 60 * 1000 + 30_000);
+  });
+
+  it("derives adapter timeout from an explicit runnerTimeoutMs", () => {
+    expect(
+      buildHttpAdapterConfigWithSecretRef({
+        url: "http://127.0.0.1:8790/run",
+        secretId: SECRET_ID,
+        runnerTimeoutMs: 60_000,
+      }).timeoutMs,
+    ).toBe(90_000);
   });
 
   it("rejects a non-UUID secretId", () => {

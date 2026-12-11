@@ -123,6 +123,57 @@ async function serveStartStop(publicUrl) {
   }
 }
 
+/**
+ * `ebbgate try` stays up until SIGINT/SIGTERM. Start it async, wait for the
+ * playground healthz (and Next: line), then stop it — same pattern as serve.
+ */
+async function tryStartStop() {
+  const cliJs = join(root, "node_modules", "ebbgate", "dist", "cli.js");
+  const port = await freePort();
+  const child = spawn(process.execPath, [cliJs, "try", "--echo", "--port", String(port)], {
+    cwd: root,
+    env: { ...process.env, CI: "true", HOME: join(root, ".try-home") },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk;
+  });
+
+  const exited = new Promise((resolve) =>
+    child.once("exit", (code, signal) => resolve({ code, signal })),
+  );
+  const publicUrl = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHealthz(publicUrl, 30_000);
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline && !/Next:|playground|dispatcher/.test(output)) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!/ebbgate try|playground|dispatcher/.test(output)) {
+      throw new Error(`try started but never printed playground banner:\n${output}`);
+    }
+  } catch (err) {
+    child.kill("SIGTERM");
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 5_000))]);
+    throw new Error(`${err instanceof Error ? err.message : err}\n--- try output ---\n${output}`);
+  }
+
+  child.kill("SIGTERM");
+  const result = await Promise.race([
+    exited,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("try did not exit after SIGTERM")), 15_000),
+    ),
+  ]);
+  if (result.code !== 0 && result.signal !== "SIGTERM") {
+    throw new Error(`try exited code=${result.code} signal=${result.signal}\n${output}`);
+  }
+}
+
 try {
   run(npm, ["init", "-y"]);
   run(npm, ["install", tarball], { timeout: 180_000 });
@@ -169,12 +220,9 @@ try {
 
   if (helpListsTry()) {
     console.log("release-tarball-smoke: try");
-    run(npx, ["ebbgate", "try"], { timeout: 180_000 });
+    await tryStartStop();
   } else {
-    // TODO(#30 / #46): cover `ebbgate try` here once the playground command lands.
-    console.log(
-      "release-tarball-smoke: TODO — add `ebbgate try` to this smoke when the command exists (#30)",
-    );
+    console.log("release-tarball-smoke: try not listed in --help; skipping");
   }
 
   console.log("release-tarball-smoke: ok");

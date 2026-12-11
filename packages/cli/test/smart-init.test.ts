@@ -68,7 +68,8 @@ describe("presenceMethod", () => {
     expect(presenceMethod("darwin").machine).toBe("Mac");
     expect(presenceMethod("linux").summary).toMatch(/Linux.*mode-only/i);
     expect(presenceMethod("linux").machine).toBe("machine");
-    expect(presenceMethod("linux").installStep("mini")).toMatch(/agent run/);
+    expect(presenceMethod("linux").installStep("mini")).toMatch(/EBBGATE_NODE=mini/);
+    expect(presenceMethod("linux").installStep("mini")).toMatch(/agent run --node mini/);
     expect(presenceMethod("darwin").installStep("mini")).toMatch(/agent install/);
   });
 });

@@ -139,7 +139,8 @@ jobs:
 
   publish:
     needs: [gate, verify]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Tag push only: a workflow_dispatch on a tag ref must never publish.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -171,13 +172,13 @@ jobs:
           # in packages/cli publishConfig; keep the env for clarity.
           NPM_CONFIG_PROVENANCE: "true"
       - name: Pack tarball for GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: |
           mkdir -p /tmp/pack
           pnpm --filter ebbgate pack --pack-destination /tmp/pack
-      # GitHub Release is tag-only (never from workflow_dispatch).
+      # GitHub Release is tag push only (never from workflow_dispatch).
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

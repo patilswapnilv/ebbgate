@@ -56,7 +56,7 @@ export function presenceMethod(platform: NodeJS.Platform): PresenceMethod {
       summary: "Linux mode-only (`ebbgate agent run` / `serve --with-agent`)",
       machine: "machine",
       installStep: (nodeId) =>
-        `ebbgate agent run --node ${nodeId}         mode-only presence (or serve --with-agent)`,
+        `EBBGATE_NODE=${nodeId} ebbgate agent run --node ${nodeId}   mode-only presence (or serve --with-agent)`,
     };
   }
   return {
@@ -64,7 +64,7 @@ export function presenceMethod(platform: NodeJS.Platform): PresenceMethod {
     summary: `${platform}: no presence agent yet; run \`ebbgate agent run\` in mode-only`,
     machine: "machine",
     installStep: (nodeId) =>
-      `ebbgate agent run --node ${nodeId}         mode-only presence (limited on this OS)`,
+      `EBBGATE_NODE=${nodeId} ebbgate agent run --node ${nodeId}   mode-only presence (limited on this OS)`,
   };
 }
 

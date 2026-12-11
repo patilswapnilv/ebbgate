@@ -6,7 +6,9 @@ export function healthzRoutes(): Hono<AppEnv> {
   app.get("/healthz", (c) =>
     c.json({
       ok: true,
-      ...(c.get("simulateAllowed") ? { playground: true } : {}),
+      // Only an actual `ebbgate try` playground — not a production dispatcher
+      // with EG_DEMO=1 — so away/back still require --allow-production there.
+      ...(c.get("playground") ? { playground: true } : {}),
     }),
   );
   return app;

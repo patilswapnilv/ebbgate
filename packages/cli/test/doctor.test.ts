@@ -9,6 +9,7 @@ import {
   formatDoctorReport,
   runDoctor,
   runDoctorCommand,
+  runnerHealthzUrl,
 } from "../src/doctor.js";
 import { runInit } from "../src/init.js";
 
@@ -242,6 +243,22 @@ describe("ebbgate doctor", () => {
     expect(runner.message).toContain("ECONNREFUSED");
     expect(runner.fix).toMatch(/ebbgate serve --with-runner|ebbgate runner/);
     expect(report.ok).toBe(false);
+  });
+
+  it("probes /healthz on the runner origin even when runner URL includes /run", async () => {
+    expect(runnerHealthzUrl("http://127.0.0.1:8787/run")).toBe("http://127.0.0.1:8787/healthz");
+    expect(runnerHealthzUrl("http://127.0.0.1:8787/run/")).toBe("http://127.0.0.1:8787/healthz");
+    // Rewrite config so the node runner has a /run path (as ebbgate init writes).
+    const yaml = readFileSync(join(dir, "ebbgate.yaml"), "utf8").replace(
+      /runner:\s*http:\/\/127\.0\.0\.1:8787\b/,
+      "runner: http://127.0.0.1:8787/run",
+    );
+    writeFileSync(join(dir, "ebbgate.yaml"), yaml);
+    const net = fakeNet();
+    const report = await doctor(net);
+    expect(byId(report, "runner").status).toBe("pass");
+    expect(net.calls).toContain("127.0.0.1:8787/healthz");
+    expect(net.calls).not.toContain("127.0.0.1:8787/run/healthz");
   });
 
   it("warns when the OpenClaw gateway is unreachable, with a docs link", async () => {

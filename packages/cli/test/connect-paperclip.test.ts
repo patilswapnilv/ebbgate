@@ -92,15 +92,19 @@ describe("parseConnectPaperclipArgs", () => {
 });
 
 describe("buildHttpAdapterConfig", () => {
-  it("points at publicUrl/run with Authorization as a secret_ref", () => {
+  it("points at publicUrl/run with Authorization as a secret_ref and a runner-bound timeout", () => {
+    // Default covers server.runnerTimeoutMs (10 min) + margin — not Paperclip's 10s.
     expect(buildHttpAdapterConfig("http://127.0.0.1:8790/", SECRET_ID)).toEqual({
       url: "http://127.0.0.1:8790/run",
       method: "POST",
       headers: {
         Authorization: { type: "secret_ref", secretId: SECRET_ID, version: "latest" },
       },
-      timeoutMs: 10000,
+      timeoutMs: 10 * 60 * 1000 + 30_000,
     });
+    expect(buildHttpAdapterConfig("http://127.0.0.1:8790/", SECRET_ID, 45_000).timeoutMs).toBe(
+      45_000 + 30_000,
+    );
   });
 });
 
@@ -217,11 +221,12 @@ describe("ebbgate connect paperclip", () => {
         Response.json({
           decisions: [
             {
-              taskId: ISSUE_ID,
+              // Public AuditEntry shape: taskId = run id, issueId = issue, decision = string.
+              taskId: "run-sample-1",
               issueId: ISSUE_ID,
               agentId: AGENT_ID,
               kind: "route",
-              decision: { action: "defer", reason: "no local node" },
+              decision: "defer",
               text: "no local node",
               code: "DEFER_NO_LOCAL",
             },
@@ -325,7 +330,7 @@ describe("ebbgate connect paperclip", () => {
       adapterConfig: {
         url: "http://127.0.0.1:8790/run",
         method: "POST",
-        timeoutMs: 10000,
+        timeoutMs: 10 * 60 * 1000 + 30_000,
         headers: {
           Authorization: { type: "secret_ref", secretId: SECRET_ID, version: "latest" },
         },
@@ -408,6 +413,11 @@ describe("ebbgate connect paperclip", () => {
     const steps = formatManualSteps({ publicUrl: "http://127.0.0.1:8790", companyId: COMPANY_ID });
     expect(steps).toContain("Test Environment");
     expect(steps).toContain("secret_ref");
+    // Bodies expand env at curl time via node -e (not single-quoted literals).
+    expect(steps).toMatch(/node -e/);
+    expect(steps).toMatch(/process\.env\.EG_PAPERCLIP_SECRET/);
+    expect(steps).toMatch(/process\.env\.SECRET_ID/);
+    expect(steps).not.toMatch(/-d '\{"name":"ebbgate-dispatcher-authorization"/);
     expect(steps).not.toMatch(/"Authorization":"Bearer \$EG_PAPERCLIP_SECRET"/);
   });
 

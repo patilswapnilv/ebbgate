@@ -103,7 +103,7 @@ describe("buildRunPayload", () => {
       context: {
         taskId: "task-1",
         issueId: "task-1",
-        wakeReason: "issue_assigned",
+        wakeReason: "ebbgate_cli",
         labels: ["local-files"],
       },
       connectionInstructions: null,
@@ -113,7 +113,7 @@ describe("buildRunPayload", () => {
       agentId: "agent_ops",
       companyId: "",
       issueId: "task-1",
-      wakeReason: "issue_assigned",
+      wakeReason: "ebbgate_cli",
       labels: ["local-files"],
     });
     const plain = buildRunPayload({ text: "x", agent: "a", labels: [], runId: "r", taskId: "t" });
@@ -230,7 +230,7 @@ describe("ebbgate task add against `ebbgate serve`", () => {
       expect.objectContaining({
         prompt: "summarise notes",
         agentId: DEFAULT_TASK_AGENT,
-        context: expect.objectContaining({ wakeReason: "issue_assigned" }),
+        context: expect.objectContaining({ wakeReason: "ebbgate_cli" }),
       }),
     ]);
     expect(cloud.hits).toHaveLength(0);

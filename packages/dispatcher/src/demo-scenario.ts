@@ -160,6 +160,7 @@ export async function runDemo(opts: DemoOptions = {}): Promise<DemoResult> {
       now: () => clock.now,
       fetch: fakeFetch,
       demo: true,
+      playground: true,
       demoWrite: write,
     });
 

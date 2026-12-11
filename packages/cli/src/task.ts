@@ -24,6 +24,12 @@ export const TASK_USAGE =
 
 /** Not listed under `agents` in a default config, so the dispatcher treats it as private. */
 export const DEFAULT_TASK_AGENT = "ebbgate-cli";
+/**
+ * wakeReason stamped on CLI-origin `/run` bodies. The dispatcher persists these
+ * deferrals with resume_via=replay so they drain by re-dispatching the stored
+ * payload instead of calling Paperclip wakeAgent (no real issue/agent exists).
+ */
+export const CLI_WAKE_REASON = "ebbgate_cli";
 /** A little over the dispatcher's default runner timeout (10 min), which bounds a local run. */
 export const DEFAULT_TASK_TIMEOUT_MS = 11 * 60 * 1000;
 const DECISION_TIMEOUT_MS = 5_000;
@@ -92,7 +98,7 @@ export function buildRunPayload(args: {
     context: {
       taskId: args.taskId,
       issueId: args.taskId,
-      wakeReason: "issue_assigned",
+      wakeReason: CLI_WAKE_REASON,
       ...(args.labels.length > 0 ? { labels: args.labels } : {}),
     },
     connectionInstructions: null,

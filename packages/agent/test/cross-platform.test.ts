@@ -63,6 +63,16 @@ describe("cross-platform node inference (O6)", () => {
     ).toThrow(/several nodes \(mbp, mini\); pass --node|set EBBGATE_NODE/);
   });
 
+  it("honours EBBGATE_NODE when several nodes are configured (agent run --node)", () => {
+    writeFileSync(config, twoNodeConfig);
+    writeFileSync(envFile, `EG_NODE_MINI_TOKEN=${NODE_TOKEN}\nEG_NODE_MBP_TOKEN=${NODE_TOKEN}\n`);
+    const rt = loadAgentRuntime(
+      { PATH: "/usr/bin", EBBGATE_CONFIG: config, HOME: dir, EBBGATE_NODE: "mbp" },
+      { local: {} },
+    );
+    expect(rt.node).toBe("mbp");
+  });
+
   it("error does not point only at the macOS-only agent install", () => {
     writeFileSync(config, twoNodeConfig);
     writeFileSync(envFile, `EG_NODE_MINI_TOKEN=${NODE_TOKEN}\nEG_NODE_MBP_TOKEN=${NODE_TOKEN}\n`);
