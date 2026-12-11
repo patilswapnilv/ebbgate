@@ -109,7 +109,6 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
-
   if (cmd === "help" || cmd === "--help" || cmd === "-h" || !cmd) {
     console.log(`ebbgate — presence-aware task dispatcher for Paperclip agents
 
