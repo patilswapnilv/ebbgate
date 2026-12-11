@@ -8,7 +8,9 @@ import {
   authorizationHeaderValue,
   buildCreateDispatcherSecretBody,
   buildHttpAdapterConfigWithSecretRef,
+  findSecretIdByName,
   isPaperclipSecretRef,
+  parsePaperclipSecretId,
 } from "../src/paperclip-secret-ref.js";
 
 const SECRET = "eg-test-shared-secret-012345";
@@ -32,6 +34,14 @@ describe("Paperclip secret_ref fixtures", () => {
     expect(fixture.name).toBe("ebbgate-dispatcher-authorization");
     expect(fixture.value.startsWith("Bearer ")).toBe(true);
     expect(fixture.value).not.toMatch(/eg-test-shared-secret/);
+  });
+
+  it("create-secret response returns metadata id only (never the plaintext value)", () => {
+    const fixture = loadFixture("create-secret-response.json") as Record<string, unknown>;
+    expect(parsePaperclipSecretId(fixture)).toBe(SECRET_ID);
+    expect(fixture.name).toBe("ebbgate-dispatcher-authorization");
+    expect(JSON.stringify(fixture)).not.toMatch(/Bearer /);
+    expect(fixture).not.toHaveProperty("value");
   });
 
   it("http adapter config fixture uses secret_ref, not a plaintext Authorization string", () => {
@@ -103,5 +113,15 @@ describe("paperclip-secret-ref helpers", () => {
     expect(authorizationHeaderIsPlaintext(plaintext)).toBe(true);
     expect(authorizationHeaderIsSecretRef(plaintext)).toBe(false);
     expect(adapterConfigLeaksSharedSecret(plaintext, SECRET)).toBe(true);
+  });
+
+  it("finds a secret id by name in a list response", () => {
+    expect(
+      findSecretIdByName(
+        [{ id: SECRET_ID, name: "ebbgate-dispatcher-authorization" }],
+        "ebbgate-dispatcher-authorization",
+      ),
+    ).toBe(SECRET_ID);
+    expect(findSecretIdByName([{ id: SECRET_ID, name: "other" }], "missing")).toBeUndefined();
   });
 });

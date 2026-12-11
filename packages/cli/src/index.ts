@@ -13,6 +13,7 @@ export {
   CONNECT_EXIT,
   CONNECT_USAGE,
   DEFAULT_AGENT_NAME,
+  ensureDispatcherAuthorizationSecret,
   formatManualSteps,
   parseConnectPaperclipArgs,
   runConnectPaperclip,
@@ -85,8 +86,10 @@ export {
   buildAuthorizationSecretRef,
   buildCreateDispatcherSecretBody,
   buildHttpAdapterConfigWithSecretRef,
+  findSecretIdByName,
   isPaperclipSecretRef,
   type PaperclipSecretRef,
+  parsePaperclipSecretId,
 } from "./paperclip-secret-ref.js";
 export {
   listenUrl,

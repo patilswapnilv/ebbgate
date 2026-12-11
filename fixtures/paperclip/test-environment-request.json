@@ -1,11 +1,16 @@
 {
-  "_comment": "POST /api/companies/{companyId}/adapters/http/test-environment body. Documented in https://docs.paperclip.ing/reference/api/agents/ (Adapter Helpers). Verified shape against Paperclip packages/shared testAdapterEnvironmentSchema and server/src/adapters/http/test.ts (2026.1207.0). Optional agentId restores redacted values from a saved agent.",
+  "_comment": "POST /api/companies/{companyId}/adapters/http/test-environment body. Documented in https://docs.paperclip.ing/reference/api/agents/ (Adapter Helpers). Verified shape against Paperclip packages/shared testAdapterEnvironmentSchema and server/src/adapters/http/test.ts (2026.1207.0). Preferred Authorization is a secret_ref (same as hire); the HEAD probe itself sends no headers. Optional agentId restores redacted values from a saved agent when plaintext was used historically.",
+  "_todo": "TODO(verify-paperclip): confirm test-environment accepts nested headers.Authorization secret_ref without requiring agentId.",
   "_paperclipVersion": "2026.1207.0",
   "adapterConfig": {
     "url": "http://127.0.0.1:8790/run",
     "method": "POST",
     "headers": {
-      "Authorization": "Bearer ***REDACTED***"
+      "Authorization": {
+        "type": "secret_ref",
+        "secretId": "00000000-0000-4000-8000-0000000000aa",
+        "version": "latest"
+      }
     },
     "timeoutMs": 10000
   }

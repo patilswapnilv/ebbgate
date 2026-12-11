@@ -126,3 +126,39 @@ function readHeaders(adapterConfig: unknown): Record<string, unknown> | null {
   if (!headers || typeof headers !== "object" || Array.isArray(headers)) return null;
   return headers as Record<string, unknown>;
 }
+
+/**
+ * Parse the secret id from a Create Secret / List Secrets item.
+ * Docs return secret metadata with `id` (never the plaintext value).
+ * TODO(verify-paperclip): confirm whether some versions wrap as `{ secret: { id } }`.
+ */
+export function parsePaperclipSecretId(body: unknown): string | undefined {
+  if (body === null || typeof body !== "object") return undefined;
+  const direct = (body as { id?: unknown }).id;
+  if (typeof direct === "string" && UUID_RE.test(direct.trim())) return direct.trim();
+  const nested = (body as { secret?: { id?: unknown } }).secret;
+  if (nested && typeof nested === "object") {
+    const id = nested.id;
+    if (typeof id === "string" && UUID_RE.test(id.trim())) return id.trim();
+  }
+  return undefined;
+}
+
+/** Find a secret id by exact name in a List Secrets response (array or `{ secrets: [] }`). */
+export function findSecretIdByName(body: unknown, name: string): string | undefined {
+  const arr = Array.isArray(body)
+    ? body
+    : body !== null &&
+        typeof body === "object" &&
+        Array.isArray((body as { secrets?: unknown }).secrets)
+      ? (body as { secrets: unknown[] }).secrets
+      : [];
+  for (const item of arr) {
+    if (item === null || typeof item !== "object") continue;
+    const itemName = (item as { name?: unknown }).name;
+    if (itemName !== name) continue;
+    const id = parsePaperclipSecretId(item);
+    if (id) return id;
+  }
+  return undefined;
+}

@@ -273,7 +273,7 @@ ebbgate connect paperclip --yes
 # optional: --company ID  --agent ID (patch instead of hire)  --name "Ebbgate Worker"
 ```
 
-With consent it calls Paperclip's documented APIs only: `POST .../adapters/http/test-environment` (checks the private-origin allowlist / HEAD probe), `POST .../agent-hires` or `PATCH /api/agents/{id}`, then `POST .../issues` with `status: "todo"` assigned to that agent, and reports the routing decision from the dispatcher when one appears. If the API returns 403 or the probe shows the origin is not allowlisted, it prints the same manual steps as below instead of inventing other calls.
+With consent it calls Paperclip's documented APIs only: `POST .../secrets` (stores `Bearer <EG_PAPERCLIP_SECRET>` as a company secret), `POST .../adapters/http/test-environment` (checks the private-origin allowlist / HEAD probe), `POST .../agent-hires` or `PATCH /api/agents/{id}` with `headers.Authorization` as that `secret_ref` (never a plaintext Bearer string — agent GET echoes headers), then `POST .../issues` with `status: "todo"` assigned to that agent, and reports the routing decision from the dispatcher when one appears. If the API returns 403 or the probe shows the origin is not allowlisted, it prints the same manual steps as below instead of inventing other calls.
 
 ### Configure the adapter
 
