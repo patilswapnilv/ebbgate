@@ -11,10 +11,18 @@ export const RUNNER_FORWARDED_HEADERS = [
   "idempotency-key",
 ] as const;
 
+/**
+ * Same default as the dispatcher's `server.runnerTimeoutMs`: the dispatcher gives up
+ * on a forward after this long, so the shim stops waiting on the gateway then too.
+ */
+export const DEFAULT_RUNNER_TIMEOUT_MS = 10 * 60 * 1000;
+
 export interface RunnerShimOptions {
   port: number;
   gatewayUrl: string;
   host?: string;
+  /** Bound for one gateway forward, response body included. Timeout → 504. */
+  timeoutMs?: number;
   fetch?: typeof fetch;
   log?: (msg: string) => void;
 }
@@ -27,6 +35,7 @@ export function startRunnerShim(opts: RunnerShimOptions): Promise<Server> {
   const fetchFn = opts.fetch ?? fetch;
   const host = opts.host ?? "127.0.0.1";
   const log = opts.log ?? ((m) => console.error(m));
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_RUNNER_TIMEOUT_MS;
 
   const server = createServer((incoming, outgoing) => {
     void (async () => {
@@ -50,25 +59,35 @@ export function startRunnerShim(opts: RunnerShimOptions): Promise<Server> {
           if (typeof value === "string" && value) headers[name] = value;
         }
 
+        // One signal covers the request and the body read, as in the dispatcher's
+        // forwardToRunner: a gateway that sends headers and then stalls still times out.
         const init: RequestInit = {
           method: incoming.method ?? "POST",
           headers,
+          signal: AbortSignal.timeout(timeoutMs),
         };
         if (body && incoming.method !== "GET" && incoming.method !== "HEAD") {
           init.body = body;
         }
 
         const res = await fetchFn(opts.gatewayUrl, init);
+        const buf = Buffer.from(await res.arrayBuffer());
         outgoing.statusCode = res.status;
         const ct = res.headers.get("content-type");
         if (ct) outgoing.setHeader("content-type", ct);
-        const buf = Buffer.from(await res.arrayBuffer());
         outgoing.end(buf);
       } catch (err) {
-        log(`ebbgate runner: forward failed: ${String(err)}`);
-        outgoing.statusCode = 502;
+        const timedOut = (err as Error)?.name === "TimeoutError";
+        log(
+          timedOut
+            ? `ebbgate runner: gateway timed out after ${timeoutMs} ms`
+            : `ebbgate runner: forward failed: ${String(err)}`,
+        );
+        outgoing.statusCode = timedOut ? 504 : 502;
         outgoing.setHeader("content-type", "application/json");
-        outgoing.end(JSON.stringify({ error: "gateway unreachable" }));
+        outgoing.end(
+          JSON.stringify({ error: timedOut ? "gateway timeout" : "gateway unreachable" }),
+        );
       }
     })();
   });

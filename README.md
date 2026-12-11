@@ -97,7 +97,9 @@ It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; 
    npx ebbgate serve       # loads ./ebbgate.yaml and ./.env; Ctrl-C stops it cleanly
    ```
 
-   It prints the URL it listens on and the `/run` URL for Paperclip. Use `--config PATH` / `--env PATH` for files elsewhere.
+   It prints the URL it listens on and the `/run` URL for Paperclip. Use `--config PATH` / `--env PATH` for files elsewhere. Logs are human-readable in a terminal and pino JSON when piped or with `--json-logs`.
+
+   **Everything on one machine?** `npx ebbgate serve --with-runner` also runs the runner shim in the same process, on the address of the node's `runner` URL, forwarding to the local OpenClaw gateway (`--gateway URL`, default `http://127.0.0.1:18789/paperclip`). It warns when no gateway answers there, because local runs fail with 502 until one does. Then skip `ebbgate runner` below.
 
 2. **Install the presence agent on your Mac**, from the same folder. It's one command and runs under launchd:
 
@@ -200,16 +202,16 @@ Auth, redaction, and invariants: [`docs/security.md`](./docs/security.md).
 
 ## Roadmap
 
-| Milestone                    | Status                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| M1 Core + policy             | done                                                                                      |
-| M2 Dispatcher                | done                                                                                      |
-| M3 Presence agent + SwiftBar | done                                                                                      |
-| M4 Init + compose            | done                                                                                      |
-| M5 Docs + `EG_DEMO`          | done                                                                                      |
-| v0.1.0                       | M1–M5 on `main`, `ebbgate demo`, `ebbgate admit`, npm package `ebbgate` (publish pending) |
-| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                      |
-| Later                        | Windows/Linux agents, menu-bar app, multi-user auth, more orchestrators                   |
+| Milestone                    | Status                                                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| M1 Core + policy             | done                                                                                                                          |
+| M2 Dispatcher                | done                                                                                                                          |
+| M3 Presence agent + SwiftBar | done                                                                                                                          |
+| M4 Init + compose            | done                                                                                                                          |
+| M5 Docs + `EG_DEMO`          | done                                                                                                                          |
+| v0.1.0                       | In preparation on `develop`: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package `ebbgate` (not published yet) |
+| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                                                          |
+| Later                        | Full Linux presence (service install, idle detection), Windows agent, menu-bar app, multi-user auth, more orchestrators       |
 
 Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
 

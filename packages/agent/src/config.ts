@@ -10,6 +10,7 @@ import {
   EBBGATE_DIR,
   NODE_FILE,
 } from "./paths.js";
+import { DEFAULT_RUNNER_TIMEOUT_MS } from "./runner.js";
 
 export interface AgentRuntimeConfig {
   node: string;
@@ -18,6 +19,8 @@ export interface AgentRuntimeConfig {
   gatewayUrl: string;
   runnerPort: number;
   runnerHost: string;
+  /** Bound for one runner-shim forward to the gateway (EBBGATE_RUNNER_TIMEOUT_MS). */
+  runnerTimeoutMs: number;
   ollamaUrl: string;
   /** Absolute path to the ebbgate.yaml used for tokens / nodes. */
   configPath: string;
@@ -159,6 +162,7 @@ export function loadAgentRuntime(
   const gatewayUrl = merged.EBBGATE_GATEWAY_URL ?? local.gatewayUrl ?? DEFAULT_GATEWAY_URL;
   const runnerPort = Number(merged.EBBGATE_RUNNER_PORT ?? local.runnerPort ?? 8787);
   const runnerHost = merged.EBBGATE_RUNNER_HOST ?? local.runnerHost ?? DEFAULT_RUNNER_HOST;
+  const runnerTimeoutMs = parseRunnerTimeoutMs(merged.EBBGATE_RUNNER_TIMEOUT_MS);
   const ollamaUrl = (
     merged.EBBGATE_OLLAMA_URL ??
     local.ollamaUrl ??
@@ -172,9 +176,22 @@ export function loadAgentRuntime(
     gatewayUrl,
     runnerPort,
     runnerHost,
+    runnerTimeoutMs,
     ollamaUrl,
     configPath,
     ...(envFilePath ? { envFile: envFilePath } : {}),
     ...(creds.statusToken ? { statusToken: creds.statusToken } : {}),
   };
+}
+
+/** EBBGATE_RUNNER_TIMEOUT_MS, in ms; unset means the dispatcher's default (10 min). */
+export function parseRunnerTimeoutMs(value: string | undefined): number {
+  if (value === undefined || value.trim() === "") return DEFAULT_RUNNER_TIMEOUT_MS;
+  const ms = Number(value);
+  if (!Number.isInteger(ms) || ms < 1_000) {
+    throw new Error(
+      "EBBGATE_RUNNER_TIMEOUT_MS must be a whole number of milliseconds, at least 1000",
+    );
+  }
+  return ms;
 }

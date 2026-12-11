@@ -23,6 +23,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **Five-minute setup** — `ebbgate init` writes secure defaults (every agent private, no cloud unless configured, secrets in a mode-600 `.env` and never printed; `--force` keeps existing secrets), `ebbgate doctor` checks Node, config, secrets-file permissions, dispatcher reachability and auth, presence heartbeat, Ollama, cloud runner, SQLite and Paperclip with a fix hint per check, `--json`, and a non-zero exit on failure, and one-command launchd install for the presence agent (`ebbgate agent install` infers the node from a one-node config). `cloud:` is now optional; without it, rules may not use `cloud`.
 - **`ebbgate serve`** — start the dispatcher in one command from the folder with `ebbgate.yaml` (loads `.env` beside it; `--config` / `--env` for other paths), print its listen and `/run` URLs, and shut down cleanly on SIGINT/SIGTERM. `ebbgate agent install` defaults the dispatcher URL to `server.publicUrl` from the config; `ebbgate doctor` and `ebbgate init` point at `ebbgate serve`.
 - **A working local model from `init`** — if Ollama isn't reachable, `ebbgate init` explains why it's needed and offers to install it (`brew install ollama` on macOS, the download link without Homebrew, the official install script on Linux only after an interactive yes), starts it, and offers to pull a small default model (`llama3.2`, or `--model NAME`). The model is recorded under a new optional `local:` section in `ebbgate.yaml` and used for LiteLLM's `private-fast` alias. `--yes` accepts, `--no-ollama` skips, and non-interactive runs skip with a message. `ebbgate doctor` gives the same platform-specific hints and warns when the configured model isn't pulled.
+- **`ebbgate serve --with-runner`** — dispatcher and runner shim in one process for one-machine setups, with a warning when no OpenClaw gateway answers; human-readable logs in a terminal, JSON when piped or with `--json-logs` (#35).
 - **`ebbgate task add "<text>"`** — submit a task the way Paperclip's `http` adapter does (secret from `./.env`, never argv) and print the routing decision and the outcome; `--agent`, `--label`, `--dispatcher` (#31).
 - **From-zero getting started guide** — `docs/getting-started.md` and a short README Prerequisites block: Node, Ollama, Paperclip (including how to get `PAPERCLIP_API_KEY` and point the `http` adapter at Ebbgate), and honest time estimates.
 
@@ -33,13 +34,14 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - The runner shim forwards `Idempotency-Key` to the gateway (#21).
 - A better-sqlite3 load failure, such as an ABI mismatch after switching Node versions, is reported in one line with the command that fixes it (#23).
 - `ebbgate serve` starts without `PAPERCLIP_API_KEY` (with a warning): deferrals are still queued, and issue comments and wakes are skipped with a recorded reason until a key is set; `ebbgate doctor` warns instead of failing (#20).
+- The runner shim's forward to the gateway is bounded by a timeout (default 10 minutes, like the dispatcher's `runnerTimeoutMs`; `EBBGATE_RUNNER_TIMEOUT_MS`) and answers 504 when it expires (#35).
 - The npm package ships the SwiftBar plugin, and its `package.json` no longer lists the private `@ebbgate/*` packages or the source-only `ebbgate-source` export condition (#48).
 - The README in the npm package links to the docs on GitHub at the release tag instead of relative paths that npmjs.com cannot resolve (#42).
 
 ### Known gaps
 
 - npm publish has not happened yet.
-- `ebbgate admit` targets an unmerged Paperclip PR; Paperclip passes no run context to admission commands yet.
+- `ebbgate admit` is experimental: it targets an unmerged Paperclip PR (paperclipai/paperclip#17402), and Paperclip passes no run context to admission commands yet.
 - The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (labels, wake idempotency, the OpenClaw path, `secret_ref` headers) are untested. Paperclip sends no issue labels, so `match.label` rules never match a real wake (#26).
 
 [0.1.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.0

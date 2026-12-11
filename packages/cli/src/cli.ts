@@ -95,8 +95,10 @@ Usage:
                [--paperclip-url URL] [--model NAME] [--no-ollama]
                                  write ebbgate.yaml + .env (secrets, mode 600); offers to
                                  install Ollama and pull a small model (--yes accepts)
-  ebbgate serve [--config PATH] [--env PATH]
-                                 run the dispatcher here (loads ./ebbgate.yaml + ./.env)
+  ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL] [--node ID]]
+               [--json-logs]
+                                 run the dispatcher here (loads ./ebbgate.yaml + ./.env);
+                                 --with-runner also runs the runner shim (one machine)
   ebbgate doctor [--json] [--config PATH]
                                  check the setup; exit 1 on any failure
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
