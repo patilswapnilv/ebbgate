@@ -48,7 +48,7 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 | Presence agent (`ebbgate agent install`)       | yes   | `agent run` only (no launchd) | not a v0.1 goal |
 | SwiftBar menu-bar plugin                       | yes   | —                             | —               |
 
-> **Status: v0.1.1 is on npm.** Run `npx ebbgate demo` or `npx ebbgate try` with no checkout. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+> **Status: v0.1.1 is on npm.** Run `npx ebbgate demo` or `npx ebbgate try` with no checkout. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 ## Why
 
@@ -128,7 +128,7 @@ npx ebbgate init && npx ebbgate doctor
 
    Or use `ebbgate serve --with-agent` / `ebbgate agent run` on Linux.
 
-3. **Point Paperclip at it** — prefer `ebbgate connect paperclip --yes`, or set the adapter to the `/run` URL `serve` printed. Details: [Getting started](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
+3. **Point Paperclip at it** — prefer `ebbgate connect paperclip --yes`, or set the adapter to the `/run` URL `serve` printed. Details: [Getting started](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate).
 
 4. **Run `ebbgate doctor` again**: all PASS.
 

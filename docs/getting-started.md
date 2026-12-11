@@ -223,7 +223,7 @@ v0.1.0 ships basic Linux presence without a full systemd installer (that is post
 
 **Mode-only:** idle and battery collectors are macOS-only. On Linux, `ebbgate status` prints `collectors: mode-only`. Heartbeats still mark the node online; use `ebbgate busy on|off|auto` to force busy or available. Full Linux collectors and a systemd installer are tracked as post-release N2.
 
-## Point Paperclip's `http` adapter at Ebbgate
+## Point Paperclip HTTP adapter at Ebbgate
 
 **macOS / Linux** (Paperclip host and Ebbgate dispatcher). Paperclip should POST heartbeat wakes to Ebbgate's `/run` URL, with the shared secret that `ebbgate init` wrote.
 
@@ -414,7 +414,7 @@ Numbers marked **measured** come from the onboarding audit. Everything else is s
 | Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min, init+doctor ≤5 min                    |
 | Demo only (`ebbgate demo`)                          | **~7 s measured**                       | macOS / Linux | No Paperclip, Ollama, or keys; onboarding CI asserts demo ≤60s; `npx ebbgate demo`                                                     |
 
-Verified Paperclip steps (2026.1207.0) that the table's "adapter" row covers: private-endpoint **allowlist**, agent hire with the `http` adapter, **Test Environment** (`HEAD` probe → `405`), board-token wake/comment, and **30-day token expiry**. Details are in [Point Paperclip's `http` adapter at Ebbgate](#point-paperclips-http-adapter-at-ebbgate) and [Get `PAPERCLIP_API_KEY`](#get-paperclip_api_key).
+Verified Paperclip steps (2026.1207.0) that the table's "adapter" row covers: private-endpoint **allowlist**, agent hire with the `http` adapter, **Test Environment** (`HEAD` probe → `405`), board-token wake/comment, and **30-day token expiry**. Details are in [Point Paperclip HTTP adapter at Ebbgate](#point-paperclip-http-adapter-at-ebbgate) and [Get `PAPERCLIP_API_KEY`](#get-paperclip_api_key).
 
 ## Official sources
 

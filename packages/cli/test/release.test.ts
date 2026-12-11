@@ -30,7 +30,12 @@ describe("release metadata", () => {
     const notes = execFileSync(process.execPath, [root("scripts/changelog-section.mjs"), version], {
       encoding: "utf8",
     });
-    expect(notes).toContain("npm package polish");
+    // Body of the current section only (no heading, no footer links).
+    const section = changelog.split(/^## \[/m)[1] ?? "";
+    const body = (
+      section.replace(/^[^\n]*\n/, "").split(/^## \[|\n\[[^\]]+\]:\s+\S/m)[0] ?? ""
+    ).replace(/^\n+|\n+$/g, "");
+    expect(notes).toBe(`${body}\n`);
     expect(notes).not.toMatch(/^## \[/m);
     expect(notes).not.toContain(
       `[${version}]: https://github.com/patilswapnilv/ebbgate/releases/tag/v${version}`,
