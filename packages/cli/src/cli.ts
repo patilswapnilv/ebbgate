@@ -101,10 +101,11 @@ Usage:
                [--paperclip-url URL] [--model NAME] [--no-ollama]
                                  write ebbgate.yaml + .env (secrets, mode 600); offers to
                                  install Ollama and pull a small model (--yes accepts)
-  ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL] [--node ID]]
-               [--json-logs]
+  ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL]]
+               [--with-agent] [--node ID] [--json-logs]
                                  run the dispatcher here (loads ./ebbgate.yaml + ./.env);
-                                 --with-runner also runs the runner shim (one machine)
+                                 --with-runner also runs the runner shim (one machine);
+                                 --with-agent also runs presence in-process (any OS)
   ebbgate doctor [--json] [--config PATH]
                                  check the setup; exit 1 on any failure
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
@@ -114,13 +115,15 @@ Usage:
                                  (prints manual steps if the API is not permitted)
   ebbgate agent install [--node ID] [--dispatcher URL]
                                  macOS launchd presence agent (uninstall|run);
+                                 on Linux: agent run or serve --with-agent (docs);
                                  dispatcher defaults to server.publicUrl in ebbgate.yaml
   ebbgate task add "<text>" [--agent ID] [--label L]... [--dispatcher URL] [--env PATH]
                                  submit a task like Paperclip would (secret from ./.env);
                                  prints the decision and the outcome
   ebbgate busy on|off|auto
   ebbgate status [--json]        presence, queue, and why each waiting task waits
-  ebbgate why <taskId> [--json]  every routing decision for a task, and why
+                                 (secret from ./.env like serve)
+  ebbgate why <taskId> [--json]  every routing decision for a task, outcome, and why
   ebbgate decisions [--task ID] [--agent ID] [--kind route|admission] [--limit N] [--json]
                                  the decision audit log, newest first
   ebbgate runner

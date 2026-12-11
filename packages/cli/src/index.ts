@@ -11,7 +11,18 @@ export {
   SAMPLE_ISSUE_TITLE,
 } from "./connect-paperclip.js";
 export { DEMO_STEP_DELAY_MS, runDemoCommand } from "./demo.js";
-export { DETECT_DEFAULTS, detectServices } from "./detect.js";
+export {
+  DETECT_DEFAULTS,
+  detectEnvironment,
+  detectServices,
+  type EnvironmentDetection,
+  formatDetectionSummary,
+  type PaperclipKeyStatus,
+  type PresenceKind,
+  type PresenceMethod,
+  pickDefaultModel,
+  presenceMethod,
+} from "./detect.js";
 export {
   type CheckResult,
   type CheckStatus,
@@ -20,6 +31,8 @@ export {
   formatDoctorReport,
   runDoctor,
   runDoctorCommand,
+  TROUBLESHOOTING_DOC,
+  TROUBLESHOOTING_URL,
 } from "./doctor.js";
 export {
   EXPLAIN_EXIT,
