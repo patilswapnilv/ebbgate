@@ -3,11 +3,11 @@ import type { TaskContextInput } from "./types.js";
 /**
  * Parse a Paperclip http-adapter webhook body into TaskContextInput.
  *
- * Confirmed (docs.paperclip.ing/reference/adapters/http/): runId, agentId,
- * context.taskId, context.wakeReason, context.commentId, connectionInstructions.
- *
- * TODO(verify-paperclip): whether context includes companyId and labels.
- * Until confirmed we read them when present and otherwise use safe defaults.
+ * Verified against Paperclip 2026.1207.0 (fixtures/paperclip/http-adapter-run.json):
+ * runId, agentId, context.taskId (the issue id; absent on on-demand wakes) and
+ * context.wakeReason. Paperclip sends neither context.companyId nor context.labels;
+ * they are still read when present (e.g. from `ebbgate task add`), otherwise
+ * companyId is "" and labels are empty, so `match.label` rules never match a real wake.
  */
 export function parseRun(body: unknown, _headers: Headers): TaskContextInput {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
@@ -22,7 +22,6 @@ export function parseRun(body: unknown, _headers: Headers): TaskContextInput {
       ? (o.context as Record<string, unknown>)
       : {};
 
-  // TODO(verify-paperclip): context.taskId is the issue id in documented examples.
   const taskId = optionalString(ctx, "taskId");
   const companyId = optionalString(ctx, "companyId") ?? "";
   const wakeReason = optionalString(ctx, "wakeReason");

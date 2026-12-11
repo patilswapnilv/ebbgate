@@ -6,6 +6,7 @@ import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
 import { runInit } from "./init.js";
 import { runServeCommand } from "./serve.js";
+import { runTaskCommand } from "./task.js";
 
 async function main(argv: string[]): Promise<void> {
   // Run in the directory the user invoked from. Via `pnpm ebbgate ...` the script
@@ -60,6 +61,11 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "task") {
+    process.exitCode = await runTaskCommand(argv.slice(1));
+    return;
+  }
+
   if (cmd === "status") {
     process.exitCode = await runStatusCommand(argv.slice(1));
     return;
@@ -100,6 +106,9 @@ Usage:
   ebbgate agent install [--node ID] [--dispatcher URL]
                                  macOS launchd presence agent (uninstall|run);
                                  dispatcher defaults to server.publicUrl in ebbgate.yaml
+  ebbgate task add "<text>" [--agent ID] [--label L]... [--dispatcher URL] [--env PATH]
+                                 submit a task like Paperclip would (secret from ./.env);
+                                 prints the decision and the outcome
   ebbgate busy on|off|auto
   ebbgate status [--json]        presence, queue, and why each waiting task waits
   ebbgate why <taskId> [--json]  every routing decision for a task, and why

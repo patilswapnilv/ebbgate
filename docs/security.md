@@ -28,6 +28,14 @@ Private / deferred work is **not** forwarded. The cloud runner never receives th
 
 Paperclip outbound webhooks today use a shared-secret bearer (no HMAC body signature). See `TODO(verify-paperclip)` markers in the dispatcher.
 
+### What a Paperclip wake body contains
+
+Verified with Paperclip 2026.1207.0 (redacted example: [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). Besides ids and the wake reason, a wake carries the issue's text (title, description, task markdown) and a **run-scoped agent JWT** (`paperclipRuntimeTools.bearerToken`, valid for one hour) that the agent uses to call Paperclip back. Ebbgate treats the whole body as sensitive:
+
+- It is never logged and never written to the decision audit log.
+- It is forwarded unchanged to the runner Ebbgate picks: the local runner, or the cloud runner for non-private tasks. A cloud runner therefore receives that run's JWT. That is what the runner needs to do the work, and it is why private tasks never go there.
+- Bodies are stored in the SQLite database (`runs.payload_json` for dispatched runs, `deferred.payload_json` for deferred ones) and are not removed when the task finishes. Protect the database file (`./data/ebbgate.db` by default) like `.env`. The stored JWTs expire an hour after each wake. When a node returns, Ebbgate asks Paperclip to wake the agent again, which starts a new run with a fresh token, so a deferred task never depends on its stored token.
+
 ## Decision audit log
 
 Every routing and admission decision is appended to `decision_audit` with ids, the
