@@ -404,6 +404,8 @@ export async function startTry(opts: TryOptions = {}): Promise<TryHandle> {
   write(`  ebbgate task add "say hello" --dispatcher ${dispatcherUrl} --env ${envPath}`);
   write(`  ebbgate away --dispatcher ${dispatcherUrl} --env ${envPath}`);
   write(`  ebbgate back --dispatcher ${dispatcherUrl} --env ${envPath}`);
+
+
   write(
     `  ebbgate status --dispatcher ${dispatcherUrl} --secret-file ${join(stateDir, "shared-secret")}`,
   );

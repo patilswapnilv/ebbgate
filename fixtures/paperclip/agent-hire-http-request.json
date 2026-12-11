@@ -1,0 +1,15 @@
+{
+  "_comment": "POST /api/companies/{companyId}/agent-hires body for an http adapter agent. Documented in https://docs.paperclip.ing/how-to/bring-your-own-agent/ (Option B) and https://docs.paperclip.ing/reference/api/agents/ (Hire Agent). Response is { agent, approval } with HTTP 201 (server/src/routes/agents.ts handleAgentHire).",
+  "_paperclipVersion": "2026.1207.0",
+  "name": "Ebbgate Worker",
+  "role": "engineer",
+  "adapterType": "http",
+  "adapterConfig": {
+    "url": "http://127.0.0.1:8790/run",
+    "method": "POST",
+    "headers": {
+      "Authorization": "Bearer ***REDACTED***"
+    },
+    "timeoutMs": 10000
+  }
+}

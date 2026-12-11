@@ -167,12 +167,46 @@ describe("visibility: decision reasons, audit log, /status, /decisions", () => {
     expect(ops.body.decisions[0]).toMatchObject({ code: "RUN_CLOUD_MAC_OFFLINE" });
 
     const none = await getJson(app, "/decisions?taskId=nope");
-    expect(none.body).toEqual({ decisions: [], waiting: null });
+    expect(none.body).toEqual({ decisions: [], waiting: null, outcome: null });
   });
 
   it("GET /status needs the shared secret", async () => {
     const { app } = build();
     expect((await app.request("/status")).status).toBe(401);
+  });
+
+  it("GET /decisions includes the run outcome (status + HTTP code)", async () => {
+    const { app } = build();
+    await macOnline(app);
+    expect(
+      (await postRun(app, runPayload({ runId: "run-ok", agentId: "agent_inbox" }))).status,
+    ).toBe(200);
+    const { body } = await getJson(app, "/decisions?taskId=run-ok");
+    expect(body.outcome).toEqual({ status: "completed", httpStatus: 200 });
+    expect(body.waiting).toBeNull();
+  });
+
+  it("waiting tasks expose attempts, nextAttemptAt and lastErrorClass while retrying", async () => {
+    const { app } = build();
+    await postRun(app, runPayload({ runId: "run-w", agentId: "agent_inbox" }));
+    db.prepare(
+      `UPDATE deferred SET attempts = 3, next_attempt_at = ?, last_error = ?
+       WHERE run_id = 'run-w'`,
+    ).run(clock.now.toISOString(), "Error: paperclip wakeAgent failed: 503");
+
+    const { body } = await getJson(app, "/status");
+    expect(body.waiting[0]).toMatchObject({
+      taskId: "run-w",
+      attempts: 3,
+      nextAttemptAt: clock.now.toISOString(),
+      lastErrorClass: "http_503",
+    });
+
+    const why = await getJson(app, "/decisions?taskId=run-w");
+    expect(why.body.waiting).toMatchObject({
+      attempts: 3,
+      lastErrorClass: "http_503",
+    });
   });
 
   it("admission answers are audited without a run id", async () => {

@@ -21,6 +21,14 @@ describe("top-level README", () => {
     expect(readme).toMatch(/mode 600/);
   });
 
+  it("documents Linux mode-only presence and serve --with-agent", () => {
+    expect(readme).toContain("serve --with-agent");
+    expect(readme).toMatch(/mode-only/);
+    expect(read("docs/getting-started.md")).toMatch(/Linux presence \(mode-only\)/);
+    expect(read("docs/getting-started.md")).toContain("systemd");
+    expect(read("docs/getting-started.md")).toContain("ebbgate agent run");
+  });
+
   it("gives nodes only their own token through an env file", () => {
     expect(readme).toContain("--env-file ~/.ebbgate/.env");
     expect(readme).toContain("chmod 600 ~/.ebbgate/.env");
@@ -34,6 +42,10 @@ describe("top-level README", () => {
     expect(hero).toMatch(/under five minutes/);
     expect(hero).not.toMatch(/Demo GIF coming soon/);
     expect(hero).not.toMatch(/60 seconds, nothing to set up/);
+  });
+
+  it("points doctor failures at the troubleshooting page", () => {
+    expect(readme).toContain("./docs/troubleshooting.md");
   });
 
   it("embeds the demo GIF with alt text and a vhs tape to regenerate it", () => {
@@ -54,6 +66,35 @@ describe("top-level README", () => {
   });
 });
 
+describe("troubleshooting guide", () => {
+  const page = read("docs/troubleshooting.md");
+
+  it("quotes the onboarding-audit §3 error strings with cause and fix", () => {
+    for (const exact of [
+      "npm error 404 Not Found - GET https://registry.npmjs.org/ebbgate - Not found",
+      "Cannot read properties of undefined (reading 'trim')",
+      "Invalid Ebbgate config: - paperclip.apiKey: environment variable PAPERCLIP_API_KEY is not set",
+      '{"error":"local runner unreachable"}',
+      '{"error":"gateway unreachable"}',
+      "Endpoint probe returned HTTP 404",
+      "NODE_MODULE_VERSION 127",
+      "wakeAgent failed; will retry",
+      "set EBBGATE_NODE or write ~/.ebbgate/node (ebbgate agent install --node <id>)",
+    ]) {
+      expect(page).toContain(exact);
+    }
+    expect(page).toMatch(/\*\*Cause:\*\*/);
+    expect(page).toMatch(/\*\*Fix:\*\*/);
+  });
+
+  it("is linked from doctor output and getting-started", () => {
+    const doctor = read("packages/cli/src/doctor.ts");
+    expect(doctor).toContain("docs/troubleshooting.md");
+    expect(doctor).toContain("TROUBLESHOOTING_URL");
+    expect(read("docs/getting-started.md")).toContain("./troubleshooting.md");
+  });
+});
+
 describe("contributor guidance", () => {
   it("sends PRs to develop, not main", () => {
     const agents = read("AGENTS.md");
@@ -69,7 +110,8 @@ describe("contributor guidance", () => {
   });
 });
 
-describe("getting-started measured times (aligned with D-3 / #39)", () => {
+describe("getting-started (D-3)", () => {
+
   const gettingStarted = read("docs/getting-started.md");
 
   it("uses the audit's measured Paperclip onboard time and calls out the untimed model download", () => {
@@ -93,5 +135,6 @@ describe("getting-started measured times (aligned with D-3 / #39)", () => {
     expect(table).toMatch(/\*\*macOS\*\*/);
     expect(table).toMatch(/Platform/);
     expect(table).toMatch(/ebbgate try/);
+
   });
 });

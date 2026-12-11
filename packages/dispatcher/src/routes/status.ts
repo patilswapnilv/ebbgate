@@ -12,7 +12,7 @@ import {
   queueCounts,
 } from "../services/audit.js";
 import { countPendingDeferred } from "../services/queue.js";
-import { listInFlightRuns, listRecentDecisions } from "../services/runs.js";
+import { getRunOutcome, listInFlightRuns, listRecentDecisions } from "../services/runs.js";
 
 /** How many waiting tasks `/status` lists (counts always cover all of them). */
 export const STATUS_WAITING_LIMIT = 100;
@@ -83,7 +83,12 @@ export function statusRoutes(): Hono<AppEnv> {
           (w) => baseTaskId(w.taskId) === baseTaskId(taskId),
         ) ?? null)
       : undefined;
-    return c.json({ decisions, ...(waiting !== undefined ? { waiting } : {}) });
+    const outcome = taskId ? getRunOutcome(db, taskId) : undefined;
+    return c.json({
+      decisions,
+      ...(waiting !== undefined ? { waiting } : {}),
+      ...(outcome !== undefined ? { outcome } : {}),
+    });
   });
 
   return app;

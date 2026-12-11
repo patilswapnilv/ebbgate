@@ -24,6 +24,9 @@ describe("generators", () => {
     expect(yaml).toContain("cloud-reason");
     expect(yaml).toContain("cloud-cheap");
     expect(yaml).toContain("api_base: http://127.0.0.1:11434");
+    // Local aliases must reference the pulled model only (N10 / #65).
+    expect(yaml).not.toContain("ollama/llama3.1");
+    expect(yaml.match(/ollama\/llama3\.2/g)?.length).toBe(3);
   });
 
   it("renders ebbgate.yaml that loadConfig accepts", () => {

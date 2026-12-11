@@ -6,6 +6,7 @@ This is the from-zero path: a machine with none of the stack installed, through 
 
 If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. Once built (or on npm), `ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**.
 
+
 ```bash
 # playground: real dispatcher on loopback; submit a task with the printed next command
 npx ebbgate try
@@ -15,7 +16,8 @@ npx ebbgate try
 # or the scripted routing story (~7 s measured once built):
 npx ebbgate demo
 
-# until the package is on npm, from a checkout (macOS / Linux):
+# until then, from a checkout (macOS / Linux):
+
 git clone https://github.com/patilswapnilv/ebbgate.git
 cd ebbgate && pnpm install && pnpm build && pnpm ebbgate try
 ```
@@ -187,7 +189,48 @@ ebbgate task add "summarise my notes"             # --agent ID, --label L (repea
 
 It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` lets you try `match.label` rules locally; real Paperclip does not send labels.
 
-The Quickstart then has you install the presence agent on a **Mac** (`ebbgate agent install`, launchd; by default it reports to `server.publicUrl` from `ebbgate.yaml`). On **Linux**, there is no launchd installer yet — run `ebbgate agent run` under your own process manager (full systemd install is post-release). Then point Paperclip at Ebbgate. The next section is that last step in more detail.
+The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, or `ebbgate serve --with-agent` / `ebbgate agent run` on Linux — see [Linux presence](#linux-presence-mode-only)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
+
+## Linux presence (mode-only)
+
+v0.1.0 ships basic Linux presence without a full systemd installer (that is post-release). You can still keep a node online from Linux:
+
+1. **One process:** from the folder with `ebbgate.yaml` and `.env`:
+
+   ```bash
+   ebbgate serve --with-agent                 # dispatcher + presence
+   ebbgate serve --with-runner --with-agent   # + runner shim on one machine
+   ```
+
+   A one-node config (the `init` default) needs no `--node`. With several nodes, pass `--node <id>`.
+
+2. **Separate presence process:** `ebbgate agent run` infers the node from a one-node config (or uses `EBBGATE_NODE` / `--node` via the install-time env). Point it at the dispatcher with `EBBGATE_DISPATCHER_URL` (default `http://127.0.0.1:8790`).
+
+3. **Under systemd (manual):** there is no `agent install --systemd` yet. Drop a user unit that runs the same command, for example `~/.config/systemd/user/ebbgate-agent.service`:
+
+   ```ini
+   [Unit]
+   Description=Ebbgate presence agent
+   After=network-online.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=%h/ebbgate-site
+   Environment=EBBGATE_CONFIG=%h/ebbgate-site/ebbgate.yaml
+   Environment=EBBGATE_ENV_FILE=%h/ebbgate-site/.env
+   # Optional when ebbgate.yaml has several nodes:
+   # Environment=EBBGATE_NODE=mini
+   ExecStart=/usr/bin/env ebbgate agent run
+   Restart=on-failure
+   RestartSec=5
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+   Then: `systemctl --user daemon-reload && systemctl --user enable --now ebbgate-agent.service`. Use a stable `ebbgate` on `PATH` (`npm i -g ebbgate`, or the absolute path to `packages/cli/dist/cli.js`).
+
+**Mode-only:** idle and battery collectors are macOS-only. On Linux, `ebbgate status` prints `collectors: mode-only`. Heartbeats still mark the node online; use `ebbgate busy on|off|auto` to force busy or available. Full Linux collectors and a systemd installer are tracked as post-release N2.
 
 ## Point Paperclip's `http` adapter at Ebbgate
 
@@ -221,6 +264,17 @@ PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST=http://127.0.0.1:8790
 Matching is exact and case-insensitive. `http://127.0.0.1:8790` and `http://localhost:8790` are different origins — allowlist the same host and port you put in the adapter `url` (without the `/run` path). Link-local metadata addresses cannot be opted back in.
 
 **Verified with Paperclip 2026.1207.0:** add the line to the instance's `.env` next to its `config.json` (by default `~/.paperclip/instances/default/.env`), then restart Paperclip (`npx paperclipai run`, or `paperclipai service restart` if you installed the service). After the restart, Paperclip's requests and its adapter probe reached the dispatcher. If a request still never lands, re-check the [environment variables reference](https://docs.paperclip.ing/reference/deploy/environment-variables/) and the [HTTP adapter](https://docs.paperclip.ing/reference/adapters/http/) "Private vs public endpoints" section.
+
+### One command: `ebbgate connect paperclip`
+
+With `ebbgate serve` running and a board `PAPERCLIP_API_KEY` in `.env`, from the same folder:
+
+```bash
+ebbgate connect paperclip --yes
+# optional: --company ID  --agent ID (patch instead of hire)  --name "Ebbgate Worker"
+```
+
+With consent it calls Paperclip's documented APIs only: `POST .../adapters/http/test-environment` (checks the private-origin allowlist / HEAD probe), `POST .../agent-hires` or `PATCH /api/agents/{id}`, then `POST .../issues` with `status: "todo"` assigned to that agent, and reports the routing decision from the dispatcher when one appears. If the API returns 403 or the probe shows the origin is not allowlisted, it prints the same manual steps as below instead of inventing other calls.
 
 ### Configure the adapter
 
@@ -307,7 +361,7 @@ npx ebbgate doctor
 # or, from a checkout: pnpm ebbgate doctor
 ```
 
-Work through FAIL lines until they are gone. `doctor` checks Node, the config, `.env` permissions, the dispatcher, presence, Ollama, the queue, and Paperclip reachability. It never prints a secret.
+Work through FAIL lines until they are gone. `doctor` checks Node, the config, `.env` permissions, the dispatcher, presence, Ollama, the queue, and Paperclip reachability. It never prints a secret. Each printed error string (and the other onboarding failures) has a cause and fix in [`troubleshooting.md`](./troubleshooting.md).
 
 ## Time, at a glance
 
@@ -322,8 +376,9 @@ Numbers marked **measured** come from the onboarding audit. Everything else is s
 | Ebbgate (`init`, `doctor`, `serve`, adapter)        | ~5–10 minutes (not timed)               | macOS / Linux | Plus ~3–5 minutes to clone and build until the package is on npm. Includes **allowlist**, hire, and **Test Environment** verification  |
 | Presence agent (`ebbgate agent install`)            | ~1 minute (not timed)                   | **macOS**     | launchd. On Linux use `ebbgate agent run` under your own service manager                                                               |
 | **Total from a clean machine**                      | dominated by the **untimed** model pull | macOS / Linux | Paperclip is no longer the unknown (~1–2 min). Without a model download, the rest is tens of minutes, not "about an hour" of guesswork |
+| Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | No Paperclip, OpenClaw, config, or keys; CI asserts a completed try task under 5 min                                                   |
 | Demo only (`ebbgate demo`)                          | **~7 s measured** once built            | macOS / Linux | No Paperclip, Ollama, or keys; add clone/build time until the package is on npm                                                        |
-| Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | Same zero-setup story; complete a first task with the printed next commands                                                            |
+
 
 Verified Paperclip steps (2026.1207.0) that the table's "adapter" row covers: private-endpoint **allowlist**, agent hire with the `http` adapter, **Test Environment** (`HEAD` probe → `405`), board-token wake/comment, and **30-day token expiry**. Details are in [Point Paperclip's `http` adapter at Ebbgate](#point-paperclips-http-adapter-at-ebbgate) and [Get `PAPERCLIP_API_KEY`](#get-paperclip_api_key).
 
