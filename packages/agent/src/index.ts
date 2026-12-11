@@ -4,13 +4,18 @@ export { parseHidIdleSeconds } from "./collectors/idle.js";
 export { probeOllama } from "./collectors/ollama.js";
 export { freeRamGb } from "./collectors/ram.js";
 export { main as runAgentCli } from "./commands.js";
-export { loadAgentRuntime, parseRunnerTimeoutMs, readNodeId, writeNodeId } from "./config.js";
+export {
+  inferNodeId,
+  loadAgentRuntime,
+  parseRunnerTimeoutMs,
+  readNodeId,
+  writeNodeId,
+} from "./config.js";
 export { postPresence, runDaemon } from "./daemon.js";
 export { isEntrypoint } from "./entrypoint.js";
 export { loadEnvFile, parseEnvFile } from "./envfile.js";
 export {
   configDispatcherUrl,
-  inferNodeId,
   installAgent,
   type LaunchctlRunner,
   renderLaunchAgentPlist,

@@ -81,12 +81,49 @@ describe("status formatting", () => {
           },
         ],
         waiting: null,
+        outcome: { status: "completed", httpStatus: 200 },
       },
       now,
     );
     expect(lines[0]).toBe(
       "run-9: cloud -> cloud, RUN_CLOUD_MAC_OFFLINE: sent to the cloud because your Mac is offline (rule #2)",
     );
-    expect(lines[2]).toContain("[internal, offline, rule 2]");
+    expect(lines[1]).toBe("outcome: completed (HTTP 200)");
+    expect(lines[3]).toContain("[internal, offline, rule 2]");
+  });
+
+  it("shows attempt count, next attempt and last error class for a retrying wait", () => {
+    const lines = formatWhy(
+      "run-r",
+      {
+        decisions: [
+          {
+            kind: "route",
+            taskId: "run-r",
+            decision: "defer",
+            target: "queue",
+            code: "HELD_PRIVATE_MAC_OFFLINE",
+            text: "held because it's private and your Mac is offline",
+            decidedAt: "2026-11-23T11:00:00.000Z",
+          },
+        ],
+        waiting: {
+          taskId: "run-r",
+          status: "pending",
+          since: "2026-11-23T11:00:00.000Z",
+          code: "HELD_PRIVATE_MAC_OFFLINE",
+          text: "held because it's private and your Mac is offline",
+          attempts: 2,
+          nextAttemptAt: "2026-11-23T12:00:30.000Z",
+          lastErrorClass: "http_502",
+        },
+        outcome: null,
+      },
+      now,
+    );
+    expect(lines[0]).toContain("waiting for 1h 0m");
+    expect(lines[0]).toMatch(/attempt 2/);
+    expect(lines[0]).toMatch(/next attempt in 30s/);
+    expect(lines[0]).toMatch(/last error class: http_502/);
   });
 });

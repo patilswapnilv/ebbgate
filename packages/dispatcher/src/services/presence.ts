@@ -433,10 +433,10 @@ export function createPresenceService(deps: {
           "replacement runner returned an error",
         );
       }
-      finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString());
+      finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
     } catch (err) {
       logger.warn({ err: String(err), runId: replacementId }, "replacement forward failed");
-      finishRun(db, replacementId, "failed", now().toISOString());
+      finishRun(db, replacementId, "failed", now().toISOString(), 502);
     }
   }
 

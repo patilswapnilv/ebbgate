@@ -253,9 +253,9 @@ describe("init writes the local model", () => {
     const vars = parseEnvFile(readFileSync(join(dir, ".env"), "utf8"));
     const cfg = loadConfig(yaml, { ...vars, PAPERCLIP_API_KEY: "k" });
     expect(cfg.local).toEqual({ ollamaUrl: "http://127.0.0.1:11434", model: DEFAULT_OLLAMA_MODEL });
-    expect(readFileSync(join(dir, "litellm.config.yaml"), "utf8")).toContain(
-      `model: ollama/${DEFAULT_OLLAMA_MODEL}`,
-    );
+    const litellm = readFileSync(join(dir, "litellm.config.yaml"), "utf8");
+    expect(litellm.match(new RegExp(`model: ollama/${DEFAULT_OLLAMA_MODEL}`, "g"))?.length).toBe(3);
+    expect(litellm).not.toContain("ollama/llama3.1");
   });
 
   it("takes --model, and rejects a model name that isn't one", async () => {
@@ -267,6 +267,10 @@ describe("init writes the local model", () => {
       answers: { model: "qwen2.5:1.5b" },
     });
     expect(readFileSync(join(dir, "ebbgate.yaml"), "utf8")).toContain('model: "qwen2.5:1.5b"');
+    const litellm = readFileSync(join(dir, "litellm.config.yaml"), "utf8");
+    expect(litellm.match(/model: ollama\/qwen2\.5:1\.5b/g)?.length).toBe(3);
+    expect(litellm).not.toContain("ollama/llama3.1");
+    expect(litellm).not.toContain(`ollama/${DEFAULT_OLLAMA_MODEL}`);
     await expect(
       runInit({
         cwd: dir,
