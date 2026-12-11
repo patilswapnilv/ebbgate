@@ -1,4 +1,13 @@
 export { ADMIT_EXIT, DEFAULT_ADMIT_TIMEOUT_MS, parseAdmitArgs, runAdmit } from "./admit.js";
+export {
+  AWAY_EXIT,
+  AWAY_USAGE,
+  type AwayArgs,
+  type AwayDeps,
+  parseAwayArgs,
+  runAwayCommand,
+  runBackCommand,
+} from "./away.js";
 export { DEMO_STEP_DELAY_MS, runDemoCommand } from "./demo.js";
 export { DETECT_DEFAULTS, detectServices } from "./detect.js";
 export {

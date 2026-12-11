@@ -69,6 +69,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
     c.set("now", now);
     c.set("fetch", fetchFn);
     c.set("demo", demo);
+    c.set("simulateAllowed", demoEnabled);
     await next();
   });
 

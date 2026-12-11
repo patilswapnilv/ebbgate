@@ -26,6 +26,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **`ebbgate serve --with-runner`** — dispatcher and runner shim in one process for one-machine setups, with a warning when no OpenClaw gateway answers; human-readable logs in a terminal, JSON when piped or with `--json-logs` (#35).
 - **`ebbgate task add "<text>"`** — submit a task the way Paperclip's `http` adapter does (secret from `./.env`, never argv) and print the routing decision and the outcome; `--agent`, `--label`, `--dispatcher` (#31).
 - **`ebbgate try`** — one-command playground (no config, no Paperclip, no OpenClaw): real dispatcher on loopback, mock Paperclip (demo fake), local runner (Ollama when available, else a labelled echo), cloud echo for non-private work, and in-process presence on any OS. Prints the next `task add` / `status` commands; secrets stay in a mode-600 env file. Private-never-cloud property tests cover it; CI asserts a completed task in under five minutes (#30).
+- **`ebbgate away` / `back`** — in playground mode, mark the node offline immediately (no 90 s wait) and clear the override so the deferred queue drains; not available against a production dispatcher without `--allow-production` and `EG_DEMO=1` (#28).
 - **From-zero getting started guide** — `docs/getting-started.md` and a short README Prerequisites block: Node, Ollama, Paperclip (including how to get `PAPERCLIP_API_KEY` and point the `http` adapter at Ebbgate), and honest time estimates.
 
 ### Fixed
