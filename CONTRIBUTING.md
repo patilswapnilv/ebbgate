@@ -10,10 +10,10 @@ Thanks for helping. Ebbgate routes AI agent tasks between your machine and the c
 
 ## Workflow
 
-1. **Branch from `develop` and open your PR against `develop`.** `main` only receives `develop` → `main` release PRs.
+1. **Branch from `develop` and open your PR against `develop`.** `develop` is the default branch; `main` is protected and only receives `develop` → `main` release PRs.
 2. **One change per PR.** Don't bundle unrelated fixes. If your change needs another open PR, say so in the description.
 3. **Write a test first** where practical, and see it fail without your change. Every new routing path needs a privacy test (see [`packages/core/test/privacy.property.test.ts`](./packages/core/test/privacy.property.test.ts) and [`docs/privacy-guarantee.md`](./docs/privacy-guarantee.md)).
-4. **Record user-visible changes.** Until `v0.1.0` is tagged, add one line to the `[0.1.0]` section of [`CHANGELOG.md`](./CHANGELOG.md) and **don't** add a changeset (a pending changeset would bump the first release past 0.1.0; a test enforces this). After `v0.1.0`, run `pnpm changeset` and pick `ebbgate`. See [`.changeset/README.md`](./.changeset/README.md).
+4. **Record user-visible changes.** Run `pnpm changeset` and pick `ebbgate`. See [`.changeset/README.md`](./.changeset/README.md). For a polish release already version-bumped by hand, update [`CHANGELOG.md`](./CHANGELOG.md) instead and leave no pending `.changeset/*.md` files.
 5. **Run the same checks as CI, from a clean tree**, before you push:
 
    ```bash
