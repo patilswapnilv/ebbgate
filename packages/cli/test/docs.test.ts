@@ -34,6 +34,16 @@ describe("top-level README", () => {
     expect(readme).toContain("chmod 600 ~/.ebbgate/.env");
   });
 
+  it("hero shows demo then try, with measured times (D-1)", () => {
+    const hero = readme.slice(0, readme.indexOf("## Why"));
+    expect(hero.indexOf("npx ebbgate demo")).toBeGreaterThan(-1);
+    expect(hero.indexOf("npx ebbgate try")).toBeGreaterThan(hero.indexOf("npx ebbgate demo"));
+    expect(hero).toMatch(/~7 s measured/);
+    expect(hero).toMatch(/under five minutes/);
+    expect(hero).not.toMatch(/Demo GIF coming soon/);
+    expect(hero).not.toMatch(/60 seconds, nothing to set up/);
+  });
+
   it("points doctor failures at the troubleshooting page", () => {
     expect(readme).toContain("./docs/troubleshooting.md");
   });
@@ -44,6 +54,15 @@ describe("top-level README", () => {
     expect(readme).toMatch(/!\[[^\]]+\]\(\.\/docs\/demo\.gif\)/);
     expect(readme).toContain("./docs/demo.tape");
     expect(readme).toContain("CI= vhs docs/demo.tape");
+  });
+
+  it("has an OS support matrix and an unpublished Status box", () => {
+    expect(readme).toMatch(/### OS support/);
+    expect(readme).toMatch(/\| Piece/);
+    expect(readme).toMatch(/Presence agent/);
+    expect(readme).toMatch(/SwiftBar/);
+    expect(readme).toMatch(/\*\*Status: v0\.1\.0 in preparation — not published to npm yet\.\*\*/);
+    expect(readme).not.toMatch(/works once the package is published to npm; until then/);
   });
 });
 
@@ -114,5 +133,6 @@ describe("getting-started (D-3)", () => {
     expect(table).toMatch(/macOS \/ Linux/);
     expect(table).toMatch(/\*\*macOS\*\*/);
     expect(table).toMatch(/Platform/);
+    expect(table).toMatch(/ebbgate try/);
   });
 });

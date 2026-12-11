@@ -14,7 +14,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **CLI + compose (M4)** — `@ebbgate/cli`: `ebbgate init` wizard (never overwrites without `--force`), `agent install`, `runner`; Docker Compose quickstart in `examples/compose` (dispatcher + LiteLLM, local-first model aliases).
 - **Docs + demo logging (M5)** — README, `docs/architecture.md`, `docs/policy.md`, `docs/security.md`, `docs/why-not-litellm-fallbacks.md`; `EG_DEMO=1` plain-text decision blocks.
 
-- **`ebbgate demo`** — 60-second, zero-setup simulation (real dispatcher in-process, fake Paperclip and runners): local routing, cloud for non-private work, a private task deferred while offline and drained on return.
+- **`ebbgate demo`** — zero-setup simulation (real dispatcher in-process, fake Paperclip and runners): local routing, cloud for non-private work, a private task deferred while offline and drained on return (**~7 s measured** once built; live pacing still uses short step delays).
 - **npm package `ebbgate`** — publishable CLI bundling the workspace packages; changesets; tag/manual Release workflow publishes via npm Trusted Publishing (OIDC + provenance; no long-lived `NPM_TOKEN` in the workflow); macOS CI job. Owner must configure the trusted publisher on npmjs.com for `patilswapnilv/ebbgate` + workflow `release.yml`, then delete any leftover `NPM_TOKEN` secret (#45).
 - **GitHub Release on tag** — after a successful npm publish from a `v*` tag, the Release workflow creates the matching GitHub Release with that version's CHANGELOG section as notes and the packed `ebbgate-*.tgz` attached (#47).
 
@@ -41,8 +41,8 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Fixed
 
+- README above the fold: one-liner, demo GIF (`docs/demo.gif` / `docs/demo.tape`), `npx ebbgate demo` then `npx ebbgate try`, measured times (~7 s demo; try under five minutes), OS support matrix, and a Status box that says **v0.1.0 in preparation — not published to npm yet**. Getting-started times match the onboarding audit (Paperclip onboard **~1–2 min** / 71 s measured; Ollama model download **untimed**). `ebbgate admit` marked experimental while paperclip#17402 is unmerged (#37, #38, #39).
 - The Release workflow publishes only from a `v*` tag whose commit is reachable from `main`; manual runs are dry-run only. It checks the package version on every run, runs `npm publish --dry-run` plus a pack-contents check, smoke-tests the tarball (`demo`, `init --yes`, `doctor --json`, `serve` start/stop; `try` when it exists), and verifies on ubuntu/macOS × Node 22/24 (#46).
-- Getting-started times match the onboarding audit: Paperclip onboard **~1–2 min** (71 s measured), Ollama model download called out as **untimed**, demo **~7 s** once built; allowlist, agent verification and 30-day token expiry stay documented; steps marked macOS/Linux (#39).
 - Generated `litellm.config.yaml` uses only the model `ebbgate init` pulled (default `llama3.2`, or `--model`) for `private-fast`, `private-smart`, and `internal-smart`, instead of hardcoding an unpulled `llama3.1` (#65).
 - `ebbgate status` / `why` / `decisions` read `EG_PAPERCLIP_SECRET` from `./.env` like `serve` (environment still wins; `--env` / `--secret-file` supported) and exit non-zero on error. `why` shows the run outcome (`completed`/`failed` + HTTP status); waking/retrying tasks show attempt count, next attempt and last error class (#34).
 - Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).

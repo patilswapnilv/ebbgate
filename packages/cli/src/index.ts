@@ -19,6 +19,7 @@ export {
   SAMPLE_ISSUE_DESCRIPTION,
   SAMPLE_ISSUE_TITLE,
 } from "./connect-paperclip.js";
+
 export { DEMO_STEP_DELAY_MS, runDemoCommand } from "./demo.js";
 export {
   DETECT_DEFAULTS,

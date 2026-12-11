@@ -3,6 +3,7 @@ import { isEntrypoint, runAgentCli } from "@ebbgate/agent";
 import { runAdmit } from "./admit.js";
 import { runAwayCommand, runBackCommand } from "./away.js";
 import { runConnectPaperclip } from "./connect-paperclip.js";
+
 import { runDemoCommand } from "./demo.js";
 import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
@@ -143,6 +144,7 @@ Usage:
                                  playground: mark the node offline immediately (no 90 s wait)
   ebbgate back [--dispatcher URL] [--env PATH]
                                  playground: clear away and drain the deferred queue
+
 
   ebbgate busy on|off|auto
   ebbgate status [--json]        presence, queue, and why each waiting task waits
