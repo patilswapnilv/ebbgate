@@ -84,6 +84,7 @@ export async function main(argv: string[]): Promise<void> {
       port,
       host: config.runnerHost,
       gatewayUrl: config.gatewayUrl,
+      timeoutMs: config.runnerTimeoutMs,
     });
     console.error(
       `ebbgate runner listening on ${config.runnerHost}:${port} → ${config.gatewayUrl}`,

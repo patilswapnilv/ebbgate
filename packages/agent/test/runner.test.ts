@@ -1,6 +1,11 @@
 import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
-import { RUNNER_FORWARDED_HEADERS, startRunnerShim } from "../src/runner.js";
+import { parseRunnerTimeoutMs } from "../src/config.js";
+import {
+  DEFAULT_RUNNER_TIMEOUT_MS,
+  RUNNER_FORWARDED_HEADERS,
+  startRunnerShim,
+} from "../src/runner.js";
 
 describe("runner shim", () => {
   it("forwards POST body to gateway and returns response", async () => {
@@ -83,6 +88,75 @@ describe("runner shim", () => {
 
     await new Promise<void>((r, j) => server.close((e) => (e ? j(e) : r())));
     await new Promise<void>((r, j) => gateway.close((e) => (e ? j(e) : r())));
+  });
+
+  it("answers 504 when the gateway stalls past timeoutMs, and 502 when it is unreachable", async () => {
+    // Sends headers, then never finishes the body: the bound must cover the body read too.
+    const gateway = createServer((req, res) => {
+      req.resume();
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write("{");
+    });
+    await new Promise<void>((r) => gateway.listen(0, "127.0.0.1", () => r()));
+    const gaddr = gateway.address();
+    if (!gaddr || typeof gaddr === "string") throw new Error("no gateway port");
+
+    const logs: string[] = [];
+    const server = await startRunnerShim({
+      port: 0,
+      gatewayUrl: `http://127.0.0.1:${gaddr.port}/paperclip`,
+      timeoutMs: 200,
+      log: (m) => logs.push(m),
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("no shim port");
+
+    const started = Date.now();
+    const res = await fetch(`http://127.0.0.1:${addr.port}/`, {
+      method: "POST",
+      body: JSON.stringify({ runId: "slow" }),
+    });
+    expect(res.status).toBe(504);
+    expect(await res.json()).toEqual({ error: "gateway timeout" });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(logs.join("\n")).toMatch(/timed out after 200 ms/);
+
+    gateway.closeAllConnections();
+    await new Promise<void>((r, j) => gateway.close((e) => (e ? j(e) : r())));
+    const unreachable = await fetch(`http://127.0.0.1:${addr.port}/`, { method: "POST" });
+    expect(unreachable.status).toBe(502);
+    expect(await unreachable.json()).toEqual({ error: "gateway unreachable" });
+
+    await new Promise<void>((r, j) => server.close((e) => (e ? j(e) : r())));
+  });
+
+  it("bounds every forward by default, with the dispatcher's runner timeout", async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const server = await startRunnerShim({
+      port: 0,
+      gatewayUrl: "http://gateway.invalid/paperclip",
+      fetch: (async (_url: unknown, init?: RequestInit) => {
+        signals.push(init?.signal);
+        return new Response("{}", { status: 200 });
+      }) as typeof fetch,
+      log: () => {},
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("no shim port");
+    const res = await fetch(`http://127.0.0.1:${addr.port}/`, { method: "POST", body: "{}" });
+    expect(res.status).toBe(200);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(DEFAULT_RUNNER_TIMEOUT_MS).toBe(10 * 60 * 1000);
+    await new Promise<void>((r, j) => server.close((e) => (e ? j(e) : r())));
+  });
+
+  it("reads EBBGATE_RUNNER_TIMEOUT_MS, defaulting to the dispatcher's 10 minutes", () => {
+    expect(parseRunnerTimeoutMs(undefined)).toBe(DEFAULT_RUNNER_TIMEOUT_MS);
+    expect(parseRunnerTimeoutMs("")).toBe(DEFAULT_RUNNER_TIMEOUT_MS);
+    expect(parseRunnerTimeoutMs("30000")).toBe(30_000);
+    expect(() => parseRunnerTimeoutMs("10")).toThrow(/at least 1000/);
+    expect(() => parseRunnerTimeoutMs("soon")).toThrow(/EBBGATE_RUNNER_TIMEOUT_MS/);
   });
 
   it("serves /healthz", async () => {
