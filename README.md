@@ -89,7 +89,7 @@ PASS  SQLite queue        ./data/ebbgate.db is writable
 PASS  Paperclip           http://127.0.0.1:3100 is reachable
 ```
 
-It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; it exits non-zero while anything fails. Work through it until it's green:
+It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; it exits non-zero while anything fails. Work through it until it's green. Fail and warn lines end with a pointer to [`docs/troubleshooting.md`](./docs/troubleshooting.md) (exact error string → cause → fix from the onboarding audit).
 
 1. **Start the dispatcher**, in the folder with `ebbgate.yaml` (leave it running in its own terminal):
 

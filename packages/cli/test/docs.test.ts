@@ -25,6 +25,39 @@ describe("top-level README", () => {
     expect(readme).toContain("--env-file ~/.ebbgate/.env");
     expect(readme).toContain("chmod 600 ~/.ebbgate/.env");
   });
+
+  it("points doctor failures at the troubleshooting page", () => {
+    expect(readme).toContain("./docs/troubleshooting.md");
+  });
+});
+
+describe("troubleshooting guide", () => {
+  const page = read("docs/troubleshooting.md");
+
+  it("quotes the onboarding-audit §3 error strings with cause and fix", () => {
+    for (const exact of [
+      "npm error 404 Not Found - GET https://registry.npmjs.org/ebbgate - Not found",
+      "Cannot read properties of undefined (reading 'trim')",
+      "Invalid Ebbgate config: - paperclip.apiKey: environment variable PAPERCLIP_API_KEY is not set",
+      '{"error":"local runner unreachable"}',
+      '{"error":"gateway unreachable"}',
+      "Endpoint probe returned HTTP 404",
+      "NODE_MODULE_VERSION 127",
+      "wakeAgent failed; will retry",
+      "set EBBGATE_NODE or write ~/.ebbgate/node (ebbgate agent install --node <id>)",
+    ]) {
+      expect(page).toContain(exact);
+    }
+    expect(page).toMatch(/\*\*Cause:\*\*/);
+    expect(page).toMatch(/\*\*Fix:\*\*/);
+  });
+
+  it("is linked from doctor output and getting-started", () => {
+    const doctor = read("packages/cli/src/doctor.ts");
+    expect(doctor).toContain("docs/troubleshooting.md");
+    expect(doctor).toContain("TROUBLESHOOTING_URL");
+    expect(read("docs/getting-started.md")).toContain("./troubleshooting.md");
+  });
 });
 
 describe("contributor guidance", () => {
