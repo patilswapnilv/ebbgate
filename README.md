@@ -3,21 +3,39 @@
 **Agents flow to the cloud when your machine sleeps. Private work waits at the gate.**
 
 ```bash
-npx ebbgate try
-# or: npx ebbgate demo
+npx ebbgate demo
+# or: npx ebbgate try
 ```
 
-Nothing to set up: no Paperclip, no Docker, no API keys. `ebbgate try` starts a real dispatcher on loopback with a mock Paperclip, a local runner (Ollama or a labelled echo), and in-process presence, then prints the next commands so you can complete a task in under five minutes. `ebbgate demo` is a 60-second scripted simulation of the same routing story (offline → cloud for non-private, private waits at the gate).
+Nothing to set up: no Paperclip, no Docker, no API keys. The real dispatcher runs in-process against a fake Paperclip and shows your Mac going offline, an internal task moving to the cloud, a private task waiting at the gate, and that task running locally the moment the Mac is back. **`ebbgate demo` ~7 s measured** once built (the old “60 seconds” line was a pacing budget, not wall-clock). **`ebbgate try`** is the same zero-setup story with a real loopback dispatcher — complete a first task in under five minutes.
 
-<!-- GIF placeholder: record `npx ebbgate demo` (asciinema/vhs) and embed it here, e.g. docs/demo.gif -->
-> _Demo GIF coming soon: `npx ebbgate demo` in one take._
+
+![ebbgate demo: Mac goes offline, internal work moves to the cloud, private work waits at the gate and runs locally when the Mac returns](./docs/demo.gif)
+
+Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo.tape` after `pnpm build`; needs [vhs](https://github.com/charmbracelet/vhs), ttyd, and ffmpeg).
+
+Then try the playground (same zero-setup story, but you drive the next commands yourself):
+
+```bash
+npx ebbgate try
+```
+
+`ebbgate try` starts a real dispatcher on loopback with a mock Paperclip, a local runner (Ollama when reachable, otherwise a labelled echo), and in-process presence. It prints the next `task add` / `status` commands so you can complete a first task; CI asserts that path finishes **under five minutes**.
+
+### OS support
+
+| Piece                                          | macOS | Linux                         | Windows         |
+| ---------------------------------------------- | ----- | ----------------------------- | --------------- |
+| CLI, dispatcher, `demo`, `try`, `init`/`serve` | yes   | yes                           | not a v0.1 goal |
+| Presence agent (`ebbgate agent install`)       | yes   | `agent run` only (no launchd) | not a v0.1 goal |
+| SwiftBar menu-bar plugin                       | yes   | —                             | —               |
 
 [![CI](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml/badge.svg)](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 A presence-aware **task dispatcher** for AI agents orchestrated by [Paperclip](https://paperclip.ing).
 
-> **Status: v0.1.0, early.** `npx ebbgate demo` works once the package is published to npm; until then run it from a checkout with `pnpm install && pnpm build && pnpm ebbgate demo`. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`.
+> **Status: v0.1.0 in preparation — not published to npm yet.** Until `ebbgate` is on npm, run from a checkout: `pnpm install && pnpm build`, then `pnpm ebbgate demo` or `pnpm ebbgate try`. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 ## Why
 
@@ -55,11 +73,12 @@ Ebbgate sits in front of [Paperclip](https://paperclip.ing) and talks to a local
 2. **A running Paperclip instance and a `PAPERCLIP_API_KEY`.** Use Paperclip's own [installation guide](https://docs.paperclip.ing/guides/getting-started/installation/); Getting started links each official step.
 3. **Ollama and a model.** Optional to do by hand: `ebbgate init` offers to install Ollama and pull a small model for you (below).
 
-The demo at the top of this README needs none of that. From a machine that already has the prerequisites, the Quickstart below takes about five minutes. A clean machine is closer to an hour, mostly the model download and Paperclip setup. Those times are estimates; we have not timed a clean-machine run yet.
+The demo and `try` at the top of this README need none of that. From a machine that already has the prerequisites, the Quickstart below takes about five minutes (not timed). On a clean machine the long pole is the **untimed** Ollama model download; Paperclip onboard was **~1–2 min** in the audit (71 s). Measured numbers and macOS/Linux step markers are in [Getting started → Time, at a glance](./docs/getting-started.md#time-at-a-glance).
 
 ## Quickstart (5 minutes)
 
-Try it first with `npx ebbgate try` (or `npx ebbgate demo`) above. For a real setup, in an empty folder:
+Try it first with `npx ebbgate demo`, then `npx ebbgate try` (above). For a real setup, in an empty folder:
+
 
 ```bash
 npx ebbgate init && npx ebbgate doctor
@@ -90,7 +109,7 @@ PASS  SQLite queue        ./data/ebbgate.db is writable
 PASS  Paperclip           http://127.0.0.1:3100 is reachable
 ```
 
-It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; it exits non-zero while anything fails. Work through it until it's green:
+It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; it exits non-zero while anything fails. Work through it until it's green. Fail and warn lines end with a pointer to [`docs/troubleshooting.md`](./docs/troubleshooting.md) (exact error string → cause → fix from the onboarding audit).
 
 1. **Start the dispatcher**, in the folder with `ebbgate.yaml` (leave it running in its own terminal):
 
@@ -100,19 +119,23 @@ It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; 
 
    It prints the URL it listens on and the `/run` URL for Paperclip. Use `--config PATH` / `--env PATH` for files elsewhere. Logs are human-readable in a terminal and pino JSON when piped or with `--json-logs`.
 
-   **Everything on one machine?** `npx ebbgate serve --with-runner` also runs the runner shim in the same process, on the address of the node's `runner` URL, forwarding to the local OpenClaw gateway (`--gateway URL`, default `http://127.0.0.1:18789/paperclip`). It warns when no gateway answers there, because local runs fail with 502 until one does. Then skip `ebbgate runner` below.
+   **Everything on one machine?** `npx ebbgate serve --with-runner` also runs the runner shim in the same process, on the address of the node's `runner` URL, forwarding to the local OpenClaw gateway (`--gateway URL`, default `http://127.0.0.1:18789/paperclip`). It warns when no gateway answers there, because local runs fail with 502 until one does. Then skip `ebbgate runner` below. Add `--with-agent` to post presence from the same process (any OS; on Linux presence is mode-only — see [Linux presence](./docs/getting-started.md#linux-presence-mode-only)).
 
-2. **Install the presence agent on your Mac**, from the same folder. It's one command and runs under launchd:
+2. **Start the presence agent**, from the same folder:
+
+   **macOS** — one command under launchd:
 
    ```bash
    npm i -g ebbgate        # a stable path for launchd (npx's cache can be cleared)
    ebbgate agent install   # --node <id> only if ebbgate.yaml has several nodes
-   ebbgate runner          # local runner shim on :8787 (separate terminal)
+   ebbgate runner          # local runner shim on :8787 (separate terminal; skip if --with-runner)
    ```
 
    It reports to the dispatcher at `server.publicUrl` from `ebbgate.yaml` by default (override with `--dispatcher URL`). `ebbgate agent uninstall` removes it. Optional menu bar toggle: the npm package ships the SwiftBar plugin; see [SwiftBar](./docs/explainability.md#swiftbar).
 
-3. **Point Paperclip at it.** Set the agent's `http` adapter to the `/run` URL `ebbgate serve` printed (`http://127.0.0.1:8790/run` by default) with `Authorization: Bearer <EG_PAPERCLIP_SECRET from .env>`. Paperclip blocks loopback addresses until you allowlist them; the exact steps are in [Getting started → Point Paperclip's `http` adapter at Ebbgate](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
+   **Linux** — no launchd installer in v0.1.0. Use `ebbgate serve --with-agent`, or run `ebbgate agent run` under your service manager (a sample systemd unit is in [Getting started → Linux presence](./docs/getting-started.md#linux-presence-mode-only)). Presence is **mode-only**: idle and battery collectors are macOS-only; set busy/available with `ebbgate busy on|off|auto`. `ebbgate status` prints `mode-only` on non-macOS.
+
+3. **Point Paperclip at it.** Prefer `ebbgate connect paperclip --yes` (allowlist check via test-environment, hire/patch the `http` agent, sample issue). Or configure the adapter by hand: set it to the `/run` URL `ebbgate serve` printed (`http://127.0.0.1:8790/run` by default) with `Authorization: Bearer <EG_PAPERCLIP_SECRET from .env>`. Paperclip blocks loopback addresses until you allowlist them; details in [Getting started → Point Paperclip's `http` adapter at Ebbgate](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
 
 4. **Run `ebbgate doctor` again**: all PASS.
 
@@ -179,7 +202,7 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 
 ## Works with
 
-- **Paperclip** — `http` adapter → Ebbgate `/run`; or `ebbgate admit` as an environment `admissionCommand` ([`docs/paperclip-admission.md`](./docs/paperclip-admission.md), for the proposed fallback environments in [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402))
+- **Paperclip** — `http` adapter → Ebbgate `/run`; or **experimental** `ebbgate admit` as an environment `admissionCommand` ([`docs/paperclip-admission.md`](./docs/paperclip-admission.md), for the proposed fallback environments in [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402))
 - **LiteLLM** — model aliases (`private-fast`, `internal-smart`, …)
 - **Ollama / LM Studio** — local models on the node
 - **OpenClaw** — local/cloud gateway behind the runner shim  
@@ -203,16 +226,16 @@ Auth, redaction, and invariants: [`docs/security.md`](./docs/security.md).
 
 ## Roadmap
 
-| Milestone                    | Status                                                                                                                        |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| M1 Core + policy             | done                                                                                                                          |
-| M2 Dispatcher                | done                                                                                                                          |
-| M3 Presence agent + SwiftBar | done                                                                                                                          |
-| M4 Init + compose            | done                                                                                                                          |
-| M5 Docs + `EG_DEMO`          | done                                                                                                                          |
-| v0.1.0                       | In preparation on `develop`: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package `ebbgate` (not published yet) |
-| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                                                          |
-| Later                        | Full Linux presence (service install, idle detection), Windows agent, menu-bar app, multi-user auth, more orchestrators       |
+| Milestone                    | Status                                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| M1 Core + policy             | done                                                                                                                               |
+| M2 Dispatcher                | done                                                                                                                               |
+| M3 Presence agent + SwiftBar | done                                                                                                                               |
+| M4 Init + compose            | done                                                                                                                               |
+| M5 Docs + `EG_DEMO`          | done                                                                                                                               |
+| v0.1.0                       | In preparation on `develop`: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package `ebbgate` (not published yet)      |
+| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                                                               |
+| Later                        | Full Linux presence (systemd installer, idle/battery collectors), Windows agent, menu-bar app, multi-user auth, more orchestrators |
 
 Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
 

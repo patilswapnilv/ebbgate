@@ -16,6 +16,12 @@ export type AppVariables = {
   now: () => Date;
   fetch: typeof fetch;
   demo: DemoWriter;
+  /**
+   * True for `ebbgate try` / `demo`, or when EG_DEMO is set. Gates
+   * `POST /nodes/:id/away|back` so production dispatchers refuse simulate
+   * unless the operator explicitly opts in.
+   */
+  simulateAllowed: boolean;
 };
 
 export type AppEnv = { Variables: AppVariables };
