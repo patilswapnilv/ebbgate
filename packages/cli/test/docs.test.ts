@@ -26,3 +26,18 @@ describe("top-level README", () => {
     expect(readme).toContain("chmod 600 ~/.ebbgate/.env");
   });
 });
+
+describe("contributor guidance", () => {
+  it("sends PRs to develop, not main", () => {
+    const agents = read("AGENTS.md");
+    expect(agents).toContain("Start a branch from `origin/develop`");
+    expect(agents).not.toMatch(/PRs? against `main`/);
+    expect(read(".cursor/rules/ebbgate.mdc")).toContain("Branch from `origin/develop`");
+    expect(read("README.md")).toContain("open your PR against `develop`");
+    expect(JSON.parse(read(".changeset/config.json")).baseBranch).toBe("develop");
+  });
+
+  it("does not ask for changesets before v0.1.0 is tagged", () => {
+    expect(read("README.md")).not.toContain("User-visible change? Add a changeset");
+  });
+});

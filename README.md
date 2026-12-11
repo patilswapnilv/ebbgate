@@ -200,16 +200,16 @@ Auth, redaction, and invariants: [`docs/security.md`](./docs/security.md).
 
 ## Roadmap
 
-| Milestone                    | Status                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| M1 Core + policy             | done                                                                                      |
-| M2 Dispatcher                | done                                                                                      |
-| M3 Presence agent + SwiftBar | done                                                                                      |
-| M4 Init + compose            | done                                                                                      |
-| M5 Docs + `EG_DEMO`          | done                                                                                      |
-| v0.1.0                       | M1–M5 on `main`, `ebbgate demo`, `ebbgate admit`, npm package `ebbgate` (publish pending) |
-| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                      |
-| Later                        | Windows/Linux agents, menu-bar app, multi-user auth, more orchestrators                   |
+| Milestone                    | Status                                                                                                                        |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| M1 Core + policy             | done                                                                                                                          |
+| M2 Dispatcher                | done                                                                                                                          |
+| M3 Presence agent + SwiftBar | done                                                                                                                          |
+| M4 Init + compose            | done                                                                                                                          |
+| M5 Docs + `EG_DEMO`          | done                                                                                                                          |
+| v0.1.0                       | In preparation on `develop`: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package `ebbgate` (not published yet) |
+| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                                                          |
+| Later                        | Full Linux presence (service install, idle detection), Windows agent, menu-bar app, multi-user auth, more orchestrators       |
 
 Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
 
