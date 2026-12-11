@@ -1,8 +1,9 @@
 name: Release
 
 # Publishes the `ebbgate` package to npm via OIDC trusted publishing only from a
-# `v*` tag whose commit is reachable from `main`. `workflow_dispatch` always
-# packs and verifies (dry-run); it never publishes, even from `main`.
+# `v*` tag whose commit is reachable from `main`, then creates a GitHub Release
+# with CHANGELOG notes and the packed tarball. `workflow_dispatch` always packs
+# and verifies (dry-run); it never publishes or creates a release.
 #
 # Owner setup (not done by this workflow):
 # 1. On npmjs.com for package `ebbgate`, add a Trusted Publisher for
@@ -16,7 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # GitHub Release + asset upload
   id-token: write # OIDC trusted publishing + npm provenance
 
 concurrency:
@@ -169,3 +170,27 @@ jobs:
           # No NODE_AUTH_TOKEN / NPM_TOKEN: OIDC only. Provenance is also set
           # in packages/cli publishConfig; keep the env for clarity.
           NPM_CONFIG_PROVENANCE: "true"
+      - name: Pack tarball for GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p /tmp/pack
+          pnpm --filter ebbgate pack --pack-destination /tmp/pack
+      # GitHub Release is tag-only (never from workflow_dispatch).
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          notes="$(mktemp)"
+          node scripts/changelog-section.mjs "$version" >"$notes"
+          shopt -s nullglob
+          tarballs=(/tmp/pack/ebbgate-*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "expected one packed tarball under /tmp/pack, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "${tarballs[0]}" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file "$notes"

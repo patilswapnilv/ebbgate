@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -23,6 +24,44 @@ describe("release metadata", () => {
     expect(changelog).toContain(
       `[${version}]: https://github.com/patilswapnilv/ebbgate/releases/tag/v${version}`,
     );
+  });
+
+  it("changelog-section.mjs prints that section for GitHub Release notes", () => {
+    const notes = execFileSync(process.execPath, [root("scripts/changelog-section.mjs"), version], {
+      encoding: "utf8",
+    });
+    expect(notes).toContain("First usable release");
+    expect(notes).not.toMatch(/^## \[/m);
+    expect(notes).not.toContain(
+      `[${version}]: https://github.com/patilswapnilv/ebbgate/releases/tag/v${version}`,
+    );
+  });
+
+  it("changelog-section.mjs fails closed on a missing version", () => {
+    try {
+      execFileSync(process.execPath, [root("scripts/changelog-section.mjs"), "9.9.9"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      expect.unreachable("expected changelog-section.mjs to exit non-zero");
+    } catch (err) {
+      const failure = err as { status?: number; stderr?: string };
+      expect(failure.status).toBe(1);
+      expect(failure.stderr).toMatch(/no CHANGELOG section/);
+    }
+  });
+});
+
+describe("release workflow", () => {
+  it("creates a GitHub Release with CHANGELOG notes and the tarball after publish", () => {
+    expect(releaseYml).toMatch(/contents:\s*write/);
+    expect(releaseYml).toContain("Create GitHub Release");
+    expect(releaseYml).toContain("gh release create");
+    expect(releaseYml).toContain("scripts/changelog-section.mjs");
+    expect(releaseYml).toContain("/tmp/pack/ebbgate-*.tgz");
+    // Tag-only: do not mint a release from a manual dry_run=false publish.
+    const createStep = releaseYml.slice(releaseYml.indexOf("Create GitHub Release"));
+    expect(createStep).toContain("startsWith(github.ref, 'refs/tags/v')");
   });
 });
 
