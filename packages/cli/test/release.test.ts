@@ -26,7 +26,6 @@ describe("release metadata", () => {
   });
 });
 
-
 describe("release workflow OIDC trusted publishing", () => {
   it("requests id-token write and does not use NPM_TOKEN", () => {
     expect(releaseYml).toMatch(/id-token:\s*write/);
