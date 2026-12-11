@@ -41,3 +41,29 @@ describe("contributor guidance", () => {
     expect(read("README.md")).not.toContain("User-visible change? Add a changeset");
   });
 });
+
+describe("getting-started (D-3)", () => {
+  const gettingStarted = read("docs/getting-started.md");
+
+  it("uses the audit's measured Paperclip onboard time and calls out the untimed model download", () => {
+    expect(gettingStarted).toMatch(/~1–2 min \(71 s measured\)/);
+    expect(gettingStarted).toMatch(/\*\*untimed\*\*/);
+    expect(gettingStarted).toMatch(/about 7 seconds/);
+    expect(gettingStarted).not.toMatch(/nobody has timed a clean-machine run yet/);
+    expect(gettingStarted).not.toMatch(/Paperclip \+ API key\s+\|\s+~15–30 minutes/);
+    expect(read("README.md")).toMatch(/Paperclip onboard was \*\*~1–2 min\*\*/);
+  });
+
+  it("documents allowlist, agent verification, and 30-day token expiry", () => {
+    expect(gettingStarted).toContain("PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST");
+    expect(gettingStarted).toContain("Test Environment");
+    expect(gettingStarted).toMatch(/expires after 30 days/);
+  });
+
+  it("marks steps macOS and Linux in the time table", () => {
+    const table = gettingStarted.slice(gettingStarted.indexOf("## Time, at a glance"));
+    expect(table).toMatch(/macOS \/ Linux/);
+    expect(table).toMatch(/\*\*macOS\*\*/);
+    expect(table).toMatch(/Platform/);
+  });
+});

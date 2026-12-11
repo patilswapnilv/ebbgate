@@ -29,6 +29,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Fixed
 
+- Getting-started times match the onboarding audit: Paperclip onboard **~1–2 min** (71 s measured), Ollama model download called out as **untimed**, demo **~7 s** once built; allowlist, agent verification and 30-day token expiry stay documented; steps marked macOS/Linux (#39).
 - Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).
 - `GET` / `HEAD /run` answer `405` with `Allow: POST`, so Paperclip's `http` adapter "Test Environment" probe passes and a new agent can leave `verifying` (#19).
 - The runner shim forwards `Idempotency-Key` to the gateway (#21).
