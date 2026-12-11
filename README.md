@@ -8,8 +8,9 @@ npx ebbgate demo
 
 60 seconds, nothing to set up: no Paperclip, no Docker, no API keys. The real dispatcher runs in-process against a fake Paperclip and shows your Mac going offline, an internal task moving to the cloud, a private task waiting at the gate, and that task running locally the moment the Mac is back.
 
-<!-- GIF placeholder: record `npx ebbgate demo` (asciinema/vhs) and embed it here, e.g. docs/demo.gif -->
-> _Demo GIF coming soon: `npx ebbgate demo` in one take._
+![ebbgate demo: Mac goes offline, internal work moves to the cloud, private work waits at the gate and runs locally when the Mac returns](./docs/demo.gif)
+
+Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo.tape` after `pnpm build`; needs [vhs](https://github.com/charmbracelet/vhs), ttyd, and ffmpeg).
 
 [![CI](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml/badge.svg)](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)

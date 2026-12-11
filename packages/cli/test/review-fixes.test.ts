@@ -8,6 +8,7 @@ import { parse } from "yaml";
 import { bindHostLine } from "../src/generate/ebbgate-yaml.js";
 import { renderLitellmConfig } from "../src/generate/litellm.js";
 import { ExistingConfigError, runInit } from "../src/init.js";
+import { DEFAULT_OLLAMA_MODEL } from "../src/ollama-setup.js";
 
 const repo = (p: string) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
 
@@ -17,14 +18,39 @@ type LitellmConfig = {
   general_settings?: { master_key?: string };
 };
 
+const LOCAL_ALIASES = ["private-fast", "private-smart", "internal-smart"] as const;
+
 describe("LiteLLM config is local-first and authenticated", () => {
   const cfg = parse(renderLitellmConfig("http://127.0.0.1:11434")) as LitellmConfig;
   const deployments = (name: string) =>
     cfg.model_list.filter((m) => m.model_name === name).map((m) => m.litellm_params.model);
   const fallbacks = Object.assign({}, ...(cfg.router_settings?.fallbacks ?? []));
 
+  it("uses only the init-pulled model for every local Ollama alias", () => {
+    for (const alias of LOCAL_ALIASES) {
+      expect(deployments(alias)).toEqual([`ollama/${DEFAULT_OLLAMA_MODEL}`]);
+    }
+    const ollamaModels = cfg.model_list
+      .map((m) => m.litellm_params.model)
+      .filter((m) => m.startsWith("ollama/"));
+    expect(ollamaModels.every((m) => m === `ollama/${DEFAULT_OLLAMA_MODEL}`)).toBe(true);
+    expect(ollamaModels).not.toContain("ollama/llama3.1");
+  });
+
+  it("honours a custom --model for every local Ollama alias", () => {
+    const custom = parse(
+      renderLitellmConfig("http://127.0.0.1:11434", "qwen2.5:1.5b"),
+    ) as LitellmConfig;
+    for (const alias of LOCAL_ALIASES) {
+      const models = custom.model_list
+        .filter((m) => m.model_name === alias)
+        .map((m) => m.litellm_params.model);
+      expect(models).toEqual(["ollama/qwen2.5:1.5b"]);
+    }
+  });
+
   it("serves internal-smart from Ollama only, with cloud as an explicit fallback", () => {
-    expect(deployments("internal-smart")).toEqual(["ollama/llama3.1"]);
+    expect(deployments("internal-smart")).toEqual([`ollama/${DEFAULT_OLLAMA_MODEL}`]);
     expect(fallbacks["internal-smart"]).toEqual(["internal-cloud"]);
     expect(deployments("internal-cloud").every((m) => !m.startsWith("ollama/"))).toBe(true);
     expect(cfg.router_settings?.routing_strategy).toBeUndefined();
