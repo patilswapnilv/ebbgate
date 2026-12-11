@@ -8,6 +8,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Added
 
+- **Docs site (VitePress)** — VitePress over `docs/` with home page, sidebar (Getting Started / Concepts / Operations / Reference), local search, and `base: '/ebbgate/'` for GitHub Pages at https://patilswapnilv.github.io/ebbgate/. Workflow `.github/workflows/docs.yml` builds and deploys on pushes to `main` (and `workflow_dispatch`). Extra VHS tapes/GIFs: `try-handover`, `setup-doctor`, `explainability` (plus helpers under `docs/scripts/`).
 - **Core + policy (M1)** — `@ebbgate/core`: YAML policy loader, first-match routing rules, privacy tiers (`private`, `internal`, `public`), unknown agents treated as private, private→cloud rejected at load time and at runtime, property tests for the privacy invariants.
 - **Dispatcher (M2)** — `@ebbgate/dispatcher`: Paperclip `http` adapter endpoint (`/run`), presence endpoint, local / cloud / defer routing, SQLite deferred queue that drains when the node returns, constant-time token checks, log redaction, bounded forwards, crash-safe dispatch.
 - **Presence agent (M3)** — `@ebbgate/agent`: macOS daemon reporting available / busy / offline (idle, battery, RAM, Ollama, limits collectors), `busy` CLI, runner shim, launchd install with per-node token env files; SwiftBar plugin under `plugins/swiftbar`.

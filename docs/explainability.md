@@ -89,6 +89,8 @@ ebbgate why <taskId> --json
 ebbgate decisions --agent agent_inbox --kind route --limit 20 [--json]
 ```
 
+![ebbgate status and why highlighting HELD_PRIVATE_MAC_OFFLINE](./explainability.gif)
+
 `ebbgate why` shows the routing decision, the run `outcome` when finished
 (`completed`/`failed` + HTTP status), and for waking/retrying tasks the attempt
 count, next attempt and last error class. Without a dispatcher secret, `ebbgate status`
