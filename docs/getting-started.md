@@ -36,7 +36,7 @@ Follow Paperclip's own docs — do not invent commands, and if a step below is m
 
 ### Node.js 24.11 or newer
 
-Paperclip requires **Node.js 24.11.0 or newer**. Ebbgate's own minimum is Node 22, so one 24.11+ install covers both. Check first:
+Paperclip requires **Node.js 24.11.0 or newer**. Ebbgate needs Node **22.16+** or **24+** (for built-in `node:sqlite`), so one 24.11+ install covers both. Check first:
 
 ```bash
 node --version   # must report v24.11.0 or higher
@@ -88,7 +88,7 @@ Open [http://localhost:3100](http://localhost:3100) (Paperclip often opens it fo
 
 ### 1. Node.js and pnpm — ~5 minutes · macOS / Linux
 
-Install Node.js **24.11.0 or newer** and pnpm, as above. Ebbgate alone would accept Node 22, but you need 24.11+ for Paperclip. This step was not timed in the audit.
+Install Node.js **24.11.0 or newer** and pnpm, as above. Ebbgate alone accepts Node 22.16+ or 24+, but you need 24.11+ for Paperclip. This step was not timed in the audit.
 
 ### 2. Ollama and a model — install is short; model download **untimed** · macOS / Linux
 

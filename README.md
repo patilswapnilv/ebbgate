@@ -97,7 +97,7 @@ ebbgate back --dispatcher … --env …
 
 Ebbgate sits in front of [Paperclip](https://paperclip.ing) and talks to a local model runtime. If you are starting from a machine with nothing installed, follow **[Getting started](./docs/getting-started.md)** first:
 
-1. **Node.js 24.11+.** Ebbgate alone accepts Node 22, but Paperclip needs 24.11 or newer.
+1. **Node.js 24.11+.** Ebbgate alone accepts Node 22.16+ or 24+, but Paperclip needs 24.11 or newer.
 2. **A running Paperclip instance and a `PAPERCLIP_API_KEY`.**
 3. **Ollama and a model.** Optional to do by hand: `ebbgate init` can install Ollama and pull a small model.
 

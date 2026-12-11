@@ -136,12 +136,15 @@ export class SqliteDb implements Db {
         this.#db.exec("COMMIT");
         return result;
       } catch (err) {
-        if (this.#db.isTransaction) {
-          try {
+        // `isTransaction` exists on Node 22.16+ / 24+. Older runtimes (if any)
+        // still need ROLLBACK so we do not leave the connection mid-transaction
+        // after resetting `#depth`.
+        try {
+          if (typeof this.#db.isTransaction !== "boolean" || this.#db.isTransaction) {
             this.#db.exec("ROLLBACK");
-          } catch {
-            // ignore rollback failure; surface the original error
           }
+        } catch {
+          // ignore rollback failure; surface the original error
         }
         throw err;
       } finally {
