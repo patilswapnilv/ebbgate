@@ -100,15 +100,19 @@ export function expiryFor(createdAt: string, ttlHours: number | undefined): stri
 }
 
 export interface PersistResult {
-  /** False when a row for this run already existed (a re-submit): nothing was written. */
+  /**
+   * False when nothing was written: either a re-submit of the same `run_id`, or
+   * another pending/waking deferral already covers this `issue_id`.
+   */
   created: boolean;
   row: DeferredRow;
 }
 
 /**
  * Persist a deferred task before responding to Paperclip (invariant 3).
- * Idempotent: a re-submit of the same run is deduplicated on `run_id` (and its
- * idempotency key) and returns the existing row untouched.
+ * Idempotent on `run_id`, and also on `issue_id` while a deferral is still
+ * `pending` or `waking`: Paperclip re-wakes mint new run ids for the same
+ * issue, and those link to the existing row instead of queuing again.
  */
 export function persistDeferred(
   db: Db,
@@ -125,34 +129,62 @@ export function persistDeferred(
     expiresAt?: string;
   },
 ): PersistResult {
-  const changes = db
-    .prepare(
-      `INSERT INTO deferred (run_id, issue_id, agent_id, company_id, tier, reason, payload_json,
-         created_at, status, wake_idempotency_key, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-       ON CONFLICT DO NOTHING`,
-    )
-    .run(
-      args.runId,
-      args.issueId ?? null,
-      args.agentId,
-      args.companyId,
-      args.tier,
-      args.reason,
-      JSON.stringify(args.payload),
-      args.createdAt,
-      wakeKeyFor(args.runId),
-      args.expiresAt ?? null,
-    ).changes;
-  const row = getDeferredByRunId(db, args.runId);
-  if (!row) throw new Error(`deferred row for ${args.runId} missing after insert`);
-  return { created: changes === 1, row };
+  return db
+    .transaction(() => {
+      if (args.issueId) {
+        const active = getActiveDeferredByIssueId(db, args.issueId);
+        if (active) return { created: false, row: active };
+      }
+
+      const changes = db
+        .prepare(
+          `INSERT INTO deferred (run_id, issue_id, agent_id, company_id, tier, reason, payload_json,
+             created_at, status, wake_idempotency_key, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+           ON CONFLICT DO NOTHING`,
+        )
+        .run(
+          args.runId,
+          args.issueId ?? null,
+          args.agentId,
+          args.companyId,
+          args.tier,
+          args.reason,
+          JSON.stringify(args.payload),
+          args.createdAt,
+          wakeKeyFor(args.runId),
+          args.expiresAt ?? null,
+        ).changes;
+
+      const byRun = getDeferredByRunId(db, args.runId);
+      if (byRun) return { created: changes === 1, row: byRun };
+
+      // Race: another insert won the partial unique index on active issue_id.
+      if (args.issueId) {
+        const active = getActiveDeferredByIssueId(db, args.issueId);
+        if (active) return { created: false, row: active };
+      }
+      throw new Error(`deferred row for ${args.runId} missing after insert`);
+    })
+    .immediate();
 }
 
 export function getDeferredByRunId(db: Db, runId: string): DeferredRow | undefined {
   return db.prepare(`SELECT * FROM deferred WHERE run_id = ?`).get(runId) as
     | DeferredRow
     | undefined;
+}
+
+/** The held (`pending` / `waking`) deferral for an issue, if any. */
+export function getActiveDeferredByIssueId(db: Db, issueId: string): DeferredRow | undefined {
+  return db
+    .prepare(
+      `SELECT * FROM deferred
+       WHERE issue_id = ? AND status IN ('pending', 'waking')
+       ORDER BY created_at ASC, id ASC
+       LIMIT 1`,
+    )
+    .get(issueId) as DeferredRow | undefined;
 }
 
 export function countPendingDeferred(db: Db): number {
@@ -416,8 +448,8 @@ export interface DrainResult {
  * - Each claim counts an attempt. A failed wake goes back to `pending` with
  *   exponential backoff (`next_attempt_at`); after `maxAttempts` it is `dead`,
  *   with the last error recorded as its reason.
- * - Other pending rows for the same issue stay `pending` until the covering
- *   wake succeeds; only then are they closed. If it fails, they remain retryable.
+ * - Ingress keeps at most one held row per issue; any legacy duplicates stay
+ *   `pending` until the covering wake succeeds, then are closed as covered.
  * - Every retry reuses the row's persisted idempotency key.
  * - When `stopping()` turns true (graceful shutdown), no new claims are taken.
  */

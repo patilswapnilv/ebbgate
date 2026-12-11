@@ -57,6 +57,24 @@ describe("privacy guarantee: concurrency", () => {
     expect(h.net.toCloud()).toHaveLength(0);
   });
 
+  it("concurrent private re-wakes for one issue defer once and never reach the cloud", async () => {
+    const res = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        postRun(h, runPayload(`issue-dup-${i}`, "agent_inbox", { taskId: "issue-one" })),
+      ),
+    );
+    expect(res.every((r) => r.status === 202)).toBe(true);
+    expect(h.net.toCloud()).toHaveLength(0);
+    const pending = h.db
+      .prepare(`SELECT COUNT(*) AS n FROM deferred WHERE status IN ('pending', 'waking')`)
+      .get() as { n: number };
+    expect(pending.n).toBe(1);
+    const duplicates = await Promise.all(res.slice(1).map((r) => r.json()));
+    expect(duplicates.every((body) => (body as { duplicate?: boolean }).duplicate === true)).toBe(
+      true,
+    );
+  });
+
   it("concurrent restarts-and-recoveries with in-flight private work", async () => {
     await postPresence(h, "mini");
     h.net.hold();
