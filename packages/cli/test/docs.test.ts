@@ -8,10 +8,11 @@ const read = (p: string) => readFileSync(path(p), "utf8");
 describe("top-level README", () => {
   const readme = read("README.md");
 
-  it("uses commands that work from a clean checkout", () => {
+  it("uses commands that work without a checkout (npx) and documents compose via pnpm", () => {
     expect(readme).not.toContain("--filter @ebbgate/cli exec");
+    expect(readme).toContain("npx ebbgate init && npx ebbgate doctor");
+    expect(readme).toContain("npx ebbgate serve --with-runner");
     expect(readme).toContain("pnpm ebbgate agent install");
-    expect(readme).toContain("pnpm ebbgate init");
   });
 
   it("builds the quickstart around init and doctor", () => {
@@ -56,13 +57,18 @@ describe("top-level README", () => {
     expect(readme).toContain("CI= vhs docs/demo.tape");
   });
 
-  it("has an OS support matrix and an unpublished Status box", () => {
+  it("has an OS support matrix and a published Status box", () => {
     expect(readme).toMatch(/### OS support/);
     expect(readme).toMatch(/\| Piece/);
     expect(readme).toMatch(/Presence agent/);
     expect(readme).toMatch(/SwiftBar/);
-    expect(readme).toMatch(/\*\*Status: v0\.1\.0 in preparation — not published to npm yet\.\*\*/);
-    expect(readme).not.toMatch(/works once the package is published to npm; until then/);
+    expect(readme).toMatch(/\*\*Status: v0\.1\.0 is on npm\.\*\*/);
+    expect(readme).toContain("npx ebbgate demo");
+    expect(readme).toContain("npx ebbgate try");
+    expect(readme).toContain("TODO(verify-paperclip)");
+    expect(readme).toMatch(/ebbgate admit.*\*\*experimental\*\*/);
+    expect(readme).not.toMatch(/not published to npm yet/);
+    expect(readme).not.toMatch(/Until the npm package is published/);
   });
 });
 

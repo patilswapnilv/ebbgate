@@ -4,7 +4,7 @@ This is the from-zero path: a machine with none of the stack installed, through 
 
 **Honest time (from the onboarding audit):** not five minutes from a blank machine. `npx paperclipai onboard --yes` took **71 seconds (~1–2 min)** on the audit machine. The Ollama **model download was not timed** and is usually the longest step (a few GB, bandwidth-bound). With Node already installed and a model already pulled, Ebbgate itself is about five minutes. Steps below are marked **macOS**, **Linux**, or both where the path differs.
 
-If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. Once built (or on npm), `ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**. Hosted docs: [https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/).
+If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. `npx ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**. Hosted docs: [https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/).
 
 ```bash
 # playground: real dispatcher on loopback; submit a task with the printed next command
@@ -13,13 +13,8 @@ npx ebbgate try
 #   ebbgate task add "say hello" --dispatcher http://127.0.0.1:PORT --env /path/to/.env
 #   ebbgate away / back / status  — live handover + private deferral
 
-# or the scripted routing story (~7 s measured once built):
+# or the scripted routing story (~7 s measured):
 npx ebbgate demo
-
-# until then, from a checkout (macOS / Linux):
-
-git clone https://github.com/patilswapnilv/ebbgate.git
-cd ebbgate && pnpm install && pnpm build && pnpm ebbgate try
 ```
 
 `ebbgate try` uses Ollama when it is already running, otherwise a labelled echo runner. Presence is in-process (any OS). Secrets stay in a mode-600 env file and are never printed.
@@ -53,7 +48,7 @@ Install Node before you install or build Ebbgate. Its SQLite module is compiled 
 
 A managed `paperclipai` install refuses to run on an older Node. An `npx` install on Node 22 or 23 may print a warning and continue, but Paperclip's docs are explicit: that is not support — upgrade before you rely on it.
 
-Paperclip's installation guide also has you install [pnpm](https://pnpm.io) (via Corepack). You will want pnpm for Ebbgate too until the package is published to npm, because the checkout build uses it:
+Paperclip's installation guide also has you install [pnpm](https://pnpm.io) (via Corepack). You only need pnpm for Ebbgate if you develop from a checkout; day-to-day use is `npx ebbgate …` or a global `npm i -g ebbgate`:
 
 ```bash
 npm install -g corepack
@@ -162,24 +157,16 @@ Never commit `.env`. `init` sets the file to mode 600.
 
 ### 4. Ebbgate — ~5–10 minutes · macOS / Linux (presence agent: **macOS**)
 
-Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Until `ebbgate` is published to npm you need a checkout (**macOS / Linux**):
+Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Ebbgate **v0.1.0** is on npm (**macOS / Linux**):
 
 ```bash
-git clone https://github.com/patilswapnilv/ebbgate.git ~/ebbgate
-(cd ~/ebbgate && pnpm install && pnpm build)
-```
-
-Ebbgate's commands work on the folder you run them in. To run the checkout's CLI from a separate working folder, point a shell alias at it:
-
-```bash
-alias ebbgate="node ~/ebbgate/packages/cli/dist/cli.js"
 mkdir -p ~/ebbgate-site && cd ~/ebbgate-site
-ebbgate init      # writes ebbgate.yaml (with a local: section) and .env, including EG_PAPERCLIP_SECRET
-ebbgate doctor
-ebbgate serve     # the dispatcher; leave it running in its own terminal
+npx ebbgate init      # writes ebbgate.yaml (with a local: section) and .env, including EG_PAPERCLIP_SECRET
+npx ebbgate doctor
+npx ebbgate serve     # the dispatcher; leave it running in its own terminal
 ```
 
-Once the package is on npm, the same commands are `npx ebbgate init`, `npx ebbgate doctor` and `npx ebbgate serve`, with no clone.
+To hack on Ebbgate itself from a checkout instead: `git clone https://github.com/patilswapnilv/ebbgate.git && cd ebbgate && pnpm install && pnpm build`, then `pnpm ebbgate …` (or `alias ebbgate="node …/packages/cli/dist/cli.js"`).
 
 `init` also offers the Ollama install and model pull from step 2 if you skipped it. `serve` loads `ebbgate.yaml` and the `.env` next to it, prints the URL it listens on and the `/run` URL for Paperclip, and stops cleanly on Ctrl-C. In a terminal its logs are human-readable; piped, or with `--json-logs`, they are pino JSON on stdout. If the dispatcher and the runner are on the same machine, `ebbgate serve --with-runner` starts the runner shim too, so there is no separate `ebbgate runner` terminal. Local runs still need the OpenClaw gateway it forwards to (`--gateway URL`, default `http://127.0.0.1:18789/paperclip`); `serve` warns if nothing answers there.
 
@@ -413,17 +400,18 @@ Work through FAIL lines until they are gone. `doctor` checks Node, the config, `
 
 Numbers marked **measured** come from the onboarding audit. Everything else is still an estimate. The README "Quickstart (5 minutes)" starts after these prerequisites.
 
-| Step                                                | Time                                    | Platform      | Notes                                                                                                                                  |
-| --------------------------------------------------- | --------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js 24.11+ and pnpm                             | ~5 minutes (not timed)                  | macOS / Linux | Required by Paperclip; also covers Ebbgate                                                                                             |
-| Ollama install                                      | a few minutes (not timed)               | macOS / Linux | Install paths differ; see step 2                                                                                                       |
-| Ollama model download                               | **untimed**                             | macOS / Linux | Usually the longest step; bandwidth-bound (~2 GB for `llama3.2`). Called out because the audit did not time it                         |
-| Paperclip onboard (`npx paperclipai onboard --yes`) | **~1–2 min (71 s measured)**            | macOS / Linux | Plus company wizard and minting a board token (interactive; not separately timed). **Token expires in 30 days** — rotate before then   |
-| Ebbgate (`init`, `doctor`, `serve`, adapter)        | ~5–10 minutes (not timed)               | macOS / Linux | Plus ~3–5 minutes to clone and build until the package is on npm. Includes **allowlist**, hire, and **Test Environment** verification  |
-| Presence agent (`ebbgate agent install`)            | ~1 minute (not timed)                   | **macOS**     | launchd. On Linux use `ebbgate agent run` under your own service manager                                                               |
-| **Total from a clean machine**                      | dominated by the **untimed** model pull | macOS / Linux | Paperclip is no longer the unknown (~1–2 min). Without a model download, the rest is tens of minutes, not "about an hour" of guesswork |
-| Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min, init+doctor ≤5 min                    |
-| Demo only (`ebbgate demo`)                          | **~7 s measured** once built            | macOS / Linux | No Paperclip, Ollama, or keys; onboarding CI asserts demo ≤60s; add clone/build time until the package is on npm                       |
+| Step                                                | Time                         | Platform      | Notes                                                                                                                                |
+| --------------------------------------------------- | ---------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Node.js 24.11+ and pnpm                             | ~5 minutes (not timed)       | macOS / Linux | Required by Paperclip; also covers Ebbgate                                                                                           |
+| Ollama install                                      | a few minutes (not timed)    | macOS / Linux | Install paths differ; see step 2                                                                                                     |
+| Ollama model download                               | **untimed**                  | macOS / Linux | Usually the longest step; bandwidth-bound (~2 GB for `llama3.2`). Called out because the audit did not time it                       |
+| Paperclip onboard (`npx paperclipai onboard --yes`) | **~1–2 min (71 s measured)** | macOS / Linux | Plus company wizard and minting a board token (interactive; not separately timed). **Token expires in 30 days** — rotate before then |
+| Ebbgate (`init`, `doctor`, `serve`, adapter)        | ~5–10 minutes (not timed)    | macOS / Linux | `npx ebbgate …` (no clone). Includes **allowlist**, hire, and **Test Environment** verification                                      |
+
+| Presence agent (`ebbgate agent install`) | ~1 minute (not timed) | **macOS** | launchd. On Linux use `ebbgate agent run` under your own service manager |
+| **Total from a clean machine** | dominated by the **untimed** model pull | macOS / Linux | Paperclip is no longer the unknown (~1–2 min). Without a model download, the rest is tens of minutes, not "about an hour" of guesswork |
+| Playground (`ebbgate try`) | **under 5 min** (CI-asserted) | macOS / Linux | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min, init+doctor ≤5 min |
+| Demo only (`ebbgate demo`) | **~7 s measured** | macOS / Linux | No Paperclip, Ollama, or keys; onboarding CI asserts demo ≤60s; `npx ebbgate demo` |
 
 Verified Paperclip steps (2026.1207.0) that the table's "adapter" row covers: private-endpoint **allowlist**, agent hire with the `http` adapter, **Test Environment** (`HEAD` probe → `405`), board-token wake/comment, and **30-day token expiry**. Details are in [Point Paperclip's `http` adapter at Ebbgate](#point-paperclips-http-adapter-at-ebbgate) and [Get `PAPERCLIP_API_KEY`](#get-paperclip_api_key).
 
