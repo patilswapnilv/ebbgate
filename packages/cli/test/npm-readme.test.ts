@@ -1,13 +1,18 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
-type Absolutize = (markdown: string, repo: { url: string; ref: string }) => string;
+type Absolutize = (markdown: string, repo: { url: string; ref: string; docs?: string }) => string;
 
 const script = fileURLToPath(new URL("../../../scripts/npm-readme.mjs", import.meta.url));
-const repo = { url: "https://github.com/o/r", ref: "v1.2.3" };
+const repo = {
+  url: "https://github.com/o/r",
+  ref: "v1.2.3",
+  docs: "https://o.github.io/r/",
+};
 const blob = "https://github.com/o/r/blob/v1.2.3";
 const tree = "https://github.com/o/r/tree/v1.2.3";
 const raw = "https://raw.githubusercontent.com/o/r/v1.2.3";
+const site = "https://o.github.io/r";
 
 describe("absolutizeLinks", () => {
   let absolutize: Absolutize;
@@ -16,12 +21,20 @@ describe("absolutizeLinks", () => {
       .absolutizeLinks;
   });
 
-  it("points relative Markdown links at the file on GitHub", () => {
+  it("rewrites docs/*.md to the live docs site when docs is set", () => {
     expect(absolutize("See [policy](./docs/policy.md).", repo)).toBe(
-      `See [policy](${blob}/docs/policy.md).`,
+      `See [policy](${site}/policy).`,
     );
     expect(absolutize("[x](docs/a.md#part) [y](./LICENSE)", repo)).toBe(
-      `[x](${blob}/docs/a.md#part) [y](${blob}/LICENSE)`,
+      `[x](${site}/a#part) [y](${blob}/LICENSE)`,
+    );
+    expect(absolutize("[home](./docs/index.md)", repo)).toBe(`[home](${site})`);
+  });
+
+  it("falls back to GitHub blob for docs/*.md when docs is omitted", () => {
+    const githubOnly = { url: repo.url, ref: repo.ref };
+    expect(absolutize("See [policy](./docs/policy.md).", githubOnly)).toBe(
+      `See [policy](${blob}/docs/policy.md).`,
     );
   });
 
@@ -31,17 +44,19 @@ describe("absolutizeLinks", () => {
     expect(absolutize('<img src="./docs/demo.gif" alt="d">', repo)).toBe(
       `<img src="${raw}/docs/demo.gif" alt="d">`,
     );
-    expect(absolutize('<a href="docs/a.md">a</a>', repo)).toBe(`<a href="${blob}/docs/a.md">a</a>`);
+    expect(absolutize('<a href="docs/a.md">a</a>', repo)).toBe(`<a href="${site}/a">a</a>`);
+    expect(absolutize("[tape](./docs/demo.tape)", repo)).toBe(`[tape](${blob}/docs/demo.tape)`);
   });
 
   it("rewrites reference-style definitions and keeps link titles", () => {
-    expect(absolutize('[a]: ./docs/a.md "A"\n', repo)).toBe(`[a]: ${blob}/docs/a.md "A"\n`);
-    expect(absolutize('[a](./docs/a.md "A")', repo)).toBe(`[a](${blob}/docs/a.md "A")`);
+    expect(absolutize('[a]: ./docs/a.md "A"\n', repo)).toBe(`[a]: ${site}/a "A"\n`);
+    expect(absolutize('[a](./docs/a.md "A")', repo)).toBe(`[a](${site}/a "A")`);
   });
 
   it("leaves absolute URLs, anchors, mailto and code alone", () => {
     const keep = [
       "[gh](https://github.com/o/r)",
+      "[docs](https://patilswapnilv.github.io/ebbgate/)",
       "[top](#quickstart)",
       "[mail](mailto:a@b.c)",
       "`[not](./a-link.md)`",

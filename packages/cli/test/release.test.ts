@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -30,7 +30,12 @@ describe("release metadata", () => {
     const notes = execFileSync(process.execPath, [root("scripts/changelog-section.mjs"), version], {
       encoding: "utf8",
     });
-    expect(notes).toContain("First usable release");
+    // Body of the current section only (no heading, no footer links).
+    const section = changelog.split(/^## \[/m)[1] ?? "";
+    const body = (
+      section.replace(/^[^\n]*\n/, "").split(/^## \[|\n\[[^\]]+\]:\s+\S/m)[0] ?? ""
+    ).replace(/^\n+|\n+$/g, "");
+    expect(notes).toBe(`${body}\n`);
     expect(notes).not.toMatch(/^## \[/m);
     expect(notes).not.toContain(
       `[${version}]: https://github.com/patilswapnilv/ebbgate/releases/tag/v${version}`,
@@ -80,19 +85,6 @@ describe("release workflow OIDC trusted publishing", () => {
     expect(publish).not.toMatch(/^\s*registry-url\s*:/m);
     expect(releaseYml).toMatch(/npm@\^11\.5\.1/);
     expect(releaseYml).toMatch(/NPM_CONFIG_PROVENANCE:\s*"true"/);
-  });
-});
-
-// Pre-release guard: packages/cli already says 0.1.0, so any pending changeset would
-// make `pnpm version-packages` publish 0.1.1 or 0.2.0 as the first release (decision
-// D4). Delete this block once v0.1.0 is tagged; changesets are used from then on.
-describe("before the first release", () => {
-  it("is on 0.1.0 with no pending changesets", () => {
-    expect(version).toBe("0.1.0");
-    const pending = readdirSync(root(".changeset")).filter(
-      (f) => f.endsWith(".md") && f !== "README.md",
-    );
-    expect(pending, "record changes in CHANGELOG.md [0.1.0] instead").toEqual([]);
   });
 });
 

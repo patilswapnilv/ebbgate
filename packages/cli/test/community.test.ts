@@ -22,7 +22,8 @@ describe("community files", () => {
       "rm -rf packages/*/dist && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm smoke",
     );
     expect(c).toContain("One change per PR");
-    expect(c).toMatch(/don't\*\* add a changeset/);
+    expect(c).toContain("pnpm changeset");
+    expect(c).not.toMatch(/Until `v0\.1\.0` is tagged/);
   });
 
   it("the bug form requires doctor --json, OS and Node", () => {

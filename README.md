@@ -2,16 +2,41 @@
 
 **Agents flow to the cloud when your machine sleeps. Private work waits at the gate.**
 
-**Docs:** [https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/) · source in [`docs/`](./docs/)
+[![CI](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml/badge.svg)](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/ebbgate.svg)](https://www.npmjs.com/package/ebbgate)
+[![Docs](https://img.shields.io/badge/docs-patilswapnilv.github.io-blue)](https://patilswapnilv.github.io/ebbgate/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
+A presence-aware **task dispatcher** for AI agents orchestrated by [Paperclip](https://paperclip.ing): local when your machine is on, cloud when it is not, and **private work waits at the gate** until local is back.
+
+### Try it (no setup)
 
 ```bash
 npx ebbgate demo
 # or: npx ebbgate try
 ```
 
-Nothing to set up: no Paperclip, no Docker, no API keys. The real dispatcher runs in-process against a fake Paperclip and shows your Mac going offline, an internal task moving to the cloud, a private task waiting at the gate, and that task running locally the moment the Mac is back. **`ebbgate demo` ~7 s measured** once built (the old “60 seconds” line was a pacing budget, not wall-clock). **`ebbgate try`** is the same zero-setup story with a real loopback dispatcher — complete a first task in under five minutes.
+Nothing to install first: no Paperclip, no Docker, no API keys.
+
+| Command            | What you get                                                                                                                      | Time                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `npx ebbgate demo` | Real dispatcher in-process: Mac offline → internal task to cloud → private task waits → private runs locally when the Mac returns | **~7 s measured** once built |
+| `npx ebbgate try`  | Same zero-setup story with a real loopback dispatcher — drive `away` / `task add` / `back` yourself                               | **under five minutes** (CI)  |
 
 ![ebbgate demo: Mac goes offline, internal work moves to the cloud, private work waits at the gate and runs locally when the Mac returns](./docs/demo.gif)
+
+### Docs
+
+Hosted site: **[https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/)** (source in [`docs/`](./docs/)).
+
+| Guide             | Link                                                       |
+| ----------------- | ---------------------------------------------------------- |
+| Getting started   | [`docs/getting-started.md`](./docs/getting-started.md)     |
+| Architecture      | [`docs/architecture.md`](./docs/architecture.md)           |
+| Policy            | [`docs/policy.md`](./docs/policy.md)                       |
+| Privacy guarantee | [`docs/privacy-guarantee.md`](./docs/privacy-guarantee.md) |
+| Security          | [`docs/security.md`](./docs/security.md)                   |
+| Troubleshooting   | [`docs/troubleshooting.md`](./docs/troubleshooting.md)     |
 
 Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo.tape` after `pnpm build`; needs [vhs](https://github.com/charmbracelet/vhs), ttyd, and ffmpeg). The same pattern covers [`docs/try-handover.tape`](./docs/try-handover.tape), [`docs/setup-doctor.tape`](./docs/setup-doctor.tape), and [`docs/explainability.tape`](./docs/explainability.tape).
 
@@ -23,12 +48,7 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 | Presence agent (`ebbgate agent install`)       | yes   | `agent run` only (no launchd) | not a v0.1 goal |
 | SwiftBar menu-bar plugin                       | yes   | —                             | —               |
 
-[![CI](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml/badge.svg)](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-
-A presence-aware **task dispatcher** for AI agents orchestrated by [Paperclip](https://paperclip.ing).
-
-> **Status: v0.1.0 is on npm.** Run `npx ebbgate demo` or `npx ebbgate try` with no checkout. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+> **Status: v0.1.1 is on npm.** Run `npx ebbgate demo` or `npx ebbgate try` with no checkout. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 ## Why
 
@@ -108,7 +128,7 @@ npx ebbgate init && npx ebbgate doctor
 
    Or use `ebbgate serve --with-agent` / `ebbgate agent run` on Linux.
 
-3. **Point Paperclip at it** — prefer `ebbgate connect paperclip --yes`, or set the adapter to the `/run` URL `serve` printed. Details: [Getting started](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
+3. **Point Paperclip at it** — prefer `ebbgate connect paperclip --yes`, or set the adapter to the `/run` URL `serve` printed. Details: [Getting started](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate).
 
 4. **Run `ebbgate doctor` again**: all PASS.
 
@@ -185,6 +205,7 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | M1–M5     | done                                                                                                                            |
 | v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate) |
+| v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                     |
 | Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                            |
 | Later     | Full Linux presence, Windows agent, menu-bar app, multi-user auth, more orchestrators                                           |
 

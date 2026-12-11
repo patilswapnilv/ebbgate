@@ -13,6 +13,7 @@ const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 let dir: string;
 let pkg: {
   version: string;
+  homepage?: string;
   exports?: unknown;
   devDependencies?: unknown;
   dependencies?: Record<string, string>;
@@ -39,6 +40,12 @@ afterAll(() => {
 });
 
 describe("packed package.json", () => {
+  it("points homepage at the docs site", () => {
+    expect(pkg).toMatchObject({
+      homepage: "https://patilswapnilv.github.io/ebbgate/",
+    });
+  });
+
   it("has no ebbgate-source export condition", () => {
     expect(JSON.stringify(pkg.exports)).not.toContain("ebbgate-source");
     expect(pkg.exports).toEqual({
@@ -68,6 +75,7 @@ describe("packed package.json", () => {
 
 describe("packed README", () => {
   const base = "https://github.com/patilswapnilv/ebbgate/";
+  const docsSite = "https://patilswapnilv.github.io/ebbgate";
   const targets = (md: string) =>
     [...md.replace(/```[\s\S]*?```/g, "").matchAll(/\]\(([^)\s]+)/g)].map((m) => m[1] ?? "");
 
@@ -76,11 +84,26 @@ describe("packed README", () => {
     expect(relative).toEqual([]);
   });
 
-  it("links to files that exist at the release tag's paths", () => {
+  it("rewrites docs/*.md to the live docs site and keeps images on raw GitHub", () => {
+    expect(readme).toContain(`${docsSite}/getting-started`);
+    expect(readme).toContain(`${docsSite}/architecture`);
+    expect(readme).toContain(`${docsSite}/policy`);
+    expect(readme).toContain(`${docsSite}/privacy-guarantee`);
+    expect(readme).toContain(`${docsSite}/security`);
+    expect(readme).toContain(`${docsSite}/troubleshooting`);
+    expect(readme).not.toMatch(
+      new RegExp(`${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}blob/v[^/]+/docs/[^)\\s]+\\.md`),
+    );
+    expect(readme).toContain(
+      `https://raw.githubusercontent.com/patilswapnilv/ebbgate/v${pkg.version}/docs/demo.gif`,
+    );
+  });
+
+  it("links remaining GitHub paths to files that exist at the release tag", () => {
     const prefix = `${base}blob/v${pkg.version}/`;
-    const repoLinks = targets(readme).filter((t) => t.startsWith(base) && !t.includes("/issues"));
-    expect(repoLinks.length).toBeGreaterThan(5);
-    for (const link of repoLinks.filter((t) => t.startsWith(prefix))) {
+    const repoLinks = targets(readme).filter((t) => t.startsWith(prefix));
+    expect(repoLinks.length).toBeGreaterThan(0);
+    for (const link of repoLinks) {
       const path = link.slice(prefix.length).split("#")[0] ?? "";
       expect(() => statSync(join(repoRoot, path)), link).not.toThrow();
     }

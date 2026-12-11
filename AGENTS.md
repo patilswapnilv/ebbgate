@@ -3,7 +3,7 @@
 Guidance for coding agents (Cursor, Claude Code, Codex) working on Ebbgate.
 
 1. Read `BUILD_SPEC.md` first. It is the source of truth for scope, architecture and milestones.
-2. Current status: **M1–M5 are on `main` and `develop`** (core + policy, dispatcher, macOS presence agent + SwiftBar plugin, `ebbgate` CLI + compose quickstart, docs + `EG_DEMO`), and v0.1.0 is being prepared: `packages/cli` is at 0.1.0 and its `CHANGELOG.md` entry is maintained by hand, but it is not tagged or published to npm yet. Until it is tagged, add no changesets; record user-visible changes in the `[0.1.0]` CHANGELOG section. New work goes in small PRs against `develop`, the integration branch; `main` only receives `develop` → `main` release PRs; open Paperclip assumptions are marked `TODO(verify-paperclip)`.
+2. Current status: **M1–M5 shipped; `ebbgate@0.1.0` is published on npm** (tagged `v0.1.0`). **`v0.1.1` polish is in progress on `develop`.** The default branch is `develop` (integration); `main` is protected and only receives `develop` → `main` release PRs. New work goes in small PRs against `develop`. Record user-visible changes with `pnpm changeset` (or a hand-edited `CHANGELOG.md` section when cutting a polish release). Open Paperclip assumptions are marked `TODO(verify-paperclip)`.
 3. Work one milestone at a time and stop with a summary: what was built, test results, open `TODO(verify-paperclip)` items, decisions made.
 4. Never break the privacy invariants in spec §1. They are covered by tests in `packages/core/test/privacy.property.test.ts`; add equivalent tests for every new routing path.
 5. Do not invent Paperclip API shapes; see spec §7.
@@ -17,7 +17,7 @@ Guidance for coding agents (Cursor, Claude Code, Codex) working on Ebbgate.
 ## Workspace packages
 
 - **Every package must resolve from source for typecheck and tests.** CI runs `pnpm typecheck` and `pnpm test` before `pnpm build`, so `dist/` does not exist yet. Each package's `package.json` `exports["."]` starts with `"ebbgate-source": "./src/index.ts"` (as in `packages/core`), each `tsconfig.build.json` sets `"customConditions": []`, and `vitest.config.ts` aliases every `@ebbgate/*` package to its `src/index.ts`.
-- The packed `ebbgate` manifest drops the `ebbgate-source` condition, `devDependencies` and `scripts` in the root `.pnpmfile.cjs` (`beforePacking`), so the checked-in manifests keep them. `prepack` writes the tarball's README with `scripts/npm-readme.mjs`, which makes relative links absolute (GitHub, at tag `v<version>`), so keep README links relative. `packages/cli/test/pack.test.ts` packs the CLI and checks the result.
+- The packed `ebbgate` manifest drops the `ebbgate-source` condition, `devDependencies` and `scripts` in the root `.pnpmfile.cjs` (`beforePacking`), so the checked-in manifests keep them. `prepack` writes the tarball's README with `scripts/npm-readme.mjs`: relative `docs/*.md` links become the live docs site (`package.json` `homepage`), images use `raw.githubusercontent.com` at `v<version>`, and other relative files stay on GitHub at the release tag — keep README links relative. `packages/cli/test/pack.test.ts` packs the CLI and checks the result.
 - Verify the CI order from a clean tree: `rm -rf packages/*/dist && pnpm lint && pnpm typecheck && pnpm test && pnpm build`.
 
 ## Patterns that already exist (reuse them, do not reinvent)

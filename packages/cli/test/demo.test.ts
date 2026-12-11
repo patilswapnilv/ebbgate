@@ -33,7 +33,7 @@ describe("ebbgate demo", () => {
     ) as Record<string, unknown>;
     expect(pkg.name).toBe("ebbgate");
     expect(pkg.private).toBeUndefined();
-    expect(pkg.version).toBe("0.1.0");
+    expect(pkg.version).toBe("0.1.1");
     expect(pkg.bin).toEqual({ ebbgate: "./dist/cli.js" });
     expect(pkg.files).toContain("dist");
     // Workspace packages are bundled, never runtime dependencies.

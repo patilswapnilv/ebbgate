@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Writes the README that goes into the `ebbgate` npm tarball: the repo README with
 // relative links made absolute, because npmjs.com cannot resolve `./docs/…` against
-// the repository. Links point at the release tag (`v<version>`), so the npm page
-// shows the docs for the version that was published. Run by packages/cli `prepack`.
+// the repository. Docs pages (`docs/*.md`) point at the live VitePress site
+// (`homepage`); other files use the release tag (`v<version>`) on GitHub, and
+// images use raw.githubusercontent.com so GIFs render on npmjs.com. Run by
+// packages/cli `prepack`.
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -10,7 +12,14 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 const IMAGE = /\.(png|gif|jpe?g|svg|webp)$/i;
 
-function absolute(target, { url, ref }) {
+/** `docs/foo.md` or `docs/foo.md#anchor` → VitePress path (cleanUrls). */
+const DOCS_PAGE = /^docs\/([^/#]+)\.md(#.*)?$/;
+
+/**
+ * @param {string} target
+ * @param {{ url: string; ref: string; docs?: string }} repo
+ */
+function absolute(target, { url, ref, docs }) {
   if (target === "" || target.startsWith("#") || target.startsWith("/") || SCHEME.test(target)) {
     return target;
   }
@@ -18,6 +27,12 @@ function absolute(target, { url, ref }) {
   const file = path.split("#")[0];
   if (IMAGE.test(file)) {
     return `${url.replace("https://github.com/", "https://raw.githubusercontent.com/")}/${ref}/${path}`;
+  }
+  const docsPage = DOCS_PAGE.exec(path);
+  if (docs && docsPage) {
+    const base = docs.replace(/\/$/, "");
+    const slug = docsPage[1] === "index" ? "" : `/${docsPage[1]}`;
+    return `${base}${slug}${docsPage[2] ?? ""}`;
   }
   return `${url}/${file.endsWith("/") ? "tree" : "blob"}/${ref}/${path}`;
 }
@@ -63,7 +78,14 @@ function main() {
     process.exit(2);
   }
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  const repo = { url: githubUrl(pkg.repository), ref: `v${pkg.version}` };
+  const homepage = typeof pkg.homepage === "string" ? pkg.homepage : undefined;
+  const repo = {
+    url: githubUrl(pkg.repository),
+    ref: `v${pkg.version}`,
+    // Prefer package homepage (docs site) for docs/*.md; fall back to nothing so
+    // those links still resolve on GitHub at the release tag.
+    ...(homepage ? { docs: homepage } : {}),
+  };
   writeFileSync(out, absolutizeLinks(readFileSync(src, "utf8"), repo));
 }
 
