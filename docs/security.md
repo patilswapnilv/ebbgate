@@ -57,3 +57,12 @@ Pino redacts authorization headers, tokens, API keys, and bot tokens. With `EG_D
 ## Local files
 
 Mode and node id live under `~/.ebbgate/` with restrictive file modes. `.env` is gitignored; examples use placeholders only.
+
+## npm publish (CI)
+
+The **Release** workflow (`.github/workflows/release.yml`) publishes `ebbgate` with npm Trusted Publishing (OIDC). It requests `id-token: write`, uses pnpm without a long-lived `NPM_TOKEN`, and attaches provenance (`publishConfig.provenance` / `NPM_CONFIG_PROVENANCE`). Dry-run / pack-only paths do not publish.
+
+**Owner-only setup (not done in-repo):**
+
+1. On npmjs.com for package `ebbgate`, add a GitHub Actions trusted publisher for repository `patilswapnilv/ebbgate` and workflow filename `release.yml`.
+2. After a successful OIDC publish, delete the `NPM_TOKEN` GitHub Actions secret if it still exists.

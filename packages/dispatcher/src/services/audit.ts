@@ -262,6 +262,28 @@ export interface WaitingTask {
   rule: string | null;
   /** Presence when the task was held. */
   presenceAtDecision: string | null;
+  /** Wake attempts claimed so far (0 until the first drain). */
+  attempts: number;
+  /** Earliest next wake attempt; null means due now. */
+  nextAttemptAt: string | null;
+  /** Stable class of `last_error` (http_N, skipped, unreachable, …); null if none. */
+  lastErrorClass: string | null;
+}
+
+/**
+ * Classify a deferred-row `last_error` into a short, stable token for status/why.
+ * Never returns the raw error string (it can name hosts or Paperclip paths).
+ */
+export function classifyWakeError(error: string | null | undefined): string | null {
+  if (!error) return null;
+  if (/^skipped:/i.test(error)) return "skipped";
+  const http = error.match(/\b(?:failed:\s*|HTTP\s+)(\d{3})\b/i) ?? error.match(/\b(\d{3})\b/);
+  if (http?.[1] && Number(http[1]) >= 400) return `http_${http[1]}`;
+  if (/timeout|timed out|AbortError/i.test(error)) return "timeout";
+  if (/ECONNREFUSED|ENOTFOUND|fetch failed|unreachable|unavailable/i.test(error)) {
+    return "unreachable";
+  }
+  return "error";
 }
 
 /**
@@ -272,7 +294,9 @@ export interface WaitingTask {
 export function listWaiting(db: Db, limit = 100): WaitingTask[] {
   const rows = db
     .prepare(
-      `SELECT run_id, agent_id, issue_id, tier, status, created_at, reason FROM deferred
+      `SELECT run_id, agent_id, issue_id, tier, status, created_at, reason,
+              attempts, next_attempt_at, last_error
+       FROM deferred
        WHERE status IN ('pending', 'waking') ORDER BY created_at ASC, id ASC LIMIT ?`,
     )
     .all(limit) as {
@@ -283,6 +307,9 @@ export function listWaiting(db: Db, limit = 100): WaitingTask[] {
     status: "pending" | "waking";
     created_at: string;
     reason: string;
+    attempts: number;
+    next_attempt_at: string | null;
+    last_error: string | null;
   }[];
   const latest = db.prepare(
     `SELECT * FROM decision_audit WHERE kind = 'route' AND task_id = ? AND decision = 'defer'
@@ -301,6 +328,9 @@ export function listWaiting(db: Db, limit = 100): WaitingTask[] {
       text: a?.reason_text ?? `held: ${r.reason}`,
       rule: a?.rule_ref ?? null,
       presenceAtDecision: a?.presence ?? null,
+      attempts: r.attempts,
+      nextAttemptAt: r.next_attempt_at,
+      lastErrorClass: classifyWakeError(r.last_error),
     };
   });
 }

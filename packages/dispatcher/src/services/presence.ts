@@ -57,6 +57,17 @@ export interface NodeRow {
 export interface PresenceService {
   applyReport(report: PresenceReport): Promise<void>;
   setMode(nodeId: string, mode: PresenceMode): Promise<void>;
+  /**
+   * Playground simulation: mark the node offline immediately and keep it offline
+   * even if heartbeats continue (so `ebbgate away` does not wait for
+   * `offlineAfterSeconds`). Cleared by `simulateBack`.
+   */
+  simulateAway(nodeId: string): Promise<PresenceState>;
+  /**
+   * End a simulated away: clear the override, re-derive from the last heartbeat,
+   * and drain when the node becomes available.
+   */
+  simulateBack(nodeId: string): Promise<PresenceState>;
   tick(): Promise<void>;
   /** Drain the deferred queue now. Concurrent calls share one serialized drain. */
   drain(): Promise<void>;
@@ -115,9 +126,21 @@ export function createPresenceService(deps: {
   const owner = newLeaseOwner();
   const policy = queuePolicyFrom(config);
   let stopping = false;
+  /** Nodes held offline by `ebbgate away` until `simulateBack` clears them. */
+  const simulatedAway = new Set<string>();
   const deferExpiry = (agentId: string, createdAt: string): string | undefined =>
     expiryFor(createdAt, config.agents[agentId]?.deferTtlHours);
   const annotateDeps = { db, config, paperclip, logger };
+
+  function stateFromHeartbeat(
+    nodeId: string,
+    report: PresenceReport | null,
+    lastSeenAt: string | null,
+    at: Date,
+  ): PresenceState {
+    if (simulatedAway.has(nodeId)) return "offline";
+    return deriveState(report, lastSeenAt, at, config.presence.offlineAfterSeconds);
+  }
 
   /* Deferral comments skipped without a Paperclip key: one pass at a time. */
   let annotating: Promise<void> | null = null;
@@ -163,12 +186,7 @@ export function createPresenceService(deps: {
         const status = rowToStatus(r);
         return {
           ...status,
-          state: deriveState(
-            status.report,
-            r.last_seen_at,
-            at,
-            config.presence.offlineAfterSeconds,
-          ),
+          state: stateFromHeartbeat(r.id, status.report, r.last_seen_at, at),
         };
       });
   }
@@ -433,10 +451,10 @@ export function createPresenceService(deps: {
           "replacement runner returned an error",
         );
       }
-      finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString());
+      finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
     } catch (err) {
       logger.warn({ err: String(err), runId: replacementId }, "replacement forward failed");
-      finishRun(db, replacementId, "failed", now().toISOString());
+      finishRun(db, replacementId, "failed", now().toISOString(), 502);
     }
   }
 
@@ -452,11 +470,11 @@ export function createPresenceService(deps: {
     report: PresenceReport | null,
   ): Promise<void> {
     const prevState: PresenceState = readRow(nodeId)?.state ?? "offline";
-    const nextState = deriveState(
+    const nextState = stateFromHeartbeat(
+      nodeId,
       report ? { ...report, mode } : null,
       lastSeenAt,
       now(),
-      config.presence.offlineAfterSeconds,
     );
     db.prepare(
       `INSERT INTO nodes (id, state, mode, last_seen_at, report_json, updated_at)
@@ -566,6 +584,45 @@ export function createPresenceService(deps: {
       await writeState(nodeId, mode, row?.last_seen_at ?? null, report);
     },
 
+    async simulateAway(nodeId: string): Promise<PresenceState> {
+      if (!Object.hasOwn(config.nodes, nodeId)) throw new Error(`unknown node: ${nodeId}`);
+      simulatedAway.add(nodeId);
+      const row = readRow(nodeId);
+      const prevState: PresenceState = row?.state ?? "offline";
+      const report = row?.report_json ? (JSON.parse(row.report_json) as PresenceReport) : null;
+      // Keep the last report so back can re-derive; force the stored state offline.
+      db.prepare(
+        `INSERT INTO nodes (id, state, mode, last_seen_at, report_json, updated_at)
+         VALUES (?, 'offline', ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           state = 'offline',
+           updated_at = excluded.updated_at`,
+      ).run(
+        nodeId,
+        row?.mode ?? "auto",
+        row?.last_seen_at ?? null,
+        report ? JSON.stringify(report) : null,
+        now().toISOString(),
+      );
+      await transition(nodeId, prevState, "offline");
+      return "offline";
+    },
+
+    async simulateBack(nodeId: string): Promise<PresenceState> {
+      if (!Object.hasOwn(config.nodes, nodeId)) throw new Error(`unknown node: ${nodeId}`);
+      simulatedAway.delete(nodeId);
+      const row = readRow(nodeId);
+      const report = row?.report_json
+        ? ({ ...JSON.parse(row.report_json), mode: row.mode } as PresenceReport)
+        : null;
+      // Refresh last_seen when a report exists so a recent playground heartbeat
+      // counts as available without waiting for the next interval.
+      const lastSeen = report ? now().toISOString() : (row?.last_seen_at ?? null);
+      await writeState(nodeId, row?.mode ?? "auto", lastSeen, report);
+      const state = listNodeStatuses().find((n) => n.node === nodeId)?.state ?? "offline";
+      return state;
+    },
+
     async tick(): Promise<void> {
       if (stopping) return;
       // Pick up interrupted runs left unrecovered (for example by a crash).
@@ -578,11 +635,11 @@ export function createPresenceService(deps: {
         const row = readRow(id);
         if (!row) continue;
         const report = row.report_json ? (JSON.parse(row.report_json) as PresenceReport) : null;
-        const next = deriveState(
+        const next = stateFromHeartbeat(
+          id,
           report ? { ...report, mode: row.mode } : null,
           row.last_seen_at,
           now(),
-          config.presence.offlineAfterSeconds,
         );
         if (next === row.state) continue;
         const applied = db

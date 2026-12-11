@@ -1,6 +1,38 @@
 export { ADMIT_EXIT, DEFAULT_ADMIT_TIMEOUT_MS, parseAdmitArgs, runAdmit } from "./admit.js";
+export {
+  AWAY_EXIT,
+  AWAY_USAGE,
+  type AwayArgs,
+  type AwayDeps,
+  parseAwayArgs,
+  runAwayCommand,
+  runBackCommand,
+} from "./away.js";
+export {
+  buildHttpAdapterConfig,
+  CONNECT_EXIT,
+  CONNECT_USAGE,
+  DEFAULT_AGENT_NAME,
+  formatManualSteps,
+  parseConnectPaperclipArgs,
+  runConnectPaperclip,
+  SAMPLE_ISSUE_DESCRIPTION,
+  SAMPLE_ISSUE_TITLE,
+} from "./connect-paperclip.js";
+
 export { DEMO_STEP_DELAY_MS, runDemoCommand } from "./demo.js";
-export { DETECT_DEFAULTS, detectServices } from "./detect.js";
+export {
+  DETECT_DEFAULTS,
+  detectEnvironment,
+  detectServices,
+  type EnvironmentDetection,
+  formatDetectionSummary,
+  type PaperclipKeyStatus,
+  type PresenceKind,
+  type PresenceMethod,
+  pickDefaultModel,
+  presenceMethod,
+} from "./detect.js";
 export {
   type CheckResult,
   type CheckStatus,
@@ -9,6 +41,8 @@ export {
   formatDoctorReport,
   runDoctor,
   runDoctorCommand,
+  TROUBLESHOOTING_DOC,
+  TROUBLESHOOTING_URL,
 } from "./doctor.js";
 export {
   EXPLAIN_EXIT,
@@ -66,3 +100,13 @@ export {
   type ServeOptions,
   startServe,
 } from "./serve.js";
+export {
+  parseTryArgs,
+  runTryCommand,
+  startTryCommand,
+  TRY_EXIT,
+  TRY_USAGE,
+  type TryCliArgs,
+  type TryCliHandle,
+  type TryCliOptions,
+} from "./try.js";

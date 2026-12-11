@@ -30,7 +30,7 @@ vi.mock("@clack/prompts", () => ({
     return submitted || opts.defaultValue;
   },
   password: async () => undefined,
-  confirm: async (opts: { initialValue?: boolean }) => opts.initialValue ?? true,
+  confirm: async (opts: { message?: string; initialValue?: boolean }) => opts.initialValue ?? true,
   select: async (opts: { initialValue?: unknown }) => opts.initialValue,
 }));
 
