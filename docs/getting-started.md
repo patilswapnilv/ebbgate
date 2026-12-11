@@ -4,13 +4,14 @@ This is the from-zero path: a machine with none of the stack installed, through 
 
 **Honest time (from the onboarding audit):** not five minutes from a blank machine. `npx paperclipai onboard --yes` took **71 seconds (~1–2 min)** on the audit machine. The Ollama **model download was not timed** and is usually the longest step (a few GB, bandwidth-bound). With Node already installed and a model already pulled, Ebbgate itself is about five minutes. Steps below are marked **macOS**, **Linux**, or both where the path differs.
 
-If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. Once built (or on npm), `ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**.
+If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. Once built (or on npm), `ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**. Hosted docs: [https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/).
 
 ```bash
 # playground: real dispatcher on loopback; submit a task with the printed next command
 npx ebbgate try
 # in another terminal (paths come from the try output):
 #   ebbgate task add "say hello" --dispatcher http://127.0.0.1:PORT --env /path/to/.env
+#   ebbgate away / back / status  — live handover + private deferral
 
 # or the scripted routing story (~7 s measured once built):
 npx ebbgate demo
@@ -22,6 +23,8 @@ cd ebbgate && pnpm install && pnpm build && pnpm ebbgate try
 ```
 
 `ebbgate try` uses Ollama when it is already running, otherwise a labelled echo runner. Presence is in-process (any OS). Secrets stay in a mode-600 env file and are never printed.
+
+![ebbgate try: away, private deferral with HELD_PRIVATE_MAC_OFFLINE, then back drains the queue](./try-handover.gif)
 
 ## Before you start: install Paperclip
 
@@ -397,9 +400,12 @@ Admission-based environment overflow (`ebbgate admit`, proposed in [paperclip#17
 From the folder with `ebbgate.yaml` and `.env`:
 
 ```bash
+npx ebbgate init --yes    # once, if you have not already
 npx ebbgate doctor
 # or, from a checkout: pnpm ebbgate doctor
 ```
+
+![ebbgate init then ebbgate doctor with all checks passed](./setup-doctor.gif)
 
 Work through FAIL lines until they are gone. `doctor` checks Node, the config, `.env` permissions, the dispatcher, presence, Ollama, the queue, and Paperclip reachability. It never prints a secret. Each printed error string (and the other onboarding failures) has a cause and fix in [`troubleshooting.md`](./troubleshooting.md).
 

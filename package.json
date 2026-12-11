@@ -20,6 +20,9 @@
     "ebbgate": "node packages/cli/dist/cli.js",
     "smoke": "node scripts/smoke-startup.mjs",
     "onboarding:e2e": "node scripts/onboarding-e2e.mjs",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs",
     "changeset": "changeset",
     "version-packages": "changeset version"
   },
@@ -30,6 +33,7 @@
     "fast-check": "^4.11.0",
     "tsup": "^9.0.0",
     "typescript": "^7.0.2",
+    "vitepress": "1.6.4",
     "vitest": "^5.1.0"
   },
   "pnpm": {

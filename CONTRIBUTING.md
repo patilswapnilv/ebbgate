@@ -21,7 +21,7 @@ Thanks for helping. Ebbgate routes AI agent tasks between your machine and the c
    rm -rf packages/*/dist && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm smoke
    ```
 
-   If you touch routing or the deferred queue, also run `pnpm test:privacy` and `pnpm test:privacy:mutants`.
+   If you change `docs/` or the VitePress config, also run `pnpm docs:build` (dead-link check). If you touch routing or the deferred queue, also run `pnpm test:privacy` and `pnpm test:privacy:mutants`.
 
 ## Rules that are easy to break
 

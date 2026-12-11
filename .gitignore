@@ -7,3 +7,8 @@ data/
 !.env.example
 *.db
 .DS_Store
+
+# VitePress (docs site); keep sources under docs/, ignore build output
+docs/.vitepress/dist
+docs/.vitepress/cache
+docs/.vitepress/dist-temp
