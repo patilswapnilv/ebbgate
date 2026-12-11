@@ -44,6 +44,17 @@ export {
 } from "./ollama-setup.js";
 export { listPaperclipAgents } from "./paperclip-agents.js";
 export {
+  adapterConfigLeaksSharedSecret,
+  authorizationHeaderIsPlaintext,
+  authorizationHeaderIsSecretRef,
+  authorizationHeaderValue,
+  buildAuthorizationSecretRef,
+  buildCreateDispatcherSecretBody,
+  buildHttpAdapterConfigWithSecretRef,
+  isPaperclipSecretRef,
+  type PaperclipSecretRef,
+} from "./paperclip-secret-ref.js";
+export {
   listenUrl,
   parseServeArgs,
   type ResolvedServe,

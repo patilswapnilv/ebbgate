@@ -217,28 +217,45 @@ Matching is exact and case-insensitive. `http://127.0.0.1:8790` and `http://loca
 
 ### Configure the adapter
 
-The documented config shape (from the HTTP adapter reference), pointed at Ebbgate:
+Paperclip's agent API **echoes `adapterConfig.headers` as stored**. A plaintext
+`Authorization: Bearer …` header therefore leaks `EG_PAPERCLIP_SECRET` to anyone
+who can read the agent. Prefer a Paperclip [secret](https://docs.paperclip.ing/reference/api/secrets/)
+and a `secret_ref` binding (same shape as env bindings in that reference):
 
 ```json
 {
-  "adapterType": "http",
-  "adapterConfig": {
-    "url": "http://127.0.0.1:8790/run",
-    "method": "POST",
-    "headers": {
-      "Authorization": "Bearer <EG_PAPERCLIP_SECRET from your Ebbgate .env>"
-    },
-    "timeoutMs": 10000
-  }
+  "type": "secret_ref",
+  "secretId": "<uuid from create-secret>",
+  "version": "latest"
 }
 ```
 
-To apply it, use the documented API with a **board** token (or whatever credential your Paperclip login uses). Examples below follow the official [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/) and [Agents API](https://docs.paperclip.ing/reference/api/agents/) pages. Substitute your API base (default `http://localhost:3100`), company id, and agent id. Do not put the secret in a file you will commit.
+Fixtures: [`create-secret-request.json`](../fixtures/paperclip/create-secret-request.json),
+[`http-adapter-config-secret-ref.json`](../fixtures/paperclip/http-adapter-config-secret-ref.json),
+[`http-adapter-agent-get-secret-ref.json`](../fixtures/paperclip/http-adapter-agent-get-secret-ref.json).
 
-Create (hire) a new agent, as in the official how-to (`POST /api/companies/{companyId}/agent-hires`):
+To apply it, use the documented API with a **board** token (or whatever credential your Paperclip login uses). Examples below follow the official [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/), [Secrets API](https://docs.paperclip.ing/reference/api/secrets/), and [Agents API](https://docs.paperclip.ing/reference/api/agents/) pages. Substitute your API base (default `http://localhost:3100`), company id, and agent id. Do not put the secret in a file you will commit.
+
+1. Create a company secret whose **value is the full Authorization header**
+   (`Bearer` + the value of `EG_PAPERCLIP_SECRET` from Ebbgate's `.env`, not
+   `PAPERCLIP_API_KEY`):
 
 ```bash
-# EG_PAPERCLIP_SECRET is the value from Ebbgate's .env, not PAPERCLIP_API_KEY
+# EG_PAPERCLIP_SECRET is the value from Ebbgate's .env
+curl -s -X POST "$PAPERCLIP_API_URL/api/companies/$COMPANY_ID/secrets" \
+  -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"name\": \"ebbgate-dispatcher-authorization\",
+    \"value\": \"Bearer ${EG_PAPERCLIP_SECRET}\"
+  }"
+# Save the returned secret id as SECRET_ID (metadata only; the value is not returned again).
+```
+
+2. Hire (or patch) the agent with `headers.Authorization` as that `secret_ref`
+   (`POST /api/companies/{companyId}/agent-hires`):
+
+```bash
 curl -X POST "$PAPERCLIP_API_URL/api/companies/$COMPANY_ID/agent-hires" \
   -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
   -H "Content-Type: application/json" \
@@ -249,7 +266,13 @@ curl -X POST "$PAPERCLIP_API_URL/api/companies/$COMPANY_ID/agent-hires" \
     \"adapterConfig\": {
       \"url\": \"http://127.0.0.1:8790/run\",
       \"method\": \"POST\",
-      \"headers\": { \"Authorization\": \"Bearer ${EG_PAPERCLIP_SECRET}\" },
+      \"headers\": {
+        \"Authorization\": {
+          \"type\": \"secret_ref\",
+          \"secretId\": \"${SECRET_ID}\",
+          \"version\": \"latest\"
+        }
+      },
       \"timeoutMs\": 10000
     }
   }"
@@ -267,15 +290,33 @@ curl -s -X PATCH \
     \"adapterConfig\": {
       \"url\": \"http://127.0.0.1:8790/run\",
       \"method\": \"POST\",
-      \"headers\": { \"Authorization\": \"Bearer ${EG_PAPERCLIP_SECRET}\" },
+      \"headers\": {
+        \"Authorization\": {
+          \"type\": \"secret_ref\",
+          \"secretId\": \"${SECRET_ID}\",
+          \"version\": \"latest\"
+        }
+      },
       \"timeoutMs\": 10000
     }
   }"
 ```
 
-**Verified with Paperclip 2026.1207.0:** the hire request above, with this `adapterConfig`, creates the agent; once the adapter test passes (next section), Paperclip's wakes reach Ebbgate's `/run` and are routed by policy. A deferred task is answered with `202` in milliseconds, well inside `timeoutMs: 10000`. The `PATCH` of an existing agent was not run.
+**Verified with Paperclip 2026.1207.0:** hiring with a _plaintext_
+`Authorization: Bearer …` header creates the agent and, once the adapter test
+passes (next section), wakes reach Ebbgate's `/run` and are routed by policy. A
+deferred task is answered with `202` in milliseconds, well inside
+`timeoutMs: 10000`. The `PATCH` of an existing agent was not run.
 
-`TODO(verify-paperclip)`: the [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/) guide says to store the webhook secret as a Paperclip secret rather than in the JSON config, but it does not show the `secret_ref` shape for `headers`, so this page keeps the documented plaintext-header example. Note that Paperclip's agent API returns `adapterConfig.headers` as stored, so the plaintext secret is visible to anyone who can read the agent.
+`TODO(verify-paperclip)`: confirm on a live instance that
+`headers.Authorization` as a `secret_ref` is resolved before the http adapter
+sends the wake (as of `@paperclipai/server` 2026.1207.0,
+`resolveAdapterConfigForRuntime` materializes `env.*` and top-level schema
+secret fields, and does not document walking nested `headers.*`). The binding
+shape above is the documented `secret_ref` object from the Secrets API, not an
+invented field set. If wakes fail auth after switching, check that TODO before
+falling back to plaintext (and rotate `EG_PAPERCLIP_SECRET` if it was ever
+stored as plaintext).
 
 What Paperclip sends: each wake is a JSON body with `runId`, `agentId`, `context` and `connectionInstructions` (a redacted real example is [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). On a wake for an assigned issue, `context.taskId` is the issue id. Paperclip does **not** send the issue's labels or the company id, so policy rules that match on a label never match a real wake (see [`policy.md`](./policy.md)). Paperclip counts any `2xx` as success, so a deferred run shows as succeeded in Paperclip, and Paperclip may wake the same issue again later; each wake is a new run.
 

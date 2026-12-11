@@ -27,6 +27,13 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **`ebbgate task add "<text>"`** — submit a task the way Paperclip's `http` adapter does (secret from `./.env`, never argv) and print the routing decision and the outcome; `--agent`, `--label`, `--dispatcher` (#31).
 - **From-zero getting started guide** — `docs/getting-started.md` and a short README Prerequisites block: Node, Ollama, Paperclip (including how to get `PAPERCLIP_API_KEY` and point the `http` adapter at Ebbgate), and honest time estimates.
 
+### Changed
+
+- Paperclip http adapter setup prefers a company `secret_ref` for
+  `headers.Authorization` instead of a plaintext Bearer header (Paperclip echoes
+  `adapterConfig.headers` on agent GET). Fixtures, CLI helpers, `init` summary,
+  and getting-started / compose docs updated (#61).
+
 ### Fixed
 
 - Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).
@@ -42,6 +49,6 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 - npm publish has not happened yet.
 - `ebbgate admit` is experimental: it targets an unmerged Paperclip PR (paperclipai/paperclip#17402), and Paperclip passes no run context to admission commands yet.
-- The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (labels, wake idempotency, the OpenClaw path, `secret_ref` headers) are untested. Paperclip sends no issue labels, so `match.label` rules never match a real wake (#26).
+- The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (labels, wake idempotency, the OpenClaw path, nested `headers.Authorization` `secret_ref` resolution on wakes) are untested. Paperclip sends no issue labels, so `match.label` rules never match a real wake (#26).
 
 [0.1.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.0

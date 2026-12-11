@@ -28,6 +28,13 @@ Private / deferred work is **not** forwarded. The cloud runner never receives th
 
 Paperclip outbound webhooks today use a shared-secret bearer (no HMAC body signature). See `TODO(verify-paperclip)` markers in the dispatcher.
 
+Store that shared secret in Paperclip as a company secret and reference it from
+the http adapter with a `secret_ref` binding for `headers.Authorization` — not
+as a plaintext header. Paperclip echoes `adapterConfig.headers` on agent GET, so
+a plaintext Bearer token is visible to anyone who can read the agent. Shape and
+fixtures: [`getting-started.md`](./getting-started.md#configure-the-adapter),
+[`fixtures/paperclip/http-adapter-config-secret-ref.json`](../fixtures/paperclip/http-adapter-config-secret-ref.json).
+
 ### What a Paperclip wake body contains
 
 Verified with Paperclip 2026.1207.0 (redacted example: [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). Besides ids and the wake reason, a wake carries the issue's text (title, description, task markdown) and a **run-scoped agent JWT** (`paperclipRuntimeTools.bearerToken`, valid for one hour) that the agent uses to call Paperclip back. Ebbgate treats the whole body as sensitive:
