@@ -9,7 +9,6 @@ npx ebbgate demo
 
 Nothing to set up: no Paperclip, no Docker, no API keys. The real dispatcher runs in-process against a fake Paperclip and shows your Mac going offline, an internal task moving to the cloud, a private task waiting at the gate, and that task running locally the moment the Mac is back. **`ebbgate demo` ~7 s measured** once built (the old “60 seconds” line was a pacing budget, not wall-clock). **`ebbgate try`** is the same zero-setup story with a real loopback dispatcher — complete a first task in under five minutes.
 
-
 ![ebbgate demo: Mac goes offline, internal work moves to the cloud, private work waits at the gate and runs locally when the Mac returns](./docs/demo.gif)
 
 Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo.tape` after `pnpm build`; needs [vhs](https://github.com/charmbracelet/vhs), ttyd, and ffmpeg).
@@ -29,7 +28,6 @@ npx ebbgate try
 | CLI, dispatcher, `demo`, `try`, `init`/`serve` | yes   | yes                           | not a v0.1 goal |
 | Presence agent (`ebbgate agent install`)       | yes   | `agent run` only (no launchd) | not a v0.1 goal |
 | SwiftBar menu-bar plugin                       | yes   | —                             | —               |
-
 
 [![CI](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml/badge.svg)](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -79,7 +77,6 @@ The demo and `try` at the top of this README need none of that. From a machine t
 ## Quickstart (5 minutes)
 
 Try it first with `npx ebbgate demo`, then `npx ebbgate try` (above). For a real setup, in an empty folder:
-
 
 ```bash
 npx ebbgate init && npx ebbgate doctor

@@ -111,7 +111,6 @@ describe("contributor guidance", () => {
 });
 
 describe("getting-started (D-3)", () => {
-
   const gettingStarted = read("docs/getting-started.md");
 
   it("uses the audit's measured Paperclip onboard time and calls out the untimed model download", () => {
@@ -135,6 +134,5 @@ describe("getting-started (D-3)", () => {
     expect(table).toMatch(/\*\*macOS\*\*/);
     expect(table).toMatch(/Platform/);
     expect(table).toMatch(/ebbgate try/);
-
   });
 });
