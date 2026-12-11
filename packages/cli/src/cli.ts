@@ -8,6 +8,7 @@ import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
 import { runInit } from "./init.js";
 import { runServeCommand } from "./serve.js";
 import { runTaskCommand } from "./task.js";
+import { runTryCommand } from "./try.js";
 
 async function main(argv: string[]): Promise<void> {
   // Run in the directory the user invoked from. Via `pnpm ebbgate ...` the script
@@ -92,10 +93,17 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "try") {
+    // Stays up until SIGINT/SIGTERM; exit explicitly once shutdown has finished.
+    process.exit(await runTryCommand(argv.slice(1)));
+  }
+
   if (cmd === "help" || cmd === "--help" || cmd === "-h" || !cmd) {
     console.log(`ebbgate — presence-aware task dispatcher for Paperclip agents
 
 Usage:
+  ebbgate try [--echo]           playground: dispatcher + mock Paperclip + local runner
+                                 (Ollama or labelled echo) + in-process presence; no config
   ebbgate demo [--fast]          60-second simulation, no setup needed
   ebbgate init [--yes] [--force] [--node ID] [--public-url URL] [--cloud-runner URL]
                [--paperclip-url URL] [--model NAME] [--no-ollama]
@@ -119,7 +127,7 @@ Usage:
                                  dispatcher defaults to server.publicUrl in ebbgate.yaml
   ebbgate task add "<text>" [--agent ID] [--label L]... [--dispatcher URL] [--env PATH]
                                  submit a task like Paperclip would (secret from ./.env);
-                                 prints the decision and the outcome
+                                 prints the decision and the outcome; works with \`try\`
   ebbgate busy on|off|auto
   ebbgate status [--json]        presence, queue, and why each waiting task waits
                                  (secret from ./.env like serve)

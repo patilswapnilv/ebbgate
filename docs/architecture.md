@@ -31,16 +31,16 @@ Paperclip ──POST /run──► Ebbgate dispatcher ──► runner shim ─�
 
 So a real setup needs an agent runtime on each node; without one the runner shim answers `502 {"error":"gateway unreachable"}` and Paperclip records the run as failed. The default gateway path (`/paperclip`) is still `TODO(verify-paperclip)`. Ebbgate talks to Ollama only to set it up (`ebbgate init` can install it and pull a model) and to report which models are installed and loaded (presence reports and `ebbgate doctor`). It never sends a prompt there.
 
-A cloud run skips the runner shim: the dispatcher forwards the body straight to `cloud.runner`, which is another agent runtime you host. Only `ebbgate demo` (and the planned `ebbgate try` playground) include stand-in runners, so you can see routing without any of this installed.
+A cloud run skips the runner shim: the dispatcher forwards the body straight to `cloud.runner`, which is another agent runtime you host. Only `ebbgate demo` and the `ebbgate try` playground include stand-in runners, so you can see routing without any of this installed.
 
 ## Packages
 
-| Package                    | Role                                                                                                                                             |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@ebbgate/core`            | Pure types, zod config, `decide()` / `deriveState()` / `resolveTier()`. No I/O.                                                                  |
-| `@ebbgate/dispatcher`      | Hono HTTP server, SQLite, Paperclip client, notifier.                                                                                            |
-| `@ebbgate/agent`           | Presence daemon (`agent run` / `serve --with-agent`), macOS collectors + launchd install, mode-only on Linux, `busy` CLI, local runner shim.     |
-| `ebbgate` (`packages/cli`) | Published npm package and `ebbgate` bin: `demo`, `init` wizard, delegates node commands to the agent. Bundles the private `@ebbgate/*` packages. |
+| Package                    | Role                                                                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@ebbgate/core`            | Pure types, zod config, `decide()` / `deriveState()` / `resolveTier()`. No I/O.                                                                                    |
+| `@ebbgate/dispatcher`      | Hono HTTP server, SQLite, Paperclip client, notifier.                                                                                                              |
+| `@ebbgate/agent`           | Presence daemon (`agent run` / `serve --with-agent`), macOS collectors + launchd install, mode-only on Linux, `busy` CLI, local runner shim.                       |
+| `ebbgate` (`packages/cli`) | Published npm package and `ebbgate` bin: `try` playground, `demo`, `init` wizard, delegates node commands to the agent. Bundles the private `@ebbgate/*` packages. |
 
 ## Decision path
 

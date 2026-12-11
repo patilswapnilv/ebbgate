@@ -79,3 +79,13 @@ export {
   type ServeOptions,
   startServe,
 } from "./serve.js";
+export {
+  parseTryArgs,
+  runTryCommand,
+  startTryCommand,
+  TRY_EXIT,
+  TRY_USAGE,
+  type TryCliArgs,
+  type TryCliHandle,
+  type TryCliOptions,
+} from "./try.js";

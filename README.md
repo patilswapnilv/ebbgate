@@ -3,10 +3,11 @@
 **Agents flow to the cloud when your machine sleeps. Private work waits at the gate.**
 
 ```bash
-npx ebbgate demo
+npx ebbgate try
+# or: npx ebbgate demo
 ```
 
-60 seconds, nothing to set up: no Paperclip, no Docker, no API keys. The real dispatcher runs in-process against a fake Paperclip and shows your Mac going offline, an internal task moving to the cloud, a private task waiting at the gate, and that task running locally the moment the Mac is back.
+Nothing to set up: no Paperclip, no Docker, no API keys. `ebbgate try` starts a real dispatcher on loopback with a mock Paperclip, a local runner (Ollama or a labelled echo), and in-process presence, then prints the next commands so you can complete a task in under five minutes. `ebbgate demo` is a 60-second scripted simulation of the same routing story (offline → cloud for non-private, private waits at the gate).
 
 ![ebbgate demo: Mac goes offline, internal work moves to the cloud, private work waits at the gate and runs locally when the Mac returns](./docs/demo.gif)
 
@@ -59,7 +60,7 @@ The demo at the top of this README needs none of that. From a machine that alrea
 
 ## Quickstart (5 minutes)
 
-Try it first with `npx ebbgate demo` (above). For a real setup, in an empty folder:
+Try it first with `npx ebbgate try` (or `npx ebbgate demo`) above. For a real setup, in an empty folder:
 
 ```bash
 npx ebbgate init && npx ebbgate doctor
