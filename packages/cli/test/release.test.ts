@@ -9,6 +9,7 @@ const version = (
   }
 ).version;
 const changelog = readFileSync(root("CHANGELOG.md"), "utf8");
+const releaseWorkflow = readFileSync(root(".github/workflows/release.yml"), "utf8");
 
 describe("release metadata", () => {
   it("CHANGELOG has a dated section for the package version", () => {
@@ -21,6 +22,25 @@ describe("release metadata", () => {
     expect(changelog).toContain(
       `[${version}]: https://github.com/patilswapnilv/ebbgate/releases/tag/v${version}`,
     );
+  });
+});
+
+describe("release workflow OIDC trusted publishing", () => {
+  it("requests id-token write and does not use NPM_TOKEN", () => {
+    expect(releaseWorkflow).toMatch(/id-token:\s*write/);
+    // YAML keys / secret refs only — comments may mention these names.
+    expect(releaseWorkflow).not.toMatch(/\$\{\{\s*secrets\.NPM_TOKEN\s*\}\}/);
+    expect(releaseWorkflow).not.toMatch(/^\s*NODE_AUTH_TOKEN\s*:/m);
+    // registry-url would write a placeholder _authToken that suppresses OIDC
+    expect(releaseWorkflow).not.toMatch(/^\s*registry-url\s*:/m);
+  });
+
+  it("keeps provenance and a dry-run default for manual runs", () => {
+    expect(releaseWorkflow).toMatch(/NPM_CONFIG_PROVENANCE:\s*"true"/);
+    expect(releaseWorkflow).toMatch(/dry_run:/);
+    expect(releaseWorkflow).toMatch(/default:\s*true/);
+    // npm CLI must be new enough for trusted publishing (11.5.1+)
+    expect(releaseWorkflow).toMatch(/npm@\^11\.5\.1/);
   });
 });
 

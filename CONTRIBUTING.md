@@ -33,4 +33,4 @@ Thanks for helping. Ebbgate routes AI agent tasks between your machine and the c
 
 ## Releases
 
-Releases are cut by the maintainer: a `develop` → `main` PR, then a `v*` tag, which runs the **Release** workflow and publishes the `ebbgate` package to npm.
+Releases are cut by the maintainer: a `develop` → `main` PR, then a `v*` tag, which runs the **Release** workflow and publishes the `ebbgate` package to npm via OIDC trusted publishing (configure the trusted publisher on npmjs.com for this repo + `release.yml`; delete any leftover `NPM_TOKEN` secret after that works).

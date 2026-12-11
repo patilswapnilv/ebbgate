@@ -11,5 +11,7 @@ workspace packages are private and bundled into it.
 - After `v0.1.0` is tagged: delete that test block, then add a changeset with every
   user-visible change: `pnpm changeset` (pick `ebbgate`).
 - To cut a release: `pnpm version-packages` in a PR, merge it, then tag `vX.Y.Z`
-  (or run the **Release** workflow manually). The workflow publishes to npm with the
-  `NPM_TOKEN` repository secret.
+  (or run the **Release** workflow manually). The workflow publishes to npm with
+  OIDC trusted publishing (`id-token: write` in `.github/workflows/release.yml`);
+  configure the trusted publisher on npmjs.com for `patilswapnilv/ebbgate` +
+  `release.yml`, then delete any leftover `NPM_TOKEN` repository secret.
