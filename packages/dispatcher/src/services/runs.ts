@@ -1,6 +1,6 @@
 import type { Decision, Tier } from "@ebbgate/core";
 import type { Db } from "../db/index.js";
-import { auditRoute } from "./audit.js";
+import { auditRoute, baseTaskId } from "./audit.js";
 
 export type RunStatus = "running" | "interrupted" | "completed" | "failed";
 export type RunTarget = "local" | "cloud";
@@ -21,6 +21,8 @@ export interface RunRow {
   origin: RunOrigin;
   dispatched_at: string | null;
   interrupted_reason: InterruptReason | null;
+  /** Runner HTTP status when the run finished; null if interrupted or never dispatched. */
+  http_status: number | null;
 }
 
 /** `ingress`: a Paperclip request is waiting on it. `replacement`: created by recovery. */
@@ -90,7 +92,7 @@ export function insertRunning(
      VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, NULL, ?, ?)
      ON CONFLICT(run_id) DO UPDATE SET
        target = excluded.target, node_id = excluded.node_id, priority = excluded.priority,
-       status = 'running', started_at = excluded.started_at, finished_at = NULL,
+       status = 'running', started_at = excluded.started_at, finished_at = NULL, http_status = NULL,
        payload_json = excluded.payload_json, dispatched_at = NULL, interrupted_reason = NULL
      WHERE runs.status = 'failed'`,
       )
@@ -134,11 +136,35 @@ export function finishRun(
   runId: string,
   status: Exclude<RunStatus, "running">,
   finishedAt: string,
+  httpStatus?: number,
 ): boolean {
   const res = db
-    .prepare(`UPDATE runs SET status = ?, finished_at = ? WHERE run_id = ? AND status = 'running'`)
-    .run(status, finishedAt, runId);
+    .prepare(
+      `UPDATE runs SET status = ?, finished_at = ?, http_status = ?
+       WHERE run_id = ? AND status = 'running'`,
+    )
+    .run(status, finishedAt, httpStatus ?? null, runId);
   return res.changes === 1;
+}
+
+/** Public shape of a finished run's outcome for `GET /decisions?taskId=`. */
+export interface RunOutcome {
+  status: Exclude<RunStatus, "running">;
+  httpStatus: number | null;
+}
+
+/** Latest finished/interrupted row for a task id (matches derived ids). */
+export function getRunOutcome(db: Db, taskId: string): RunOutcome | null {
+  const base = baseTaskId(taskId);
+  const row = db
+    .prepare(
+      `SELECT status, http_status FROM runs
+       WHERE run_id = ? OR run_id LIKE ? || ':%'
+       ORDER BY started_at DESC, run_id DESC LIMIT 1`,
+    )
+    .get(base, base) as { status: RunStatus; http_status: number | null } | undefined;
+  if (!row || row.status === "running") return null;
+  return { status: row.status, httpStatus: row.http_status };
 }
 
 /**

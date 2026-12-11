@@ -113,7 +113,8 @@ Usage:
                                  prints the decision and the outcome
   ebbgate busy on|off|auto
   ebbgate status [--json]        presence, queue, and why each waiting task waits
-  ebbgate why <taskId> [--json]  every routing decision for a task, and why
+                                 (secret from ./.env like serve)
+  ebbgate why <taskId> [--json]  every routing decision for a task, outcome, and why
   ebbgate decisions [--task ID] [--agent ID] [--kind route|admission] [--limit N] [--json]
                                  the decision audit log, newest first
   ebbgate runner

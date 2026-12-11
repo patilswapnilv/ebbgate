@@ -120,12 +120,15 @@ describe("dispatcher integration (§10)", () => {
     expect(local.hits).toHaveLength(1);
     expect(cloud.hits).toHaveLength(0);
 
-    // Second deferred for same issue also persists, but wake dedupes by issue.
-    await postRun(
+    // Second run for the same issue links to the existing deferral (B5).
+    const linked = await postRun(
       app,
       runPayload({ runId: "run-defer-2", agentId: "agent_inbox", issueId: "issue-b" }),
     );
-    expect(countPendingDeferred(db)).toBe(2);
+    expect(linked.status).toBe(202);
+    expect(await linked.json()).toMatchObject({ action: "defer", duplicate: true });
+    expect(countPendingDeferred(db)).toBe(1);
+    expect(listPendingDeferred(db)[0]?.run_id).toBe("run-defer-1");
 
     // 4. Node returns → wakeAgent called once for the issue.
     clock.now = new Date(clock.now.getTime() + 1_000);

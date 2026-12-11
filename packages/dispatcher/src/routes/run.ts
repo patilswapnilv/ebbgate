@@ -57,7 +57,7 @@ export function runRoutes(): Hono<AppEnv> {
      */
     const settle = (runId: string, status: number): void => {
       const outcome = status >= 200 && status < 300 ? "completed" : "failed";
-      if (!finishRun(db, runId, outcome, now().toISOString())) {
+      if (!finishRun(db, runId, outcome, now().toISOString(), status)) {
         logger.info({ runId, status }, "late runner response ignored; run was already re-decided");
       }
     };
@@ -188,7 +188,7 @@ export function runRoutes(): Hono<AppEnv> {
         settle(task.runId, result.status);
         return relayResponse(result);
       } catch (err) {
-        finishRun(db, task.runId, "failed", now().toISOString());
+        finishRun(db, task.runId, "failed", now().toISOString(), 502);
         logger.error({ err: String(err) }, "cloud forward failed");
         return c.json({ error: "cloud runner unreachable" }, 502);
       }
@@ -223,7 +223,7 @@ export function runRoutes(): Hono<AppEnv> {
       settle(task.runId, result.status);
       return relayResponse(result);
     } catch (err) {
-      if (!finishRun(db, task.runId, "failed", now().toISOString())) {
+      if (!finishRun(db, task.runId, "failed", now().toISOString(), 502)) {
         logger.info({ runId: task.runId }, "local forward ended after the run was interrupted");
       }
       logger.error({ err: String(err) }, "local forward failed");

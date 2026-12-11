@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { parseEnvFile } from "@ebbgate/agent";
+import { DEFAULT_GATEWAY_URL, parseEnvFile } from "@ebbgate/agent";
 import { ConfigError, type EbbgateConfig, loadConfig } from "@ebbgate/core";
 import { SECRETS_FILE } from "./generate/secrets-file.js";
 import {
@@ -11,11 +11,20 @@ import {
   ollamaStartHint,
 } from "./ollama-setup.js";
 
+/** OpenClaw getting-started; gateway WARN points here so users can install it. */
+const OPENCLAW_DOCS_URL = "https://docs.openclaw.ai/getting-started";
+
 /**
  * `ebbgate doctor`: one line per check, each with a fix. Read-only apart from
  * creating the database directory the dispatcher would create anyway. Never prints
  * a secret: messages name variables and files, not values.
+ * Fail/warn reports link to docs/troubleshooting.md (onboarding audit §3 strings).
  */
+
+/** Checkout-relative path; also linked as a GitHub blob for npx users. */
+export const TROUBLESHOOTING_DOC = "docs/troubleshooting.md";
+export const TROUBLESHOOTING_URL =
+  "https://github.com/patilswapnilv/ebbgate/blob/develop/docs/troubleshooting.md";
 
 export type CheckStatus = "pass" | "warn" | "fail";
 
@@ -88,6 +97,8 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
   const dispatcher = await checkDispatcher(ctx);
   checks.push(...dispatcher.results);
   checks.push(checkHeartbeat(ctx, dispatcher.nodes));
+  checks.push(await checkRunner(ctx));
+  checks.push(await checkGateway(ctx));
   checks.push(await checkOllama(ctx));
   checks.push(checkCloud(ctx));
   checks.push(checkSqlite(ctx));
@@ -388,6 +399,78 @@ function checkHeartbeat(ctx: Context, nodes?: NodeStatusLite[]): CheckResult {
   };
 }
 
+/**
+ * Local dispatch goes dispatcher → runner shim → OpenClaw gateway. Without the
+ * shim every local forward is a 502 even when doctor was otherwise green.
+ */
+async function checkRunner(ctx: Context): Promise<CheckResult> {
+  const title = "Runner shim";
+  if (!ctx.config) {
+    return {
+      id: "runner",
+      title,
+      status: "warn",
+      message: "skipped: no valid config",
+      fix: "fix the config check first",
+    };
+  }
+  const entries = Object.entries(ctx.config.nodes);
+  if (entries.length === 0) {
+    return {
+      id: "runner",
+      title,
+      status: "warn",
+      message: "skipped: no nodes configured",
+      fix: "add a node under `nodes` in ebbgate.yaml (`ebbgate init`)",
+    };
+  }
+  const up: string[] = [];
+  const down: string[] = [];
+  for (const [id, node] of entries) {
+    const base = node.runner.replace(/\/$/, "");
+    try {
+      const res = await get(ctx, `${base}/healthz`);
+      await discard(res);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      up.push(`${id} (${base})`);
+    } catch (err) {
+      down.push(`${id} at ${base}: ${describe(err)}`);
+    }
+  }
+  if (down.length === 0) {
+    return { id: "runner", title, status: "pass", message: `up: ${up.join(", ")}` };
+  }
+  return {
+    id: "runner",
+    title,
+    status: "fail",
+    message: down.join("; "),
+    fix: "start the shim: `ebbgate serve --with-runner` (one machine), or `ebbgate runner` on that node",
+  };
+}
+
+/**
+ * The runner shim forwards to this URL. Missing gateway → 502 on every local
+ * run; WARN (not FAIL) because OpenClaw is external and the docs cover install.
+ */
+async function checkGateway(ctx: Context): Promise<CheckResult> {
+  const title = "OpenClaw gateway";
+  const gatewayUrl = (ctx.merged.EBBGATE_GATEWAY_URL ?? DEFAULT_GATEWAY_URL).replace(/\/$/, "");
+  try {
+    const res = await get(ctx, gatewayUrl);
+    await discard(res);
+    return { id: "gateway", title, status: "pass", message: `${gatewayUrl} answers` };
+  } catch (err) {
+    return {
+      id: "gateway",
+      title,
+      status: "warn",
+      message: `${gatewayUrl} not reachable (${describe(err)}); local runs fail with 502 until it is up`,
+      fix: `start OpenClaw (see ${OPENCLAW_DOCS_URL}), or set EBBGATE_GATEWAY_URL / pass --gateway to \`ebbgate serve --with-runner\``,
+    };
+  }
+}
+
 async function checkOllama(ctx: Context): Promise<CheckResult> {
   const title = "Ollama";
   const base = (
@@ -520,6 +603,12 @@ function checkSqlite(ctx: Context): CheckResult {
   return { id: "sqlite", title, status: "pass", message: `${path} is writable` };
 }
 
+/**
+ * `/api/health` ignores auth, so an invalid key used to pass. Hit a board
+ * route that requires a bearer (`GET /api/companies`); 401 → FAIL with a fix.
+ * TODO(verify-paperclip): confirm agent API keys get 401 (not 403) here; board
+ * tokens are the documented credential for the dispatcher.
+ */
 async function checkPaperclip(ctx: Context): Promise<CheckResult> {
   const title = "Paperclip";
   const key = ctx.merged.PAPERCLIP_API_KEY;
@@ -536,9 +625,28 @@ async function checkPaperclip(ctx: Context): Promise<CheckResult> {
   }
   const base = ctx.config.paperclip.apiUrl.replace(/\/$/, "");
   try {
-    const res = await get(ctx, `${base}/api/health`, { authorization: `Bearer ${key}` });
+    const res = await get(ctx, `${base}/api/companies`, { authorization: `Bearer ${key}` });
+    await discard(res);
+    if (res.status === 401) {
+      return {
+        id: "paperclip",
+        title,
+        status: "fail",
+        message: `${base} rejected PAPERCLIP_API_KEY (HTTP 401)`,
+        fix: "replace PAPERCLIP_API_KEY in .env with a valid board token (`npx paperclipai token board create --name ebbgate-dispatcher`), then restart `ebbgate serve`",
+      };
+    }
     if (res.status >= 500) throw new Error(`HTTP ${res.status}`);
-    return { id: "paperclip", title, status: "pass", message: `${base} is reachable` };
+    if (!res.ok) {
+      return {
+        id: "paperclip",
+        title,
+        status: "fail",
+        message: `${base} returned HTTP ${res.status} for GET /api/companies`,
+        fix: "check PAPERCLIP_API_KEY and paperclip.apiUrl; use a board token for the dispatcher",
+      };
+    }
+    return { id: "paperclip", title, status: "pass", message: `${base} accepts PAPERCLIP_API_KEY` };
   } catch (err) {
     return {
       id: "paperclip",
@@ -562,6 +670,15 @@ async function get(
     headers: { accept: "application/json", ...headers },
     signal: AbortSignal.timeout(ctx.timeoutMs),
   });
+}
+
+/** Release a response body we do not read, so the connection can be reused. */
+async function discard(res: Response): Promise<void> {
+  try {
+    await res.body?.cancel();
+  } catch {
+    // Already consumed or closed.
+  }
 }
 
 /** Error text without URLs' query strings or anything echoed from a server. */
@@ -594,6 +711,11 @@ export function formatDoctorReport(report: DoctorReport): string {
         ? `All required checks passed, ${warns} warning(s).`
         : "All checks passed.",
   );
+  if (fails > 0 || warns > 0) {
+    lines.push(
+      `See ${TROUBLESHOOTING_DOC} (${TROUBLESHOOTING_URL}) for cause and fix of each message.`,
+    );
+  }
   return lines.join("\n");
 }
 
