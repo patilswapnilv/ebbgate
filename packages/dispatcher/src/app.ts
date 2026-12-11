@@ -26,9 +26,15 @@ export interface CreateAppOptions {
   now?: () => Date;
   fetch?: typeof fetch;
   notifier?: Notifier;
-  /** Override EG_DEMO detection; mainly for tests. */
+  /** Override EG_DEMO detection; mainly for tests / try. */
   demo?: boolean;
   demoWrite?: DemoWriter;
+  /**
+   * True for `ebbgate try` (and the in-process demo). Distinct from EG_DEMO:
+   * a production dispatcher with EG_DEMO=1 may allow simulate, but is not a
+   * playground for the away/back CLI bypass.
+   */
+  playground?: boolean;
 }
 
 export interface AppHandle {
@@ -43,6 +49,9 @@ export function createApp(opts: CreateAppOptions): AppHandle {
   const now = opts.now ?? (() => new Date());
   const fetchFn = opts.fetch ?? fetch;
   const demoEnabled = opts.demo ?? isDemoMode();
+  const playground = opts.playground === true;
+  // Simulate endpoints: playground always; production only with EG_DEMO / demo override.
+  const simulateAllowed = playground || demoEnabled;
   const demo = createDemoWriter(demoEnabled, opts.demoWrite);
   const notifier = opts.notifier ?? createNotifier(opts.config, logger, fetchFn);
   const presence = createPresenceService({
@@ -69,6 +78,8 @@ export function createApp(opts: CreateAppOptions): AppHandle {
     c.set("now", now);
     c.set("fetch", fetchFn);
     c.set("demo", demo);
+    c.set("simulateAllowed", simulateAllowed);
+    c.set("playground", playground);
     await next();
   });
 

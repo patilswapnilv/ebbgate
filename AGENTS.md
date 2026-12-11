@@ -3,7 +3,7 @@
 Guidance for coding agents (Cursor, Claude Code, Codex) working on Ebbgate.
 
 1. Read `BUILD_SPEC.md` first. It is the source of truth for scope, architecture and milestones.
-2. Current status: **M1–M5 are on `main`** (core + policy, dispatcher, macOS presence agent + SwiftBar plugin, `ebbgate` CLI + compose quickstart, docs + `EG_DEMO`), released as v0.1.0 (see `CHANGELOG.md`). New work goes in small PRs against `main`; open Paperclip assumptions are marked `TODO(verify-paperclip)`.
+2. Current status: **M1–M5 are on `main` and `develop`** (core + policy, dispatcher, macOS presence agent + SwiftBar plugin, `ebbgate` CLI + compose quickstart, docs + `EG_DEMO`), and v0.1.0 is being prepared: `packages/cli` is at 0.1.0 and its `CHANGELOG.md` entry is maintained by hand, but it is not tagged or published to npm yet. Until it is tagged, add no changesets; record user-visible changes in the `[0.1.0]` CHANGELOG section. New work goes in small PRs against `develop`, the integration branch; `main` only receives `develop` → `main` release PRs; open Paperclip assumptions are marked `TODO(verify-paperclip)`.
 3. Work one milestone at a time and stop with a summary: what was built, test results, open `TODO(verify-paperclip)` items, decisions made.
 4. Never break the privacy invariants in spec §1. They are covered by tests in `packages/core/test/privacy.property.test.ts`; add equivalent tests for every new routing path.
 5. Do not invent Paperclip API shapes; see spec §7.
@@ -11,12 +11,13 @@ Guidance for coding agents (Cursor, Claude Code, Codex) working on Ebbgate.
 
 ## Branches and pull requests
 
-- **One milestone per PR.** Never push a new milestone onto an open PR. Start a branch from `main` (or from the branch it depends on, for stacked work) and open a PR against it; say in the PR description when it is stacked.
+- **One milestone per PR.** Never push a new milestone onto an open PR. Start a branch from `origin/develop` and open the PR against `develop`, never against `main`. If the change needs an unmerged PR, say so in the description and rebase once that PR merges.
 - Review fixes for a milestone go on that milestone's branch. If later milestones are stacked on top, rebase them afterwards.
 
 ## Workspace packages
 
 - **Every package must resolve from source for typecheck and tests.** CI runs `pnpm typecheck` and `pnpm test` before `pnpm build`, so `dist/` does not exist yet. Each package's `package.json` `exports["."]` starts with `"ebbgate-source": "./src/index.ts"` (as in `packages/core`), each `tsconfig.build.json` sets `"customConditions": []`, and `vitest.config.ts` aliases every `@ebbgate/*` package to its `src/index.ts`.
+- The packed `ebbgate` manifest drops the `ebbgate-source` condition, `devDependencies` and `scripts` in the root `.pnpmfile.cjs` (`beforePacking`), so the checked-in manifests keep them. `prepack` writes the tarball's README with `scripts/npm-readme.mjs`, which makes relative links absolute (GitHub, at tag `v<version>`), so keep README links relative. `packages/cli/test/pack.test.ts` packs the CLI and checks the result.
 - Verify the CI order from a clean tree: `rm -rf packages/*/dist && pnpm lint && pnpm typecheck && pnpm test && pnpm build`.
 
 ## Patterns that already exist (reuse them, do not reinvent)

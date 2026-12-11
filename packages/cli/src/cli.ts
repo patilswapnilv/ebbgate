@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 import { isEntrypoint, runAgentCli } from "@ebbgate/agent";
 import { runAdmit } from "./admit.js";
+import { runAwayCommand, runBackCommand } from "./away.js";
+import { runConnectPaperclip } from "./connect-paperclip.js";
+
 import { runDemoCommand } from "./demo.js";
 import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
 import { runInit } from "./init.js";
 import { runServeCommand } from "./serve.js";
+import { runTaskCommand } from "./task.js";
+import { runTryCommand } from "./try.js";
 
 async function main(argv: string[]): Promise<void> {
   // Run in the directory the user invoked from. Via `pnpm ebbgate ...` the script
@@ -60,6 +65,16 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "connect") {
+    process.exitCode = await runConnectPaperclip(argv.slice(1));
+    return;
+  }
+
+  if (cmd === "task") {
+    process.exitCode = await runTaskCommand(argv.slice(1));
+    return;
+  }
+
   if (cmd === "status") {
     process.exitCode = await runStatusCommand(argv.slice(1));
     return;
@@ -80,27 +95,61 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "try") {
+    // Stays up until SIGINT/SIGTERM; exit explicitly once shutdown has finished.
+    process.exit(await runTryCommand(argv.slice(1)));
+  }
+
+  if (cmd === "away") {
+    process.exitCode = await runAwayCommand(argv.slice(1));
+    return;
+  }
+
+  if (cmd === "back") {
+    process.exitCode = await runBackCommand(argv.slice(1));
+    return;
+  }
+
   if (cmd === "help" || cmd === "--help" || cmd === "-h" || !cmd) {
     console.log(`ebbgate — presence-aware task dispatcher for Paperclip agents
 
 Usage:
+  ebbgate try [--echo]           playground: dispatcher + mock Paperclip + local runner
+                                 (Ollama or labelled echo) + in-process presence; no config
   ebbgate demo [--fast]          60-second simulation, no setup needed
   ebbgate init [--yes] [--force] [--node ID] [--public-url URL] [--cloud-runner URL]
                [--paperclip-url URL] [--model NAME] [--no-ollama]
                                  write ebbgate.yaml + .env (secrets, mode 600); offers to
                                  install Ollama and pull a small model (--yes accepts)
-  ebbgate serve [--config PATH] [--env PATH]
-                                 run the dispatcher here (loads ./ebbgate.yaml + ./.env)
+  ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL]]
+               [--with-agent] [--node ID] [--json-logs]
+                                 run the dispatcher here (loads ./ebbgate.yaml + ./.env);
+                                 --with-runner also runs the runner shim (one machine);
+                                 --with-agent also runs presence in-process (any OS)
   ebbgate doctor [--json] [--config PATH]
                                  check the setup; exit 1 on any failure
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
                                  admission probe (exit 0 admit, non-zero refuse)
+  ebbgate connect paperclip [--yes] [--company ID] [--agent ID] [--name NAME]
+                                 hire/patch the http agent, test-environment, sample issue
+                                 (prints manual steps if the API is not permitted)
   ebbgate agent install [--node ID] [--dispatcher URL]
                                  macOS launchd presence agent (uninstall|run);
+                                 on Linux: agent run or serve --with-agent (docs);
                                  dispatcher defaults to server.publicUrl in ebbgate.yaml
+  ebbgate task add "<text>" [--agent ID] [--label L]... [--dispatcher URL] [--env PATH]
+                                 submit a task like Paperclip would (secret from ./.env);
+                                 prints the decision and the outcome; works with \`try\`
+  ebbgate away [--dispatcher URL] [--env PATH]
+                                 playground: mark the node offline immediately (no 90 s wait)
+  ebbgate back [--dispatcher URL] [--env PATH]
+                                 playground: clear away and drain the deferred queue
+
+
   ebbgate busy on|off|auto
   ebbgate status [--json]        presence, queue, and why each waiting task waits
-  ebbgate why <taskId> [--json]  every routing decision for a task, and why
+                                 (secret from ./.env like serve)
+  ebbgate why <taskId> [--json]  every routing decision for a task, outcome, and why
   ebbgate decisions [--task ID] [--agent ID] [--kind route|admission] [--limit N] [--json]
                                  the decision audit log, newest first
   ebbgate runner

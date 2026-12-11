@@ -50,6 +50,28 @@ describe("loading the example config", () => {
     expect(issues.some((i) => i.path === "nodes.mini.token")).toBe(true);
   });
 
+  it("loads without PAPERCLIP_API_KEY: paperclip.apiKey is left unset (degraded mode)", () => {
+    const { PAPERCLIP_API_KEY: _unset, ...env } = TEST_ENV;
+    const config = loadConfig(EXAMPLE_YAML, env);
+    expect(config.paperclip.apiKey).toBeUndefined();
+    expect(config.paperclip.sharedSecret).toBe(TEST_ENV.EG_PAPERCLIP_SECRET);
+    expect(loadConfig(EXAMPLE_YAML, { ...env, PAPERCLIP_API_KEY: "" }).paperclip.apiKey).toBe(
+      undefined,
+    );
+  });
+
+  it("still requires every other referenced variable when PAPERCLIP_API_KEY is unset", () => {
+    const { PAPERCLIP_API_KEY: _a, EG_PAPERCLIP_SECRET: _b, ...env } = TEST_ENV;
+    const issues = issuesOf(() => loadConfig(EXAMPLE_YAML, env));
+    expect(issues.map((i) => i.path)).toEqual(["paperclip.sharedSecret"]);
+  });
+
+  it("rejects an apiKey that is set but empty in the file itself", () => {
+    const raw = baseRaw([privateLocal, defaultCloud]);
+    raw.paperclip.apiKey = "";
+    expect(issuesOf(() => parseConfig(raw)).map((i) => i.path)).toEqual(["paperclip.apiKey"]);
+  });
+
   it("applies defaults", () => {
     const config = parseConfig(baseRaw([privateLocal, defaultCloud]));
     expect(config.server.port).toBe(8790);

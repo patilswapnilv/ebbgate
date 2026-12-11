@@ -45,3 +45,32 @@ jobs:
       - run: pnpm smoke
       - run: node packages/cli/dist/cli.js demo --fast
       - run: bash -n plugins/swiftbar/ebbgate.30s.sh
+
+  # O9: packed-tarball onboarding path with per-stage time budgets (#36).
+  onboarding:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pack, install tarball, run onboarding e2e
+        run: |
+          set -euo pipefail
+          PACK=$(mktemp -d)
+          TRY=$(mktemp -d)
+          pnpm --filter ebbgate pack --pack-destination "$PACK"
+          cd "$TRY"
+          npm init -y >/dev/null
+          npm install "$PACK"/ebbgate-*.tgz
+          BIN="$TRY/node_modules/.bin/ebbgate"
+          test -x "$BIN"
+          node "$GITHUB_WORKSPACE/scripts/onboarding-e2e.mjs" "$BIN"

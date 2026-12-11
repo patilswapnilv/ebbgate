@@ -1,0 +1,9 @@
+{
+  "_comment": "POST /api/companies/{companyId}/issues sample used by ebbgate connect paperclip. Documented in https://docs.paperclip.ing/reference/api/issues/ (Create Issue). status todo + assigneeAgentId queues an assignment wake; backlog does not.",
+  "_paperclipVersion": "2026.1207.0",
+  "title": "Ebbgate connect smoke test",
+  "description": "Sample issue created by `ebbgate connect paperclip` to verify Paperclip wakes the http adapter at Ebbgate's /run.",
+  "status": "todo",
+  "priority": "medium",
+  "assigneeAgentId": "00000000-0000-4000-8000-000000000001"
+}

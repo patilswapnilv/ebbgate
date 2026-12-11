@@ -4,6 +4,7 @@ import type { AppEnv } from "../app-types.js";
 import { bearerMatches } from "../auth.js";
 import { logDemoDecision } from "../demo.js";
 import { ParseError } from "../paperclip/parse.js";
+import { annotateDeferral } from "../services/annotate.js";
 import { expiryFor, getDeferredByRunId, persistDeferred } from "../services/queue.js";
 import { relayResponse } from "../services/relay.js";
 import { forwardToRunner, idempotencyKeyFor } from "../services/runner.js";
@@ -21,6 +22,12 @@ function ttl(expiresAt: string | undefined): { expiresAt?: string } {
 
 export function runRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+
+  // Paperclip's http adapter "Test Environment" probe sends HEAD and accepts only
+  // 2xx, 405 or 501 (fixtures/paperclip/http-adapter-probe.json); a 404 leaves a
+  // new agent stuck in `verifying`. Hono answers HEAD from this GET route. No auth:
+  // the probe carries none, and the answer reveals nothing.
+  app.get("/run", (c) => c.body(null, 405, { allow: "POST" }));
 
   app.post("/run", async (c) => {
     // TODO(verify-paperclip): HMAC signing of webhook bodies — docs currently only confirm bearer.
@@ -50,7 +57,7 @@ export function runRoutes(): Hono<AppEnv> {
      */
     const settle = (runId: string, status: number): void => {
       const outcome = status >= 200 && status < 300 ? "completed" : "failed";
-      if (!finishRun(db, runId, outcome, now().toISOString())) {
+      if (!finishRun(db, runId, outcome, now().toISOString(), status)) {
         logger.info({ runId, status }, "late runner response ignored; run was already re-decided");
       }
     };
@@ -109,6 +116,10 @@ export function runRoutes(): Hono<AppEnv> {
     logDemoDecision(c.get("demo"), { task, tier, nodes, decision });
 
     if (decision.action === "defer") {
+      // CLI-origin tasks (`wakeReason: ebbgate_cli`) have no Paperclip issue/agent
+      // to wake; drain re-dispatches the stored payload instead.
+      const resumeVia =
+        input.wakeReason === "ebbgate_cli" ? ("replay" as const) : ("wake" as const);
       // Persist first, then notify Paperclip / notifier (invariant 3).
       const persisted = persistDeferred(db, {
         runId: task.runId,
@@ -119,6 +130,7 @@ export function runRoutes(): Hono<AppEnv> {
         reason: decision.reason,
         payload: body,
         createdAt: decidedAt,
+        resumeVia,
         ...ttl(expiryFor(decidedAt, config.agents[task.agentId]?.deferTtlHours)),
       });
       if (!persisted.created) {
@@ -130,25 +142,22 @@ export function runRoutes(): Hono<AppEnv> {
       }
 
       if (task.issueId) {
-        try {
-          await paperclip.commentOnIssue(
-            task.issueId,
-            "Ebbgate: deferred until a local node is available (waiting-for-local).",
-          );
-          if (config.paperclip.labelDeferred) {
-            await paperclip.addLabel(task.issueId, "waiting-for-local");
-          }
-        } catch (err) {
-          logger.warn({ err: String(err) }, "paperclip defer annotations failed");
-        }
+        await annotateDeferral(
+          { db, config, paperclip, logger },
+          {
+            runId: task.runId,
+            issueId: task.issueId,
+            body: "Ebbgate: deferred until a local node is available (waiting-for-local).",
+          },
+        );
       }
 
       if (decision.notify) {
         await notifier.notify("task_deferred", null, decision.reason);
       }
 
-      // TODO(verify-paperclip): exact ack body; 2xx is required. Spec: success so Paperclip
-      // does not count a failure. BYO docs use 202.
+      // Paperclip 2026.1207.0 treats any 2xx as success and ignores the body, so a
+      // deferred run is recorded as `succeeded`; it may later re-wake the issue.
       return c.json({ status: "accepted", action: "defer", reason: decision.reason }, 202);
     }
 
@@ -184,7 +193,7 @@ export function runRoutes(): Hono<AppEnv> {
         settle(task.runId, result.status);
         return relayResponse(result);
       } catch (err) {
-        finishRun(db, task.runId, "failed", now().toISOString());
+        finishRun(db, task.runId, "failed", now().toISOString(), 502);
         logger.error({ err: String(err) }, "cloud forward failed");
         return c.json({ error: "cloud runner unreachable" }, 502);
       }
@@ -219,7 +228,7 @@ export function runRoutes(): Hono<AppEnv> {
       settle(task.runId, result.status);
       return relayResponse(result);
     } catch (err) {
-      if (!finishRun(db, task.runId, "failed", now().toISOString())) {
+      if (!finishRun(db, task.runId, "failed", now().toISOString(), 502)) {
         logger.info({ runId: task.runId }, "local forward ended after the run was interrupted");
       }
       logger.error({ err: String(err) }, "local forward failed");

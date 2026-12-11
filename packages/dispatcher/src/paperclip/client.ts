@@ -3,7 +3,8 @@ import type { PaperclipClient, TaskContextInput } from "./types.js";
 
 export interface HttpPaperclipOptions {
   apiUrl: string;
-  apiKey: string;
+  /** Without a key the client is `unavailable` and never sends a request. */
+  apiKey?: string;
   /**
    * Fallback company id for label lookups. Normally unnecessary: the issue's own
    * companyId (from GET /api/issues/{id}) is used.
@@ -16,6 +17,17 @@ export interface HttpPaperclipOptions {
 
 /** Default bound for every Paperclip request, so a stalled call cannot hold a drain open. */
 export const PAPERCLIP_TIMEOUT_MS = 15_000;
+
+/** Why the Paperclip API is skipped when `paperclip.apiKey` is not configured. */
+export const NO_API_KEY_REASON = "no Paperclip API key (PAPERCLIP_API_KEY is not set)";
+
+/** Thrown instead of sending a request when the client is `unavailable`. */
+export class PaperclipUnavailableError extends Error {
+  constructor(reason: string) {
+    super(`paperclip API skipped: ${reason}`);
+    this.name = "PaperclipUnavailableError";
+  }
+}
 
 /** Release a response body we do not read, so the connection can be reused. */
 async function discard(res: Response): Promise<void> {
@@ -36,6 +48,7 @@ async function discard(res: Response): Promise<void> {
 export function createHttpPaperclipClient(opts: HttpPaperclipOptions): PaperclipClient {
   const fetchFn = opts.fetch ?? fetch;
   const base = opts.apiUrl.replace(/\/$/, "");
+  const unavailable = opts.apiKey ? undefined : NO_API_KEY_REASON;
 
   async function api(
     method: string,
@@ -43,6 +56,7 @@ export function createHttpPaperclipClient(opts: HttpPaperclipOptions): Paperclip
     body?: unknown,
     extraHeaders?: Record<string, string>,
   ): Promise<Response> {
+    if (unavailable) throw new PaperclipUnavailableError(unavailable);
     const headers: Record<string, string> = {
       Authorization: `Bearer ${opts.apiKey}`,
       Accept: "application/json",
@@ -59,6 +73,7 @@ export function createHttpPaperclipClient(opts: HttpPaperclipOptions): Paperclip
   }
 
   return {
+    ...(unavailable ? { unavailable } : {}),
     parseRun(body: unknown, headers: Headers): TaskContextInput {
       return parseRun(body, headers);
     },

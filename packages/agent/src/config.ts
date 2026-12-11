@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { parse as parseYaml } from "yaml";
 import { type LoadedEnvFile, loadEnvFile } from "./envfile.js";
 import { readNodeCredentials } from "./node-credentials.js";
 import {
@@ -10,6 +11,7 @@ import {
   EBBGATE_DIR,
   NODE_FILE,
 } from "./paths.js";
+import { DEFAULT_RUNNER_TIMEOUT_MS } from "./runner.js";
 
 export interface AgentRuntimeConfig {
   node: string;
@@ -18,6 +20,8 @@ export interface AgentRuntimeConfig {
   gatewayUrl: string;
   runnerPort: number;
   runnerHost: string;
+  /** Bound for one runner-shim forward to the gateway (EBBGATE_RUNNER_TIMEOUT_MS). */
+  runnerTimeoutMs: number;
   ollamaUrl: string;
   /** Absolute path to the ebbgate.yaml used for tokens / nodes. */
   configPath: string;
@@ -46,6 +50,26 @@ export function readNodeId(env: NodeJS.ProcessEnv = process.env): string | undef
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The node id when --node / EBBGATE_NODE is not given: the only node in the config.
+ * Reads node ids only, no secrets and no env interpolation. Works on every OS.
+ */
+export function inferNodeId(configPath: string): string {
+  let ids: string[] = [];
+  try {
+    const raw = parseYaml(readFileSync(configPath, "utf8")) as { nodes?: Record<string, unknown> };
+    ids = raw?.nodes && typeof raw.nodes === "object" ? Object.keys(raw.nodes) : [];
+  } catch {
+    // reported below
+  }
+  if (ids.length === 1 && ids[0]) return ids[0];
+  throw new Error(
+    ids.length === 0
+      ? `no nodes in ${configPath}; run \`ebbgate init\` or pass --node <id>`
+      : `${configPath} has several nodes (${ids.join(", ")}); pass --node <id>`,
+  );
 }
 
 export function writeNodeId(node: string, path = NODE_FILE): void {
@@ -136,11 +160,15 @@ export function loadAgentRuntime(
   }
   const merged: NodeJS.ProcessEnv = { ...file?.vars, ...env };
 
-  const node = readNodeId(merged) ?? local.node;
+  // One-node configs (the `ebbgate init` default) work on every OS without
+  // EBBGATE_NODE or `agent install`. Several nodes still need an explicit id.
+  let node = readNodeId(merged) ?? local.node;
   if (!node) {
-    throw new Error(
-      "set EBBGATE_NODE or write ~/.ebbgate/node (ebbgate agent install --node <id>)",
-    );
+    try {
+      node = inferNodeId(configPath);
+    } catch (err) {
+      throw new Error(`${(err as Error).message}; or set EBBGATE_NODE / write ~/.ebbgate/node`);
+    }
   }
   const creds = readNodeCredentials({
     yamlText: readFileSync(configPath, "utf8"),
@@ -159,6 +187,7 @@ export function loadAgentRuntime(
   const gatewayUrl = merged.EBBGATE_GATEWAY_URL ?? local.gatewayUrl ?? DEFAULT_GATEWAY_URL;
   const runnerPort = Number(merged.EBBGATE_RUNNER_PORT ?? local.runnerPort ?? 8787);
   const runnerHost = merged.EBBGATE_RUNNER_HOST ?? local.runnerHost ?? DEFAULT_RUNNER_HOST;
+  const runnerTimeoutMs = parseRunnerTimeoutMs(merged.EBBGATE_RUNNER_TIMEOUT_MS);
   const ollamaUrl = (
     merged.EBBGATE_OLLAMA_URL ??
     local.ollamaUrl ??
@@ -172,9 +201,22 @@ export function loadAgentRuntime(
     gatewayUrl,
     runnerPort,
     runnerHost,
+    runnerTimeoutMs,
     ollamaUrl,
     configPath,
     ...(envFilePath ? { envFile: envFilePath } : {}),
     ...(creds.statusToken ? { statusToken: creds.statusToken } : {}),
   };
+}
+
+/** EBBGATE_RUNNER_TIMEOUT_MS, in ms; unset means the dispatcher's default (10 min). */
+export function parseRunnerTimeoutMs(value: string | undefined): number {
+  if (value === undefined || value.trim() === "") return DEFAULT_RUNNER_TIMEOUT_MS;
+  const ms = Number(value);
+  if (!Number.isInteger(ms) || ms < 1_000) {
+    throw new Error(
+      "EBBGATE_RUNNER_TIMEOUT_MS must be a whole number of milliseconds, at least 1000",
+    );
+  }
+  return ms;
 }

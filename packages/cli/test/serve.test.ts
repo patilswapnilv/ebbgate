@@ -220,17 +220,70 @@ describe("ebbgate serve", () => {
     expect(missing.code).toBe(SERVE_EXIT.ERROR);
     expect(lines.join("\n")).toMatch(/ebbgate init/);
 
-    await initHere();
+    const { vars } = await initHere();
+    const envPath = join(dir, ".env");
+    writeFileSync(
+      envPath,
+      readFileSync(envPath, "utf8")
+        .split("\n")
+        .filter((l) => !l.startsWith("EG_PAPERCLIP_SECRET="))
+        .join("\n"),
+      { mode: 0o600 },
+    );
     lines.length = 0;
-    // PAPERCLIP_API_KEY is not in .env (init never stores it) nor in the environment.
     const unset = await startServe([], {
       cwd: dir,
       env: { HOME: dir },
       write: (l) => lines.push(l),
     });
     expect(unset.code).toBe(SERVE_EXIT.ERROR);
-    expect(lines.join("\n")).toContain("PAPERCLIP_API_KEY");
+    expect(lines.join("\n")).toContain("EG_PAPERCLIP_SECRET");
+    expect(lines.join("\n")).not.toContain(vars.EG_PAPERCLIP_SECRET);
     expect(lines.join("\n")).not.toMatch(/\n\s+at /);
+  });
+
+  it("starts without PAPERCLIP_API_KEY with a WARN line, and still queues deferred work", async () => {
+    // init never stores PAPERCLIP_API_KEY in .env unless given one; none is in the environment.
+    const { port, vars } = await initHere();
+    expect(vars.PAPERCLIP_API_KEY).toBeUndefined();
+    const lines: string[] = [];
+    const signals = fakeSignals();
+    const handle = await startServe([], {
+      cwd: dir,
+      env: { LOG_LEVEL: "silent", HOME: dir },
+      write: (l) => lines.push(l),
+      signals,
+    });
+    try {
+      expect(handle.code).toBe(SERVE_EXIT.OK);
+      const warn = lines.filter((l) => l.startsWith("WARN "));
+      expect(warn).toHaveLength(1);
+      expect(warn[0]).toContain("PAPERCLIP_API_KEY is not set");
+      for (const value of Object.values(vars)) expect(lines.join("\n")).not.toContain(value);
+
+      // No node has reported, and an unknown agent is private: the run must be held.
+      const run = await fetch(`http://127.0.0.1:${port}/run`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${vars.EG_PAPERCLIP_SECRET}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          runId: "run-no-key-1",
+          agentId: "agent-not-in-config",
+          context: { taskId: "issue-no-key-1", wakeReason: "issue_assigned" },
+        }),
+      });
+      expect(run.status).toBe(202);
+      expect(await run.json()).toMatchObject({ status: "accepted", action: "defer" });
+      const status = await fetch(`http://127.0.0.1:${port}/status`, {
+        headers: { authorization: `Bearer ${vars.EG_PAPERCLIP_SECRET}` },
+      });
+      expect(((await status.json()) as { queue: { held: number } }).queue.held).toBe(1);
+    } finally {
+      signals.emit("SIGINT");
+      await handle.done;
+    }
   });
 
   it("exits 2 on a bad flag", async () => {

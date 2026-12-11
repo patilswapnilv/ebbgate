@@ -73,6 +73,12 @@ const MUTANTS = [
     from: 'if (auth && opts.forwardAuthorization !== false) out.set("authorization", auth);',
     to: 'if (auth) out.set("authorization", auth);',
   },
+  {
+    name: "drain without a Paperclip key spends attempts (and dead-letters held tasks)",
+    file: "packages/dispatcher/src/services/queue.ts",
+    from: "  if (paperclip.unavailable) {\n    // Nothing is claimed",
+    to: "  if (false) {\n    // Nothing is claimed",
+  },
 ];
 
 const originals = new Map();

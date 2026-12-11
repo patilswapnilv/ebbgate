@@ -54,7 +54,16 @@ export async function main(argv: string[]): Promise<void> {
       return;
     }
     if (sub === "run") {
-      const config = loadAgentRuntime();
+      const opts = parseFlags(rest);
+      // Honour --node the same way install does (EBBGATE_NODE / saved node otherwise).
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        ...(opts.node ? { EBBGATE_NODE: opts.node } : {}),
+        ...(opts.dispatcher ? { EBBGATE_DISPATCHER_URL: opts.dispatcher } : {}),
+        ...(opts.config ? { EBBGATE_CONFIG: resolve(opts.config) } : {}),
+        ...(opts.envFile ? { EBBGATE_ENV_FILE: resolve(opts.envFile) } : {}),
+      };
+      const config = loadAgentRuntime(env);
       console.error(`ebbgate agent running for node=${config.node} → ${config.dispatcherUrl}`);
       await runDaemon({ config });
       return;
@@ -84,6 +93,7 @@ export async function main(argv: string[]): Promise<void> {
       port,
       host: config.runnerHost,
       gatewayUrl: config.gatewayUrl,
+      timeoutMs: config.runnerTimeoutMs,
     });
     console.error(
       `ebbgate runner listening on ${config.runnerHost}:${port} → ${config.gatewayUrl}`,
@@ -156,10 +166,11 @@ function helpText(): string {
 Usage:
   ebbgate agent install [--node <id>] [--dispatcher URL] [--gateway URL] [--config PATH]
                         [--runner-host HOST] [--env-file PATH]
+                        (macOS launchd; on Linux use agent run or serve --with-agent)
   ebbgate agent uninstall
-  ebbgate agent run
+  ebbgate agent run [--node <id>]   presence loop (infers node from a one-node config)
   ebbgate busy on|off|auto
-  ebbgate status
+  ebbgate status                    on non-macOS: collectors are mode-only
   ebbgate runner
 `;
 }

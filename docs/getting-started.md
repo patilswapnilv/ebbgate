@@ -2,22 +2,30 @@
 
 This is the from-zero path: a machine with none of the stack installed, through to a working Ebbgate setup in front of Paperclip.
 
-**Honest time:** about an hour, not five minutes. Ebbgate itself takes about five minutes once the other tools are in place. The rest is installing Node, downloading an Ollama model, and setting up Paperclip. The times below are rough estimates; nobody has timed a clean-machine run yet.
+**Honest time (from the onboarding audit):** not five minutes from a blank machine. `npx paperclipai onboard --yes` took **71 seconds (~1–2 min)** on the audit machine. The Ollama **model download was not timed** and is usually the longest step (a few GB, bandwidth-bound). With Node already installed and a model already pulled, Ebbgate itself is about five minutes. Steps below are marked **macOS**, **Linux**, or both where the path differs.
 
-If you only want to see what Ebbgate does, skip this page and run the demo. It needs no Paperclip, no Ollama, and no API keys:
+If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. `npx ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**. Hosted docs: [https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/).
 
 ```bash
-# once the package is on npm:
-npx ebbgate demo
+# playground: real dispatcher on loopback; submit a task with the printed next command
+npx ebbgate try
+# in another terminal (paths come from the try output):
+#   ebbgate task add "say hello" --dispatcher http://127.0.0.1:PORT --env /path/to/.env
+#   ebbgate away / back / status  — live handover + private deferral
 
-# until then, from a checkout:
-git clone https://github.com/patilswapnilv/ebbgate.git
-cd ebbgate && pnpm install && pnpm build && pnpm ebbgate demo
+# or the scripted routing story (~7 s measured):
+npx ebbgate demo
 ```
+
+`ebbgate try` uses Ollama when it is already running, otherwise a labelled echo runner. Presence is in-process (any OS). Secrets stay in a mode-600 env file and are never printed.
+
+![ebbgate try: away, private deferral with HELD_PRIVATE_MAC_OFFLINE, then back drains the queue](./try-handover.gif)
 
 ## Before you start: install Paperclip
 
-Ebbgate is a presence-aware router for [Paperclip](https://paperclip.ing) agent tasks. It does not replace Paperclip. Install and run Paperclip first, then come back here.
+Ebbgate is a presence-aware router for [Paperclip](https://paperclip.ing) agent tasks. It does not replace Paperclip. Install and run Paperclip first, then come back here. **macOS / Linux.**
+
+**Tested with Paperclip 2026.1207.0** (`npx paperclipai onboard --yes`, `local_trusted` mode on loopback; onboard measured at 71 s). The Paperclip steps on this page that say "verified" were run against that version; newer versions may differ.
 
 Follow Paperclip's own docs — do not invent commands, and if a step below is marked `TODO(verify-paperclip)`, treat the official page as the source of truth:
 
@@ -36,9 +44,11 @@ node --version   # must report v24.11.0 or higher
 
 If you don't have that, download the LTS installer from [nodejs.org](https://nodejs.org) and run it, as the [Paperclip installation guide](https://docs.paperclip.ing/guides/getting-started/installation/) describes.
 
+Install Node before you install or build Ebbgate. Its SQLite module is compiled for one Node version, so after switching versions Ebbgate stops with `the SQLite module (better-sqlite3) was built for a different Node.js version` and prints the one command that rebuilds it.
+
 A managed `paperclipai` install refuses to run on an older Node. An `npx` install on Node 22 or 23 may print a warning and continue, but Paperclip's docs are explicit: that is not support — upgrade before you rely on it.
 
-Paperclip's installation guide also has you install [pnpm](https://pnpm.io) (via Corepack). You will want pnpm for Ebbgate too until the package is published to npm, because the checkout build uses it:
+Paperclip's installation guide also has you install [pnpm](https://pnpm.io) (via Corepack). You only need pnpm for Ebbgate if you develop from a checkout; day-to-day use is `npx ebbgate …` or a global `npm i -g ebbgate`:
 
 ```bash
 npm install -g corepack
@@ -76,33 +86,35 @@ Open [http://localhost:3100](http://localhost:3100) (Paperclip often opens it fo
 
 ## Prerequisites, in order
 
-### 1. Node.js and pnpm — about 5 minutes
+### 1. Node.js and pnpm — ~5 minutes · macOS / Linux
 
-Install Node.js **24.11.0 or newer** and pnpm, as above. Ebbgate alone would accept Node 22, but you need 24.11+ for Paperclip.
+Install Node.js **24.11.0 or newer** and pnpm, as above. Ebbgate alone would accept Node 22, but you need 24.11+ for Paperclip. This step was not timed in the audit.
 
-### 2. Ollama and a model — about 10–30 minutes (mostly the download; `ebbgate init` can do it)
+### 2. Ollama and a model — install is short; model download **untimed** · macOS / Linux
 
 Ebbgate routes private and on-machine work to a local model runtime. [Ollama](https://ollama.com) is the default it checks for (`http://127.0.0.1:11434`).
 
-Install Ollama from the official pages; do not improvise an installer:
+Install Ollama from the official pages; do not improvise an installer. Paths differ by OS:
 
 - Download: [ollama.com/download](https://ollama.com/download)
-- macOS: [docs.ollama.com/macos](https://docs.ollama.com/macos) — mount the `.dmg` and drag Ollama into `/Applications`. On first start it can add the `ollama` CLI to `/usr/local/bin`.
-- Linux: [docs.ollama.com/linux](https://docs.ollama.com/linux)
+- **macOS:** [docs.ollama.com/macos](https://docs.ollama.com/macos) — mount the `.dmg` and drag Ollama into `/Applications`. On first start it can add the `ollama` CLI to `/usr/local/bin`.
+- **Linux:** [docs.ollama.com/linux](https://docs.ollama.com/linux)
 
-Then pull a model with the official CLI (`ollama pull <model>`). See the [Ollama quickstart](https://docs.ollama.com/quickstart) for current model names. Models are several GB, so this is usually the longest step.
+Then pull a model with the official CLI (`ollama pull <model>`). See the [Ollama quickstart](https://docs.ollama.com/quickstart) for current model names. Models are several GB. **The audit did not time the model download**; on a clean machine it is usually the longest step and depends on your link.
 
-Or skip this step: `ebbgate init` offers to do it for you. On macOS it runs `brew install ollama && brew services start ollama` (or points you to the download page if you have no Homebrew); on Linux it runs the official install script, but only after you type yes yourself, never from `--yes`. It then pulls a small default model, `llama3.2` (about 2 GB; pick another with `--model NAME`), and records the Ollama URL and model in the `local:` section of `ebbgate.yaml`. `--yes` accepts the rest of the offer, `--no-ollama` skips it, and without a terminal (CI) nothing is installed unless you pass `--yes`.
+Or skip this step: `ebbgate init` offers to do it for you. On **macOS** it runs `brew install ollama && brew services start ollama` (or points you to the download page if you have no Homebrew); on **Linux** it runs the official install script, but only after you type yes yourself, never from `--yes`. It then pulls a small default model, `llama3.2` (about 2 GB; pick another with `--model NAME`), and records the Ollama URL and model in the `local:` section of `ebbgate.yaml`. `--yes` accepts the rest of the offer, `--no-ollama` skips it, and without a terminal (CI) nothing is installed unless you pass `--yes`.
 
 `ebbgate doctor` later checks that Ollama is reachable and that the model from `ebbgate.yaml` is pulled.
 
-### 3. Paperclip and an API key — about 15–30 minutes (the biggest unknown)
+### 3. Paperclip and an API key — onboard ~1–2 min (measured) · macOS / Linux
 
-Complete [Before you start: install Paperclip](#before-you-start-install-paperclip) first: Node 24.11+, `npx paperclipai onboard --yes`, a company in the wizard. Then mint an API key for Ebbgate.
+Complete [Before you start: install Paperclip](#before-you-start-install-paperclip) first: Node 24.11+, `npx paperclipai onboard --yes` (**71 s / ~1–2 min** in the audit), a company in the wizard, then mint an API key for Ebbgate. The company wizard and token mint are interactive and were not separately timed.
 
 #### Get `PAPERCLIP_API_KEY`
 
 Ebbgate's dispatcher calls back into the Paperclip API (to wake an agent, comment on an issue, or add a label when work is deferred). Put that credential in Ebbgate's `.env` as `PAPERCLIP_API_KEY`. It is **not** the same secret Paperclip will later send to Ebbgate's `/run` endpoint (that one is `EG_PAPERCLIP_SECRET`, generated by `ebbgate init`).
+
+You can start without it: `ebbgate serve` then prints a `WARN` line, still queues deferred work, and skips the comments, labels and wakes until you add the key and restart. `ebbgate doctor` reports it as a warning.
 
 The token string is shown **once** at creation time. There is no "show token again" command. Capture it immediately into `.env` (mode 600) or your secret store.
 
@@ -128,7 +140,12 @@ Official ways to mint one:
 
 3. **In the Paperclip UI**, for an agent key: open any of the agent's pages and change the last part of the address to `api-keys` (for example `…/agents/ada/overview` → `…/agents/ada/api-keys`). Under **Create API Key**, type a name, click Create, and copy the token from the banner. This is documented in [Agents → API Keys](https://docs.paperclip.ing/guides/org/agents/).
 
-`TODO(verify-paperclip)`: we have not yet confirmed against a live Paperclip whether the dispatcher needs **board** scope for wake / comment / label, or whether an **agent** API key is enough. If in doubt, mint a board token for the dispatcher (`token board create` or `connect` with the board persona).
+**Use a board token for the dispatcher.** Verified with Paperclip 2026.1207.0: a board token from `npx paperclipai token board create --name ebbgate-dispatcher` works for waking an agent (`POST /api/agents/{id}/wakeup`) and commenting on an issue (`POST /api/issues/{id}/comments`). An agent API key was not tested for these calls, and labelling (`labelDeferred: true`) was not tested with either kind.
+
+Two things to know about that token:
+
+- **It expires after 30 days.** `token board create` prints an `expiresAt` 30 days out. After that the dispatcher's calls are rejected (an invalid token gets `401`). Deferred work stays safely queued, but the "waiting for local" comment is skipped (logged as `paperclip defer annotations failed`), and the wake when your Mac returns fails and is retried with backoff until `queue.maxAttempts`, then dead-lettered. Rotate before then: mint a new token, replace `PAPERCLIP_API_KEY` in `.env`, and restart `ebbgate serve`.
+- **Run the CLI without an old key in your shell.** If `PAPERCLIP_API_KEY` is already exported (for example after sourcing Ebbgate's `.env`) and is invalid, `paperclipai token board create` fails with `API error 401: Agent token did not verify`. Run it in a shell without that variable.
 
 When you run `ebbgate init`, it picks up `PAPERCLIP_API_KEY` from the environment or prompts for it, and writes it into `.env`. You can also add this line yourself afterwards, with the real token:
 
@@ -138,34 +155,77 @@ PAPERCLIP_API_KEY=<token-shown-once>
 
 Never commit `.env`. `init` sets the file to mode 600.
 
-### 4. Ebbgate — about 5–10 minutes (plus a short clone and build until it is on npm)
+### 4. Ebbgate — ~5–10 minutes · macOS / Linux (presence agent: **macOS**)
 
-Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Until `ebbgate` is published to npm you need a checkout:
-
-```bash
-git clone https://github.com/patilswapnilv/ebbgate.git ~/ebbgate
-(cd ~/ebbgate && pnpm install && pnpm build)
-```
-
-Ebbgate's commands work on the folder you run them in. To run the checkout's CLI from a separate working folder, point a shell alias at it:
+Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Ebbgate **v0.1.0** is on npm (**macOS / Linux**):
 
 ```bash
-alias ebbgate="node ~/ebbgate/packages/cli/dist/cli.js"
 mkdir -p ~/ebbgate-site && cd ~/ebbgate-site
-ebbgate init      # writes ebbgate.yaml (with a local: section) and .env, including EG_PAPERCLIP_SECRET
-ebbgate doctor
-ebbgate serve     # the dispatcher; leave it running in its own terminal
+npx ebbgate init      # writes ebbgate.yaml (with a local: section) and .env, including EG_PAPERCLIP_SECRET
+npx ebbgate doctor
+npx ebbgate serve     # the dispatcher; leave it running in its own terminal
 ```
 
-Once the package is on npm, the same commands are `npx ebbgate init`, `npx ebbgate doctor` and `npx ebbgate serve`, with no clone.
+`npx` does not put `ebbgate` on your `PATH`. Later examples on this page use the bare `ebbgate` binary — install it once with `npm i -g ebbgate`, or keep prefixing with `npx` (for example `npx ebbgate task add …`).
 
-`init` also offers the Ollama install and model pull from step 2 if you skipped it. `serve` loads `ebbgate.yaml` and the `.env` next to it, prints the URL it listens on and the `/run` URL for Paperclip, and stops cleanly on Ctrl-C.
+To hack on Ebbgate itself from a checkout instead: `git clone https://github.com/patilswapnilv/ebbgate.git && cd ebbgate && pnpm install && pnpm build`, then `pnpm ebbgate …` (or `alias ebbgate="node …/packages/cli/dist/cli.js"`).
 
-The Quickstart then has you install the presence agent on a Mac (`ebbgate agent install`, which by default reports to `server.publicUrl` from `ebbgate.yaml`) and point Paperclip at Ebbgate. The next section is that last step in more detail.
+`init` also offers the Ollama install and model pull from step 2 if you skipped it. `serve` loads `ebbgate.yaml` and the `.env` next to it, prints the URL it listens on and the `/run` URL for Paperclip, and stops cleanly on Ctrl-C. In a terminal its logs are human-readable; piped, or with `--json-logs`, they are pino JSON on stdout. If the dispatcher and the runner are on the same machine, `ebbgate serve --with-runner` starts the runner shim too, so there is no separate `ebbgate runner` terminal. Local runs still need the OpenClaw gateway it forwards to (`--gateway URL`, default `http://127.0.0.1:18789/paperclip`); `serve` warns if nothing answers there.
+
+To check the dispatcher before Paperclip is connected, submit a task from the same folder (**macOS / Linux**):
+
+```bash
+ebbgate task add "summarise my notes"             # --agent ID, --label L (repeatable), --dispatcher URL
+```
+
+It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` lets you try `match.label` rules locally; real Paperclip does not send labels.
+
+The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, or `ebbgate serve --with-agent` / `ebbgate agent run` on Linux — see [Linux presence](#linux-presence-mode-only)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
+
+## Linux presence (mode-only)
+
+v0.1.0 ships basic Linux presence without a full systemd installer (that is post-release). You can still keep a node online from Linux:
+
+1. **One process:** from the folder with `ebbgate.yaml` and `.env`:
+
+   ```bash
+   ebbgate serve --with-agent                 # dispatcher + presence
+   ebbgate serve --with-runner --with-agent   # + runner shim on one machine
+   ```
+
+   A one-node config (the `init` default) needs no `--node`. With several nodes, pass `--node <id>`.
+
+2. **Separate presence process:** `ebbgate agent run` infers the node from a one-node config (or uses `EBBGATE_NODE` / `--node` via the install-time env). Point it at the dispatcher with `EBBGATE_DISPATCHER_URL` (default `http://127.0.0.1:8790`).
+
+3. **Under systemd (manual):** there is no `agent install --systemd` yet. Drop a user unit that runs the same command, for example `~/.config/systemd/user/ebbgate-agent.service`:
+
+   ```ini
+   [Unit]
+   Description=Ebbgate presence agent
+   After=network-online.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=%h/ebbgate-site
+   Environment=EBBGATE_CONFIG=%h/ebbgate-site/ebbgate.yaml
+   Environment=EBBGATE_ENV_FILE=%h/ebbgate-site/.env
+   # Optional when ebbgate.yaml has several nodes:
+   # Environment=EBBGATE_NODE=mini
+   ExecStart=/usr/bin/env ebbgate agent run
+   Restart=on-failure
+   RestartSec=5
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+   Then: `systemctl --user daemon-reload && systemctl --user enable --now ebbgate-agent.service`. Use a stable `ebbgate` on `PATH` (`npm i -g ebbgate`, or the absolute path to `packages/cli/dist/cli.js`).
+
+**Mode-only:** idle and battery collectors are macOS-only. On Linux, `ebbgate status` prints `collectors: mode-only`. Heartbeats still mark the node online; use `ebbgate busy on|off|auto` to force busy or available. Full Linux collectors and a systemd installer are tracked as post-release N2.
 
 ## Point Paperclip's `http` adapter at Ebbgate
 
-Paperclip should POST heartbeat wakes to Ebbgate's `/run` URL, with the shared secret that `ebbgate init` wrote.
+**macOS / Linux** (Paperclip host and Ebbgate dispatcher). Paperclip should POST heartbeat wakes to Ebbgate's `/run` URL, with the shared secret that `ebbgate init` wrote.
 
 | Direction                       | Credential                                    | Where it lives                        |
 | ------------------------------- | --------------------------------------------- | ------------------------------------- |
@@ -194,32 +254,60 @@ PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST=http://127.0.0.1:8790
 
 Matching is exact and case-insensitive. `http://127.0.0.1:8790` and `http://localhost:8790` are different origins — allowlist the same host and port you put in the adapter `url` (without the `/run` path). Link-local metadata addresses cannot be opted back in.
 
-`TODO(verify-paperclip)`: official docs require this variable on the Paperclip host and say `onboard` provisions secrets into the instance's **adjacent `.env`** (next to `config.json`; the default config path is `~/.paperclip/instances/default/config.json`). We have not confirmed against a live instance that adding the allowlist line to `~/.paperclip/instances/default/.env` and restarting Paperclip (`npx paperclipai run`, or `paperclipai service restart` if you installed the service) is sufficient. If a request still never lands, re-check the [environment variables reference](https://docs.paperclip.ing/reference/deploy/environment-variables/) and the [HTTP adapter](https://docs.paperclip.ing/reference/adapters/http/) "Private vs public endpoints" section.
+**Verified with Paperclip 2026.1207.0:** add the line to the instance's `.env` next to its `config.json` (by default `~/.paperclip/instances/default/.env`), then restart Paperclip (`npx paperclipai run`, or `paperclipai service restart` if you installed the service). After the restart, Paperclip's requests and its adapter probe reached the dispatcher. If a request still never lands, re-check the [environment variables reference](https://docs.paperclip.ing/reference/deploy/environment-variables/) and the [HTTP adapter](https://docs.paperclip.ing/reference/adapters/http/) "Private vs public endpoints" section.
+
+### One command: `ebbgate connect paperclip`
+
+With `ebbgate serve` running and a board `PAPERCLIP_API_KEY` in `.env`, from the same folder:
+
+```bash
+ebbgate connect paperclip --yes
+# optional: --company ID  --agent ID (patch instead of hire)  --name "Ebbgate Worker"
+```
+
+With consent it calls Paperclip's documented APIs only: `POST .../secrets` (stores `Bearer <EG_PAPERCLIP_SECRET>` as a company secret), `POST .../adapters/http/test-environment` (checks the private-origin allowlist / HEAD probe), `POST .../agent-hires` or `PATCH /api/agents/{id}` with `headers.Authorization` as that `secret_ref` (never a plaintext Bearer string — agent GET echoes headers), then `POST .../issues` with `status: "todo"` assigned to that agent, and reports the routing decision from the dispatcher when one appears. If the API returns 403 or the probe shows the origin is not allowlisted, it prints the same manual steps as below instead of inventing other calls.
 
 ### Configure the adapter
 
-The documented config shape (from the HTTP adapter reference), pointed at Ebbgate:
+Paperclip's agent API **echoes `adapterConfig.headers` as stored**. A plaintext
+`Authorization: Bearer …` header therefore leaks `EG_PAPERCLIP_SECRET` to anyone
+who can read the agent. Prefer a Paperclip [secret](https://docs.paperclip.ing/reference/api/secrets/)
+and a `secret_ref` binding (same shape as env bindings in that reference):
 
 ```json
 {
-  "adapterType": "http",
-  "adapterConfig": {
-    "url": "http://127.0.0.1:8790/run",
-    "method": "POST",
-    "headers": {
-      "Authorization": "Bearer <EG_PAPERCLIP_SECRET from your Ebbgate .env>"
-    },
-    "timeoutMs": 10000
-  }
+  "type": "secret_ref",
+  "secretId": "<uuid from create-secret>",
+  "version": "latest"
 }
 ```
 
-To apply it, use the documented API with a **board** token (or whatever credential your Paperclip login uses). Examples below follow the official [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/) and [Agents API](https://docs.paperclip.ing/reference/api/agents/) pages. Substitute your API base (default `http://localhost:3100`), company id, and agent id. Do not put the secret in a file you will commit.
+Fixtures: [`create-secret-request.json`](../fixtures/paperclip/create-secret-request.json),
+[`http-adapter-config-secret-ref.json`](../fixtures/paperclip/http-adapter-config-secret-ref.json),
+[`http-adapter-agent-get-secret-ref.json`](../fixtures/paperclip/http-adapter-agent-get-secret-ref.json).
 
-Create (hire) a new agent, as in the official how-to (`POST /api/companies/{companyId}/agent-hires`):
+To apply it, use the documented API with a **board** token (or whatever credential your Paperclip login uses). Examples below follow the official [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/), [Secrets API](https://docs.paperclip.ing/reference/api/secrets/), and [Agents API](https://docs.paperclip.ing/reference/api/agents/) pages. Substitute your API base (default `http://localhost:3100`), company id, and agent id. Do not put the secret in a file you will commit.
+
+1. Create a company secret whose **value is the full Authorization header**
+   (`Bearer` + the value of `EG_PAPERCLIP_SECRET` from Ebbgate's `.env`, not
+   `PAPERCLIP_API_KEY`):
 
 ```bash
-# EG_PAPERCLIP_SECRET is the value from Ebbgate's .env, not PAPERCLIP_API_KEY
+# EG_PAPERCLIP_SECRET is the value from Ebbgate's .env
+curl -s -X POST "$PAPERCLIP_API_URL/api/companies/$COMPANY_ID/secrets" \
+  -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"name\": \"ebbgate-dispatcher-authorization\",
+    \"value\": \"Bearer ${EG_PAPERCLIP_SECRET}\"
+  }"
+# Save the returned secret id as SECRET_ID (metadata only; the value is not returned again).
+```
+
+2. Hire (or patch) the agent with `headers.Authorization` as that `secret_ref`
+   (`POST /api/companies/{companyId}/agent-hires`):
+
+```bash
 curl -X POST "$PAPERCLIP_API_URL/api/companies/$COMPANY_ID/agent-hires" \
   -H "Authorization: Bearer $PAPERCLIP_API_KEY" \
   -H "Content-Type: application/json" \
@@ -230,7 +318,13 @@ curl -X POST "$PAPERCLIP_API_URL/api/companies/$COMPANY_ID/agent-hires" \
     \"adapterConfig\": {
       \"url\": \"http://127.0.0.1:8790/run\",
       \"method\": \"POST\",
-      \"headers\": { \"Authorization\": \"Bearer ${EG_PAPERCLIP_SECRET}\" },
+      \"headers\": {
+        \"Authorization\": {
+          \"type\": \"secret_ref\",
+          \"secretId\": \"${SECRET_ID}\",
+          \"version\": \"latest\"
+        }
+      },
       \"timeoutMs\": 10000
     }
   }"
@@ -248,15 +342,45 @@ curl -s -X PATCH \
     \"adapterConfig\": {
       \"url\": \"http://127.0.0.1:8790/run\",
       \"method\": \"POST\",
-      \"headers\": { \"Authorization\": \"Bearer ${EG_PAPERCLIP_SECRET}\" },
+      \"headers\": {
+        \"Authorization\": {
+          \"type\": \"secret_ref\",
+          \"secretId\": \"${SECRET_ID}\",
+          \"version\": \"latest\"
+        }
+      },
       \"timeoutMs\": 10000
     }
   }"
 ```
 
-`TODO(verify-paperclip)`: the hire and PATCH endpoints and the `adapterConfig` fields above are documented. We have not yet run this exact payload against a live Paperclip to confirm a hire-or-edit of an existing first-agent works end to end with Ebbgate, including whether `timeoutMs` of 10000 is enough for a deferred `202`. The [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/) guide also says to store the webhook secret as a Paperclip secret rather than in the JSON config; the exact `secret_ref` shape for `headers` is not shown there, so this page keeps the documented plaintext-header example.
+**Verified with Paperclip 2026.1207.0:** hiring with a _plaintext_
+`Authorization: Bearer …` header creates the agent and, once the adapter test
+passes (next section), wakes reach Ebbgate's `/run` and are routed by policy. A
+deferred task is answered with `202` in milliseconds, well inside
+`timeoutMs: 10000`. The `PATCH` of an existing agent was not run.
 
-Paperclip expects a **2xx** from `/run` when the wake was accepted, not when the work has finished. Ebbgate returns 2xx (including `202` when a task is deferred). If a request never lands, the agent's adapter has a **Test Environment** button that sends a `HEAD` probe; a private origin must still be on the allowlist or the real request is rejected before it connects.
+`TODO(verify-paperclip)`: confirm on a live instance that
+`headers.Authorization` as a `secret_ref` is resolved before the http adapter
+sends the wake (as of `@paperclipai/server` 2026.1207.0,
+`resolveAdapterConfigForRuntime` materializes `env.*` and top-level schema
+secret fields, and does not document walking nested `headers.*`). The binding
+shape above is the documented `secret_ref` object from the Secrets API, not an
+invented field set. If wakes fail auth after switching, check that TODO before
+falling back to plaintext (and rotate `EG_PAPERCLIP_SECRET` if it was ever
+stored as plaintext).
+
+What Paperclip sends: each wake is a JSON body with `runId`, `agentId`, `context` and `connectionInstructions` (a redacted real example is [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). On a wake for an assigned issue, `context.taskId` is the issue id. Paperclip does **not** send the issue's labels or the company id, so policy rules that match on a label never match a real wake (see [`policy.md`](./policy.md)). Paperclip counts any `2xx` as success, so a deferred run shows as succeeded in Paperclip, and Paperclip may wake the same issue again later; each wake is a new run.
+
+Paperclip expects a **2xx** from `/run` when the wake was accepted, not when the work has finished. Ebbgate returns 2xx (including `202` when a task is deferred).
+
+### Run the adapter test
+
+A newly hired or re-configured agent starts out `paused` and is verified before it runs. Paperclip's verification runs the adapter's **Test Environment** check, which sends a `HEAD` probe (no headers) to the adapter `url`. Ebbgate answers `HEAD` and `GET /run` with `405 Method Not Allowed` and `Allow: POST`, which Paperclip accepts. Open the agent's configuration and click **Test Environment** after you point it at Ebbgate:
+
+- **Pass** (`Endpoint responded to a HEAD probe`): the agent can run, and wakes reach Ebbgate.
+- **`Endpoint probe returned HTTP 404`**: the URL does not end in `/run`, or the dispatcher predates this probe support.
+- **Any other probe failure**: check that `ebbgate serve` is running and that the exact origin is in `PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST` (see above); the probe is subject to the same private-address rule as real requests.
 
 Admission-based environment overflow (`ebbgate admit`, proposed in [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402)) is a separate, still-unmerged path. See [`paperclip-admission.md`](./paperclip-admission.md).
 
@@ -265,22 +389,32 @@ Admission-based environment overflow (`ebbgate admit`, proposed in [paperclip#17
 From the folder with `ebbgate.yaml` and `.env`:
 
 ```bash
+npx ebbgate init --yes    # once, if you have not already
 npx ebbgate doctor
 # or, from a checkout: pnpm ebbgate doctor
 ```
 
-Work through FAIL lines until they are gone. `doctor` checks Node, the config, `.env` permissions, the dispatcher, presence, Ollama, the queue, and Paperclip reachability. It never prints a secret.
+![ebbgate init then ebbgate doctor with all checks passed](./setup-doctor.gif)
+
+Work through FAIL lines until they are gone. `doctor` checks Node, the config, `.env` permissions, the dispatcher, presence, Ollama, the queue, and Paperclip reachability. It never prints a secret. Each printed error string (and the other onboarding failures) has a cause and fix in [`troubleshooting.md`](./troubleshooting.md).
 
 ## Time, at a glance
 
-| Step                                          | Rough time        | Notes                                                                           |
-| --------------------------------------------- | ----------------- | ------------------------------------------------------------------------------- |
-| Node.js 24.11+ and pnpm                       | ~5 minutes        | Required by Paperclip; also covers Ebbgate                                      |
-| Ollama + a model                              | ~10–30 minutes    | Almost all of this is the model download                                        |
-| Paperclip + API key                           | ~15–30 minutes    | Biggest unknown; not timed here                                                 |
-| Ebbgate (init, doctor, serve, agent, adapter) | ~5–10 minutes     | Plus ~3–5 minutes to clone and build, until the package is on npm               |
-| **Total from a clean machine**                | **about an hour** | The README "Quickstart (5 minutes)" starts after these prerequisites            |
-| Demo only (`ebbgate demo`)                    | ~1–10 minutes     | No Paperclip, Ollama, or keys; longer only if you still have to clone and build |
+Numbers marked **measured** come from the onboarding audit. Everything else is still an estimate. The README "Quickstart (5 minutes)" starts after these prerequisites.
+
+| Step                                                | Time                                    | Platform      | Notes                                                                                                                                  |
+| --------------------------------------------------- | --------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js 24.11+ and pnpm                             | ~5 minutes (not timed)                  | macOS / Linux | Required by Paperclip; also covers Ebbgate                                                                                             |
+| Ollama install                                      | a few minutes (not timed)               | macOS / Linux | Install paths differ; see step 2                                                                                                       |
+| Ollama model download                               | **untimed**                             | macOS / Linux | Usually the longest step; bandwidth-bound (~2 GB for `llama3.2`). Called out because the audit did not time it                         |
+| Paperclip onboard (`npx paperclipai onboard --yes`) | **~1–2 min (71 s measured)**            | macOS / Linux | Plus company wizard and minting a board token (interactive; not separately timed). **Token expires in 30 days** — rotate before then   |
+| Ebbgate (`init`, `doctor`, `serve`, adapter)        | ~5–10 minutes (not timed)               | macOS / Linux | `npx ebbgate …` (no clone). Includes **allowlist**, hire, and **Test Environment** verification                                        |
+| Presence agent (`ebbgate agent install`)            | ~1 minute (not timed)                   | **macOS**     | launchd. On Linux use `ebbgate agent run` under your own service manager                                                               |
+| **Total from a clean machine**                      | dominated by the **untimed** model pull | macOS / Linux | Paperclip is no longer the unknown (~1–2 min). Without a model download, the rest is tens of minutes, not "about an hour" of guesswork |
+| Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min, init+doctor ≤5 min                    |
+| Demo only (`ebbgate demo`)                          | **~7 s measured**                       | macOS / Linux | No Paperclip, Ollama, or keys; onboarding CI asserts demo ≤60s; `npx ebbgate demo`                                                     |
+
+Verified Paperclip steps (2026.1207.0) that the table's "adapter" row covers: private-endpoint **allowlist**, agent hire with the `http` adapter, **Test Environment** (`HEAD` probe → `405`), board-token wake/comment, and **30-day token expiry**. Details are in [Point Paperclip's `http` adapter at Ebbgate](#point-paperclips-http-adapter-at-ebbgate) and [Get `PAPERCLIP_API_KEY`](#get-paperclip_api_key).
 
 ## Official sources
 

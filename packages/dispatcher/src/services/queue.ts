@@ -23,6 +23,9 @@ import type { Notifier } from "./notifier.js";
 export type DeferredStatus = "pending" | "waking" | "done" | "expired" | "dead";
 export type TerminalStatus = Extract<DeferredStatus, "done" | "expired" | "dead">;
 
+/** How a held deferral is resumed when a local node returns. */
+export type ResumeVia = "wake" | "replay";
+
 export interface DeferredRow {
   id: number;
   run_id: string;
@@ -44,6 +47,12 @@ export interface DeferredRow {
   expires_at: string | null;
   terminal_reason: string | null;
   finished_at: string | null;
+  annotation_pending: string | null;
+  /**
+   * `wake`: ask Paperclip to wake the agent (default).
+   * `replay`: re-decide and forward the stored payload (CLI-origin; no Paperclip issue).
+   */
+  resume_via: ResumeVia;
 }
 
 /** How long a `waking` claim is held before it is considered abandoned (crash, restart). */
@@ -99,15 +108,21 @@ export function expiryFor(createdAt: string, ttlHours: number | undefined): stri
 }
 
 export interface PersistResult {
-  /** False when a row for this run already existed (a re-submit): nothing was written. */
+  /**
+   * False when nothing was written: either a re-submit of the same `run_id`, or
+   * another pending/waking deferral already covers this `issue_id`.
+   */
   created: boolean;
   row: DeferredRow;
 }
 
 /**
  * Persist a deferred task before responding to Paperclip (invariant 3).
- * Idempotent: a re-submit of the same run is deduplicated on `run_id` (and its
- * idempotency key) and returns the existing row untouched.
+ * Idempotent on `run_id`, and also on `issue_id` while a deferral is still
+ * `pending` or `waking`: Paperclip re-wakes mint new run ids for the same
+ * issue, and those link to the existing row instead of queuing again.
+ * Linked run ids are stored as durable aliases so ingress dedupe and status
+ * lookups still find the covering deferral.
  */
 export function persistDeferred(
   db: Db,
@@ -122,36 +137,117 @@ export function persistDeferred(
     createdAt: string;
     /** Optional per-task TTL (ISO instant). Defaults to created_at + deferredMaxAgeHours. */
     expiresAt?: string;
+    /** Defaults to `wake`. CLI-origin tasks use `replay`. */
+    resumeVia?: ResumeVia;
   },
 ): PersistResult {
-  const changes = db
-    .prepare(
-      `INSERT INTO deferred (run_id, issue_id, agent_id, company_id, tier, reason, payload_json,
-         created_at, status, wake_idempotency_key, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-       ON CONFLICT DO NOTHING`,
-    )
-    .run(
-      args.runId,
-      args.issueId ?? null,
-      args.agentId,
-      args.companyId,
-      args.tier,
-      args.reason,
-      JSON.stringify(args.payload),
-      args.createdAt,
-      wakeKeyFor(args.runId),
-      args.expiresAt ?? null,
-    ).changes;
-  const row = getDeferredByRunId(db, args.runId);
-  if (!row) throw new Error(`deferred row for ${args.runId} missing after insert`);
-  return { created: changes === 1, row };
+  return db
+    .transaction(() => {
+      if (args.issueId) {
+        const active = getActiveDeferredByIssueId(db, args.issueId);
+        if (active) {
+          linkRunAlias(db, args.runId, active.run_id, args.createdAt);
+          return { created: false, row: active };
+        }
+      }
+
+      const changes = db
+        .prepare(
+          `INSERT INTO deferred (run_id, issue_id, agent_id, company_id, tier, reason, payload_json,
+             created_at, status, wake_idempotency_key, expires_at, resume_via)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+           ON CONFLICT DO NOTHING`,
+        )
+        .run(
+          args.runId,
+          args.issueId ?? null,
+          args.agentId,
+          args.companyId,
+          args.tier,
+          args.reason,
+          JSON.stringify(args.payload),
+          args.createdAt,
+          wakeKeyFor(args.runId),
+          args.expiresAt ?? null,
+          args.resumeVia ?? "wake",
+        ).changes;
+
+      const byRun = getDeferredByRunId(db, args.runId);
+      if (byRun) return { created: changes === 1, row: byRun };
+
+      // Race: another insert won the partial unique index on active issue_id.
+      if (args.issueId) {
+        const active = getActiveDeferredByIssueId(db, args.issueId);
+        if (active) {
+          linkRunAlias(db, args.runId, active.run_id, args.createdAt);
+          return { created: false, row: active };
+        }
+      }
+      throw new Error(`deferred row for ${args.runId} missing after insert`);
+    })
+    .immediate();
+}
+
+/** Record that `runId` was acknowledged as a duplicate of `coveringRunId`. */
+export function linkRunAlias(
+  db: Db,
+  runId: string,
+  coveringRunId: string,
+  createdAt: string,
+): void {
+  if (runId === coveringRunId) return;
+  db.prepare(
+    `INSERT INTO deferred_run_aliases (run_id, covering_run_id, created_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(run_id) DO UPDATE SET covering_run_id = excluded.covering_run_id`,
+  ).run(runId, coveringRunId, createdAt);
+}
+
+/** Resolve a run id through the alias table to the covering deferred run id. */
+export function resolveCoveringRunId(db: Db, runId: string): string {
+  const seen = new Set<string>();
+  let current = runId;
+  while (!seen.has(current)) {
+    seen.add(current);
+    const row = db
+      .prepare(`SELECT covering_run_id FROM deferred_run_aliases WHERE run_id = ?`)
+      .get(current) as { covering_run_id: string } | undefined;
+    if (!row) return current;
+    current = row.covering_run_id;
+  }
+  return current;
 }
 
 export function getDeferredByRunId(db: Db, runId: string): DeferredRow | undefined {
-  return db.prepare(`SELECT * FROM deferred WHERE run_id = ?`).get(runId) as
+  const direct = db.prepare(`SELECT * FROM deferred WHERE run_id = ?`).get(runId) as
     | DeferredRow
     | undefined;
+  if (direct) return normalizeDeferredRow(direct);
+  const covering = resolveCoveringRunId(db, runId);
+  if (covering === runId) return undefined;
+  const linked = db.prepare(`SELECT * FROM deferred WHERE run_id = ?`).get(covering) as
+    | DeferredRow
+    | undefined;
+  return linked ? normalizeDeferredRow(linked) : undefined;
+}
+
+function normalizeDeferredRow(row: DeferredRow): DeferredRow {
+  return {
+    ...row,
+    resume_via: row.resume_via === "replay" ? "replay" : "wake",
+  };
+}
+
+/** The held (`pending` / `waking`) deferral for an issue, if any. */
+export function getActiveDeferredByIssueId(db: Db, issueId: string): DeferredRow | undefined {
+  return db
+    .prepare(
+      `SELECT * FROM deferred
+       WHERE issue_id = ? AND status IN ('pending', 'waking')
+       ORDER BY created_at ASC, id ASC
+       LIMIT 1`,
+    )
+    .get(issueId) as DeferredRow | undefined;
 }
 
 export function countPendingDeferred(db: Db): number {
@@ -191,6 +287,68 @@ export function listDeadLetters(db: Db, limit = 50): DeferredRow[] {
       `SELECT * FROM deferred WHERE status = 'dead' ORDER BY finished_at DESC, id DESC LIMIT ?`,
     )
     .all(limit) as DeferredRow[];
+}
+
+/** `last_error` for a task whose Paperclip calls were skipped. */
+export function skippedReason(unavailable: string): string {
+  return `skipped: ${unavailable}; retried once a key is configured`;
+}
+
+/**
+ * Degraded mode: remember the deferral comment that could not be posted and
+ * record why on the row. Only touches a task that is still held.
+ */
+export function markAnnotationPending(
+  db: Db,
+  runId: string,
+  body: string,
+  unavailable: string,
+): boolean {
+  return (
+    db
+      .prepare(
+        `UPDATE deferred SET annotation_pending = ?, last_error = ?
+         WHERE run_id = ? AND status IN ('pending', 'waking')`,
+      )
+      .run(body, skippedReason(unavailable), runId).changes === 1
+  );
+}
+
+/** Held tasks with a deferral comment still owed to their issue, oldest first. */
+export function listPendingAnnotations(db: Db): DeferredRow[] {
+  return db
+    .prepare(
+      `SELECT * FROM deferred WHERE annotation_pending IS NOT NULL
+         AND status IN ('pending', 'waking') AND issue_id IS NOT NULL
+       ORDER BY created_at ASC, id ASC`,
+    )
+    .all() as DeferredRow[];
+}
+
+/**
+ * Take the owed comment off a row before posting it. Only one caller wins, so
+ * the comment is posted at most once; a failed post is logged, not retried
+ * (the same single attempt a deferral gets when the key is present).
+ */
+export function takePendingAnnotation(db: Db, id: number): boolean {
+  return (
+    db
+      .prepare(
+        `UPDATE deferred SET annotation_pending = NULL
+         WHERE id = ? AND annotation_pending IS NOT NULL`,
+      )
+      .run(id).changes === 1
+  );
+}
+
+/** A key is configured now: drop the "skipped" reasons recorded without one. */
+export function clearSkippedReasons(db: Db): number {
+  return db
+    .prepare(
+      `UPDATE deferred SET last_error = NULL
+       WHERE status IN ('pending', 'waking') AND last_error LIKE 'skipped: %'`,
+    )
+    .run().changes;
 }
 
 function leaseExpiry(at: Date, leaseMs: number): string {
@@ -353,8 +511,8 @@ export interface DrainResult {
  * - Each claim counts an attempt. A failed wake goes back to `pending` with
  *   exponential backoff (`next_attempt_at`); after `maxAttempts` it is `dead`,
  *   with the last error recorded as its reason.
- * - Other pending rows for the same issue stay `pending` until the covering
- *   wake succeeds; only then are they closed. If it fails, they remain retryable.
+ * - Ingress keeps at most one held row per issue; any legacy duplicates stay
+ *   `pending` until the covering wake succeeds, then are closed as covered.
  * - Every retry reuses the row's persisted idempotency key.
  * - When `stopping()` turns true (graceful shutdown), no new claims are taken.
  */
@@ -369,6 +527,12 @@ export async function drainDeferred(args: {
   policy?: Partial<QueuePolicy>;
   owner?: string;
   stopping?: () => boolean;
+  /**
+   * Resume path for CLI-origin (`resume_via = replay`) rows: re-decide and
+   * forward the stored payload. Required when any pending row uses replay;
+   * wake-only drains may omit it.
+   */
+  replayTask?: (row: DeferredRow) => Promise<void>;
 }): Promise<DrainResult> {
   const { db, paperclip, notifier, logger, clock, deferredMaxAgeHours, drainConcurrency } = args;
   const policy: QueuePolicy = { ...DEFAULT_QUEUE_POLICY, ...args.policy };
@@ -411,6 +575,26 @@ export async function drainDeferred(args: {
     primaryForIssue.set(issueKey, row.id);
     coveredBy.set(row.id, []);
     toWake.push(row);
+  }
+
+  if (paperclip.unavailable) {
+    // Nothing is claimed, so no attempt is spent: the tasks stay pending and are
+    // woken by the first drain after a restart with a key.
+    const reason = skippedReason(paperclip.unavailable);
+    const mark = db.prepare(
+      `UPDATE deferred SET last_error = ?
+       WHERE id = ? AND status = 'pending' AND last_error IS NOT ?`,
+    );
+    let marked = 0;
+    for (const row of toWake) {
+      for (const id of [row.id, ...(coveredBy.get(row.id) ?? [])]) {
+        marked += mark.run(reason, id, reason).changes;
+      }
+    }
+    if (marked > 0) {
+      logger.warn({ tasks: marked, reason: paperclip.unavailable }, "deferred wakes skipped");
+    }
+    return result;
   }
 
   const succeed = db.transaction((row: DeferredRow, at: string) => {
@@ -477,12 +661,19 @@ export async function drainDeferred(args: {
         }
         if (!claim(db, row.id, owner, claimAt, policy.leaseMs)) return;
         try {
-          await paperclip.wakeAgent({
-            agentId: row.agent_id,
-            ...(row.issue_id ? { issueId: row.issue_id } : {}),
-            reason: "ebbgate: local node available; draining deferred queue",
-            idempotencyKey: row.wake_idempotency_key,
-          });
+          if (row.resume_via === "replay") {
+            if (!args.replayTask) {
+              throw new Error("replay resume requested but no replayTask handler is configured");
+            }
+            await args.replayTask(row);
+          } else {
+            await paperclip.wakeAgent({
+              agentId: row.agent_id,
+              ...(row.issue_id ? { issueId: row.issue_id } : {}),
+              reason: "ebbgate: local node available; draining deferred queue",
+              idempotencyKey: row.wake_idempotency_key,
+            });
+          }
           succeed(row, clock().toISOString());
           result.woken += 1;
         } catch (err) {
@@ -491,14 +682,24 @@ export async function drainDeferred(args: {
           const outcome = fail.immediate(row, clock(), error);
           if (outcome === "dead") {
             result.dead += 1;
-            logger.error({ err: error, runId: row.run_id }, "wakeAgent failed; dead-lettered");
+            logger.error(
+              { err: error, runId: row.run_id },
+              row.resume_via === "replay"
+                ? "replay failed; dead-lettered"
+                : "wakeAgent failed; dead-lettered",
+            );
             await notifier.notify(
               "deferred_dead",
               null,
               `deferred run ${row.run_id} dead-lettered after ${policy.maxAttempts} attempt(s): ${error}`,
             );
           } else {
-            logger.warn({ err: error, runId: row.run_id }, "wakeAgent failed; will retry");
+            logger.warn(
+              { err: error, runId: row.run_id },
+              row.resume_via === "replay"
+                ? "replay failed; will retry"
+                : "wakeAgent failed; will retry",
+            );
           }
         }
       }),

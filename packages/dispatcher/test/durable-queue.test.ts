@@ -458,13 +458,15 @@ describe("bounded retries, backoff and the dead-letter state", () => {
     db.close();
   });
 
-  it("a covered row for the same issue stays retryable when the primary is dead-lettered", async () => {
+  it("after a deferral is dead-lettered, a new run for the same issue can be queued again", async () => {
     const db = openDb(":memory:");
-    defer(db, "run-p", { issueId: "issue-shared" });
-    defer(db, "run-q", {
-      issueId: "issue-shared",
-      createdAt: new Date(T0.getTime() + 1).toISOString(),
-    });
+    expect(defer(db, "run-p", { issueId: "issue-shared" }).created).toBe(true);
+    expect(
+      defer(db, "run-linked", {
+        issueId: "issue-shared",
+        createdAt: new Date(T0.getTime() + 1).toISOString(),
+      }).created,
+    ).toBe(false);
     const pc = createFakePaperclip();
     pc.failNextWakes = 1;
     const args = {
@@ -479,8 +481,15 @@ describe("bounded retries, backoff and the dead-letter state", () => {
     };
     await drainDeferred(args);
     expect(rowOf(db, "run-p").status).toBe("dead");
-    expect(rowOf(db, "run-q").status).toBe("pending");
-    await drainDeferred(args);
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM deferred`).get()).toEqual({ n: 1 });
+
+    expect(
+      defer(db, "run-q", {
+        issueId: "issue-shared",
+        createdAt: new Date(T0.getTime() + 20).toISOString(),
+      }).created,
+    ).toBe(true);
+    await drainDeferred({ ...args, clock: () => new Date(T0.getTime() + 30) });
     expect(rowOf(db, "run-q")).toMatchObject({ status: "done", terminal_reason: "woken" });
     db.close();
   });
@@ -577,6 +586,44 @@ describe("idempotent ingress", () => {
     expect(await second.json()).toMatchObject({ action: "defer", duplicate: true });
     expect(db.prepare(`SELECT COUNT(*) AS n FROM deferred`).get()).toEqual({ n: 1 });
     expect(pc.comments).toHaveLength(1);
+  });
+
+  it("links a second run id for the same issue to the existing pending deferral", async () => {
+    const { app } = build(db, pc, clock);
+    const first = await postRun(
+      app,
+      runPayload({ runId: "run-a", agentId: "agent_inbox", issueId: "issue-shared" }),
+    );
+    const second = await postRun(
+      app,
+      runPayload({ runId: "run-b", agentId: "agent_inbox", issueId: "issue-shared" }),
+    );
+    expect(first.status).toBe(202);
+    expect(second.status).toBe(202);
+    expect(await second.json()).toMatchObject({ action: "defer", duplicate: true });
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM deferred`).get()).toEqual({ n: 1 });
+    expect(rowOf(db, "run-a").status).toBe("pending");
+    // Aliased run id resolves to the covering deferral (ingress dedupe + why).
+    expect(getDeferredByRunId(db, "run-b")).toMatchObject({
+      run_id: "run-a",
+      status: "pending",
+    });
+    expect(
+      db.prepare(`SELECT covering_run_id FROM deferred_run_aliases WHERE run_id = ?`).get("run-b"),
+    ).toEqual({ covering_run_id: "run-a" });
+    expect(pc.comments).toHaveLength(1);
+
+    // Re-submit of the aliased run id stays deduped (does not dispatch again).
+    const again = await postRun(
+      app,
+      runPayload({ runId: "run-b", agentId: "agent_inbox", issueId: "issue-shared" }),
+    );
+    expect(again.status).toBe(202);
+    expect(await again.json()).toMatchObject({ action: "defer", duplicate: true });
+
+    await postPresence(app);
+    expect(pc.wakes.filter((w) => w.issueId === "issue-shared")).toHaveLength(1);
+    expect(rowOf(db, "run-a").status).toBe("done");
   });
 
   it("answers 409 for a re-submit of a deferred run that already finished", async () => {

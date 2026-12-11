@@ -17,9 +17,12 @@ import type { Db } from "../db/index.js";
 import { type DemoWriter, logDemoDecision, logDemoPresence } from "../demo.js";
 import type { Logger } from "../logger.js";
 import type { PaperclipClient } from "../paperclip/types.js";
+import { annotateDeferral, postPendingAnnotations } from "./annotate.js";
 import type { Notifier } from "./notifier.js";
 import {
+  clearSkippedReasons,
   countPendingDeferred,
+  type DeferredRow,
   drainDeferred,
   expiryFor,
   newLeaseOwner,
@@ -55,6 +58,17 @@ export interface NodeRow {
 export interface PresenceService {
   applyReport(report: PresenceReport): Promise<void>;
   setMode(nodeId: string, mode: PresenceMode): Promise<void>;
+  /**
+   * Playground simulation: mark the node offline immediately and keep it offline
+   * even if heartbeats continue (so `ebbgate away` does not wait for
+   * `offlineAfterSeconds`). Cleared by `simulateBack`.
+   */
+  simulateAway(nodeId: string): Promise<PresenceState>;
+  /**
+   * End a simulated away: clear the override, re-derive from the last heartbeat,
+   * and drain when the node becomes available.
+   */
+  simulateBack(nodeId: string): Promise<PresenceState>;
   tick(): Promise<void>;
   /** Drain the deferred queue now. Concurrent calls share one serialized drain. */
   drain(): Promise<void>;
@@ -70,6 +84,11 @@ export interface PresenceService {
   reconcileAfterRestart(): Promise<OrphanReport>;
   listNodeStatuses(): NodeStatus[];
   ensureConfiguredNodes(): void;
+  /**
+   * Post deferral comments skipped while no Paperclip key was configured.
+   * Started by `reconcileAfterRestart`; a no-op while the key is still missing.
+   */
+  retrySkippedAnnotations(): Promise<void>;
   /** Lease owner id for the deferred-queue claims this instance takes. */
   readonly owner: string;
   /**
@@ -108,8 +127,37 @@ export function createPresenceService(deps: {
   const owner = newLeaseOwner();
   const policy = queuePolicyFrom(config);
   let stopping = false;
+  /** Nodes held offline by `ebbgate away` until `simulateBack` clears them. */
+  const simulatedAway = new Set<string>();
   const deferExpiry = (agentId: string, createdAt: string): string | undefined =>
     expiryFor(createdAt, config.agents[agentId]?.deferTtlHours);
+  const annotateDeps = { db, config, paperclip, logger };
+
+  function stateFromHeartbeat(
+    nodeId: string,
+    report: PresenceReport | null,
+    lastSeenAt: string | null,
+    at: Date,
+  ): PresenceState {
+    if (simulatedAway.has(nodeId)) return "offline";
+    return deriveState(report, lastSeenAt, at, config.presence.offlineAfterSeconds);
+  }
+
+  /* Deferral comments skipped without a Paperclip key: one pass at a time. */
+  let annotating: Promise<void> | null = null;
+  function retrySkippedAnnotations(): Promise<void> {
+    if (stopping || paperclip.unavailable) return Promise.resolve();
+    if (annotating) return annotating;
+    annotating = Promise.resolve().then(async () => {
+      try {
+        const posted = await postPendingAnnotations(annotateDeps);
+        if (posted > 0) logger.info({ posted }, "skipped deferral comments posted");
+      } finally {
+        annotating = null;
+      }
+    });
+    return annotating;
+  }
 
   function ensureConfiguredNodes(): void {
     const at = now().toISOString();
@@ -139,12 +187,7 @@ export function createPresenceService(deps: {
         const status = rowToStatus(r);
         return {
           ...status,
-          state: deriveState(
-            status.report,
-            r.last_seen_at,
-            at,
-            config.presence.offlineAfterSeconds,
-          ),
+          state: stateFromHeartbeat(r.id, status.report, r.last_seen_at, at),
         };
       });
   }
@@ -162,6 +205,109 @@ export function createPresenceService(deps: {
 
   let draining: Promise<void> | null = null;
   let drainRequested = false;
+
+  /**
+   * CLI-origin resume: re-decide the stored payload with live presence and
+   * forward it (same privacy guards as interrupted-run recovery). Never wakes
+   * Paperclip — these tasks have no real issue/agent there.
+   */
+  async function replayDeferredTask(row: DeferredRow): Promise<void> {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(row.payload_json);
+    } catch {
+      throw new Error(`deferred run ${row.run_id} had invalid payload_json; not replayed`);
+    }
+    const synthetic: RunRow = {
+      run_id: row.run_id,
+      issue_id: row.issue_id,
+      agent_id: row.agent_id,
+      company_id: row.company_id,
+      target: "local",
+      node_id: null,
+      priority: null,
+      status: "interrupted",
+      started_at: row.created_at,
+      finished_at: null,
+      payload_json: row.payload_json,
+      recovered_at: null,
+      origin: "ingress",
+      dispatched_at: null,
+      interrupted_reason: "node_offline",
+      http_status: null,
+    };
+    const task = recoveryTask(synthetic, payload);
+    const nodes = listNodeStatuses();
+    let decision: Decision = decide(task, nodes, config);
+    if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
+      logger.error({ runId: row.run_id }, "refusing cloud replay for private tier");
+      decision = {
+        action: "defer",
+        notify: true,
+        reason: `${decision.reason}; blocked: private tasks never run in the cloud`,
+        rule: decision.rule,
+        why: reasonFor("HELD_PRIVATE_CLOUD_BLOCKED", {
+          tier: task.tier,
+          presence: decision.why.presence,
+          rule: decision.rule,
+        }),
+      };
+    }
+    if (decision.action === "defer") {
+      // Still no local capacity: leave the claim to fail/retry like a failed wake.
+      throw new Error(`replay still deferred: ${decision.reason}`);
+    }
+    const decidedAt = now().toISOString();
+    const replacementId = `${row.run_id}:replay`;
+    const runnerUrl =
+      decision.action === "cloud"
+        ? config.cloud?.runner
+        : Object.hasOwn(config.nodes, decision.node)
+          ? config.nodes[decision.node]?.runner
+          : undefined;
+    if (!runnerUrl) {
+      throw new Error(`no runner configured for replay target of ${row.run_id}`);
+    }
+    recordDecision(db, {
+      runId: row.run_id,
+      agentId: row.agent_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      tier: task.tier,
+      decision,
+      decidedAt,
+    });
+    const inserted = insertRunning(db, {
+      runId: replacementId,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      agentId: row.agent_id,
+      companyId: row.company_id,
+      target: decision.action,
+      ...(decision.action === "local"
+        ? { nodeId: decision.node, priority: decision.priority }
+        : {}),
+      startedAt: decidedAt,
+      payload,
+      origin: "replacement",
+    });
+    if (!inserted) {
+      logger.info(
+        { runId: replacementId },
+        "CLI replay replacement already exists; not dispatched again",
+      );
+      return;
+    }
+    markDispatched(db, replacementId, now().toISOString());
+    const result = await forwardToRunner(runnerUrl, payload, new Headers(), fetchFn, {
+      timeoutMs: config.server.runnerTimeoutMs,
+      idempotencyKey: idempotencyKeyFor(row.run_id),
+      forwardAuthorization: decision.action !== "cloud",
+    });
+    const ok = result.status >= 200 && result.status < 300;
+    finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
+    if (!ok) {
+      throw new Error(`replay runner returned HTTP ${result.status}`);
+    }
+  }
 
   function drain(): Promise<void> {
     if (stopping) return Promise.resolve();
@@ -185,6 +331,7 @@ export function createPresenceService(deps: {
             policy,
             owner,
             stopping: () => stopping,
+            replayTask: replayDeferredTask,
           });
         }
       } finally {
@@ -341,17 +488,11 @@ export function createPresenceService(deps: {
         await notifier.notify("task_deferred", nodeId, `re-deferred ${run.run_id}`);
       }
       if (run.issue_id) {
-        try {
-          await paperclip.commentOnIssue(
-            run.issue_id,
-            "Ebbgate: local node dropped; deferred until a local node returns (waiting-for-local).",
-          );
-          if (config.paperclip.labelDeferred) {
-            await paperclip.addLabel(run.issue_id, "waiting-for-local");
-          }
-        } catch (err) {
-          logger.warn({ err: String(err) }, "paperclip notify on re-defer failed");
-        }
+        await annotateDeferral(annotateDeps, {
+          runId: `${run.run_id}:redecide`,
+          issueId: run.issue_id,
+          body: "Ebbgate: local node dropped; deferred until a local node returns (waiting-for-local).",
+        });
       }
       return;
     }
@@ -415,10 +556,10 @@ export function createPresenceService(deps: {
           "replacement runner returned an error",
         );
       }
-      finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString());
+      finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
     } catch (err) {
       logger.warn({ err: String(err), runId: replacementId }, "replacement forward failed");
-      finishRun(db, replacementId, "failed", now().toISOString());
+      finishRun(db, replacementId, "failed", now().toISOString(), 502);
     }
   }
 
@@ -434,11 +575,11 @@ export function createPresenceService(deps: {
     report: PresenceReport | null,
   ): Promise<void> {
     const prevState: PresenceState = readRow(nodeId)?.state ?? "offline";
-    const nextState = deriveState(
+    const nextState = stateFromHeartbeat(
+      nodeId,
       report ? { ...report, mode } : null,
       lastSeenAt,
       now(),
-      config.presence.offlineAfterSeconds,
     );
     db.prepare(
       `INSERT INTO nodes (id, state, mode, last_seen_at, report_json, updated_at)
@@ -465,12 +606,15 @@ export function createPresenceService(deps: {
     listNodeStatuses,
     drain,
     recoverInterrupted,
+    retrySkippedAnnotations,
     owner,
 
     async shutdown(opts: { graceMs?: number } = {}): Promise<ShutdownReport> {
       stopping = true;
       const graceMs = opts.graceMs ?? config.queue.shutdownGraceSeconds * 1000;
-      const inFlight = [draining, recovering].filter((p): p is Promise<void> => p !== null);
+      const inFlight = [draining, recovering, annotating].filter(
+        (p): p is Promise<void> => p !== null,
+      );
       let timedOut = false;
       if (inFlight.length > 0) {
         let timer: NodeJS.Timeout | undefined;
@@ -517,6 +661,16 @@ export function createPresenceService(deps: {
         );
       }
       await recoverInterrupted();
+      if (!paperclip.unavailable) {
+        const cleared = clearSkippedReasons(db);
+        if (cleared > 0) {
+          logger.info({ tasks: cleared }, "Paperclip key configured; skipped calls are retried");
+        }
+        // In the background: comments must not hold up listening.
+        void retrySkippedAnnotations().catch((err: unknown) => {
+          logger.warn({ err: String(err) }, "posting skipped deferral comments failed");
+        });
+      }
       return report;
     },
 
@@ -535,6 +689,45 @@ export function createPresenceService(deps: {
       await writeState(nodeId, mode, row?.last_seen_at ?? null, report);
     },
 
+    async simulateAway(nodeId: string): Promise<PresenceState> {
+      if (!Object.hasOwn(config.nodes, nodeId)) throw new Error(`unknown node: ${nodeId}`);
+      simulatedAway.add(nodeId);
+      const row = readRow(nodeId);
+      const prevState: PresenceState = row?.state ?? "offline";
+      const report = row?.report_json ? (JSON.parse(row.report_json) as PresenceReport) : null;
+      // Keep the last report so back can re-derive; force the stored state offline.
+      db.prepare(
+        `INSERT INTO nodes (id, state, mode, last_seen_at, report_json, updated_at)
+         VALUES (?, 'offline', ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           state = 'offline',
+           updated_at = excluded.updated_at`,
+      ).run(
+        nodeId,
+        row?.mode ?? "auto",
+        row?.last_seen_at ?? null,
+        report ? JSON.stringify(report) : null,
+        now().toISOString(),
+      );
+      await transition(nodeId, prevState, "offline");
+      return "offline";
+    },
+
+    async simulateBack(nodeId: string): Promise<PresenceState> {
+      if (!Object.hasOwn(config.nodes, nodeId)) throw new Error(`unknown node: ${nodeId}`);
+      simulatedAway.delete(nodeId);
+      const row = readRow(nodeId);
+      const report = row?.report_json
+        ? ({ ...JSON.parse(row.report_json), mode: row.mode } as PresenceReport)
+        : null;
+      // Refresh last_seen when a report exists so a recent playground heartbeat
+      // counts as available without waiting for the next interval.
+      const lastSeen = report ? now().toISOString() : (row?.last_seen_at ?? null);
+      await writeState(nodeId, row?.mode ?? "auto", lastSeen, report);
+      const state = listNodeStatuses().find((n) => n.node === nodeId)?.state ?? "offline";
+      return state;
+    },
+
     async tick(): Promise<void> {
       if (stopping) return;
       // Pick up interrupted runs left unrecovered (for example by a crash).
@@ -547,11 +740,11 @@ export function createPresenceService(deps: {
         const row = readRow(id);
         if (!row) continue;
         const report = row.report_json ? (JSON.parse(row.report_json) as PresenceReport) : null;
-        const next = deriveState(
+        const next = stateFromHeartbeat(
+          id,
           report ? { ...report, mode: row.mode } : null,
           row.last_seen_at,
           now(),
-          config.presence.offlineAfterSeconds,
         );
         if (next === row.state) continue;
         const applied = db

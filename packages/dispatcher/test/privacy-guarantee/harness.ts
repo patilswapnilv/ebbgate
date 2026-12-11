@@ -13,6 +13,7 @@ import { expect } from "vitest";
 import { createApp } from "../../src/app.js";
 import { type Db, openDb } from "../../src/db/index.js";
 import { createLogger } from "../../src/logger.js";
+import type { PaperclipClient } from "../../src/paperclip/types.js";
 import { createFakePaperclip, type FakePaperclip } from "../helpers/fake-paperclip.js";
 
 export const SECRET = "shared-secret-0123456789abcdef";
@@ -169,18 +170,29 @@ export interface Harness {
   paperclip: FakePaperclip;
   handle: ReturnType<typeof createApp>;
   cfg: EbbgateConfig;
-  /** Simulate a process restart: same database file, fresh app, same network tap. */
-  restart(cfg?: EbbgateConfig): Harness["handle"];
+  /**
+   * Simulate a process restart: same database file, fresh app, same network tap.
+   * `client` replaces the Paperclip client the app uses from now on.
+   */
+  restart(cfg?: EbbgateConfig, client?: PaperclipClient): Harness["handle"];
   close(): void;
 }
 
-/** A dispatcher on a file-backed SQLite database, so restarts are real. */
-export function harness(cfg: EbbgateConfig = config()): Harness {
+/**
+ * A dispatcher on a file-backed SQLite database, so restarts are real.
+ * `client(fetch)` swaps the fake Paperclip for another client (for example the
+ * real HTTP one) that sends through the same network tap.
+ */
+export function harness(
+  cfg: EbbgateConfig = config(),
+  opts: { client?: (fetchFn: typeof fetch) => PaperclipClient } = {},
+): Harness {
   const dir = mkdtempSync(join(tmpdir(), "ebbgate-privacy-"));
   const dbPath = join(dir, "ebbgate.db");
   const clock = { now: new Date(T0) };
   const net = recordingFetch();
   const paperclip = createFakePaperclip();
+  let client: PaperclipClient = opts.client?.(net.fn) ?? paperclip;
   const h: Harness = {
     db: openDb(dbPath),
     dbPath,
@@ -189,10 +201,11 @@ export function harness(cfg: EbbgateConfig = config()): Harness {
     paperclip,
     cfg,
     handle: undefined as unknown as Harness["handle"],
-    restart(next = h.cfg) {
+    restart(next = h.cfg, nextClient = client) {
       h.db.close();
       h.db = openDb(dbPath);
       h.cfg = next;
+      client = nextClient;
       h.handle = build();
       return h.handle;
     },
@@ -209,7 +222,7 @@ export function harness(cfg: EbbgateConfig = config()): Harness {
     return createApp({
       config: h.cfg,
       db: h.db,
-      paperclip,
+      paperclip: client,
       logger: silentLogger(),
       now: () => clock.now,
       fetch: net.fn,

@@ -42,6 +42,9 @@ agents:
   agent_research: { tier: public }
 
 policies:
+  # Label rules match `context.labels` in the wake body. Paperclip does not send
+  # issue labels today, so against a real Paperclip this rule never matches (see
+  # docs/policy.md); keep must-stay-local work on a private agent.
   - match: { label: local-files }
     available: local
     busy: local-low

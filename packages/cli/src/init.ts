@@ -2,7 +2,15 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { hostname } from "node:os";
 import { resolve } from "node:path";
 import * as p from "@clack/prompts";
-import { DETECT_DEFAULTS, detectServices } from "./detect.js";
+import { DEFAULT_GATEWAY_URL } from "@ebbgate/agent";
+import {
+  DETECT_DEFAULTS,
+  detectEnvironment,
+  type EnvironmentDetection,
+  formatDetectionSummary,
+  pickDefaultModel,
+  presenceMethod,
+} from "./detect.js";
 import { type InitAnswers, renderEbbgateYaml, type Tier } from "./generate/ebbgate-yaml.js";
 import { renderEnvExample } from "./generate/env-example.js";
 import { renderLitellmConfig } from "./generate/litellm.js";
@@ -34,6 +42,8 @@ export interface InitOptions {
   fetch?: typeof fetch;
   /** Process environment (PAPERCLIP_API_KEY is picked up from here). */
   env?: NodeJS.ProcessEnv;
+  /** Override platform for wording and presence next steps (tests). */
+  platform?: NodeJS.Platform;
   answers?: Partial<InitAnswers> & { companyId?: string; paperclipApiKey?: string };
   /**
    * Offer to install/start Ollama and pull the default model. Defaults to "skip"
@@ -45,7 +55,7 @@ export interface InitOptions {
     runner?: ProcessRunner;
     platform?: NodeJS.Platform;
     log?: (line: string) => void;
-    confirm?: (message: string) => Promise<boolean>;
+    confirm?: (message: string, opts?: { initialValue?: boolean }) => Promise<boolean>;
     sleep?: (ms: number) => Promise<void>;
     waitMs?: number;
   };
@@ -62,6 +72,8 @@ export interface InitResult {
   summary: string;
   /** Result of the Ollama/model step (undefined if it was not run). */
   ollama?: OllamaSetupResult;
+  /** What init detected before asking (undefined when detection was skipped). */
+  detection?: EnvironmentDetection;
 }
 
 const TIERS: Tier[] = ["private", "internal", "public"];
@@ -109,6 +121,8 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   const cwd = resolve(opts.cwd ?? process.cwd());
   const fetchFn = opts.fetch ?? fetch;
   const env = opts.env ?? process.env;
+  const platform = opts.platform ?? opts.ollama?.platform ?? process.platform;
+  const presence = presenceMethod(platform);
   const secretsPath = resolve(cwd, SECRETS_FILE);
 
   // Check before asking anything: never lose node definitions, tiers or model settings.
@@ -125,24 +139,29 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     p.intro("ebbgate init");
   }
 
-  const detected = await detectServices(fetchFn);
-
-  let ollamaUrl = opts.answers?.ollamaUrl ?? detected.ollama ?? DETECT_DEFAULTS.ollama;
-  const litellmUrl = opts.answers?.litellmUrl ?? detected.litellm ?? DETECT_DEFAULTS.litellm;
-  let paperclipApiUrl =
-    opts.answers?.paperclipApiUrl ?? detected.paperclip ?? DETECT_DEFAULTS.paperclip;
+  const existingSecrets = readExistingSecrets(secretsPath);
+  const detection = await detectEnvironment({
+    fetch: fetchFn,
+    platform,
+    env,
+    secrets: existingSecrets,
+  });
 
   if (!opts.yes) {
-    for (const [name, found] of [
-      ["Ollama", detected.ollama],
-      ["Paperclip", detected.paperclip],
-    ] as const) {
-      if (found) p.log.success(`${name} detected at ${found}`);
-    }
-    if (!detected.ollama && !opts.answers?.ollamaUrl) {
+    p.note(formatDetectionSummary(detection), "Detected");
+  }
+
+  let ollamaUrl = opts.answers?.ollamaUrl ?? detection.ollama.url ?? DETECT_DEFAULTS.ollama;
+  const litellmUrl = opts.answers?.litellmUrl ?? detection.litellm ?? DETECT_DEFAULTS.litellm;
+  let paperclipApiUrl =
+    opts.answers?.paperclipApiUrl ?? detection.paperclip.url ?? DETECT_DEFAULTS.paperclip;
+
+  if (!opts.yes) {
+    // Ask only what wasn't detected.
+    if (!detection.ollama.url && !opts.answers?.ollamaUrl) {
       ollamaUrl = await askText("Ollama URL (not detected on :11434)", DETECT_DEFAULTS.ollama);
     }
-    if (!detected.paperclip && !opts.answers?.paperclipApiUrl) {
+    if (!detection.paperclip.url && !opts.answers?.paperclipApiUrl) {
       paperclipApiUrl = await askText(
         "Paperclip API URL (not detected on :3100)",
         DETECT_DEFAULTS.paperclip,
@@ -150,7 +169,8 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     }
   }
 
-  const model = opts.answers?.model ?? DEFAULT_OLLAMA_MODEL;
+  const model =
+    opts.answers?.model ?? pickDefaultModel(detection.ollama.models, DEFAULT_OLLAMA_MODEL);
   if (!isValidModelName(model)) throw new Error(`invalid model name: ${model}`);
 
   let ollama: OllamaSetupResult | undefined;
@@ -162,13 +182,16 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
       mode: o.mode,
       ...(o.skipReason ? { skipReason: o.skipReason } : {}),
       runner: o.runner ?? systemRunner,
-      platform: o.platform ?? process.platform,
+      platform: o.platform ?? platform,
       fetch: fetchFn,
       log: o.log ?? (opts.yes ? (l) => console.log(l) : (l) => p.log.info(l)),
       confirm:
         o.confirm ??
-        (async (message) => {
-          const ok = await p.confirm({ message, initialValue: true });
+        (async (message, confirmOpts) => {
+          const ok = await p.confirm({
+            message,
+            initialValue: confirmOpts?.initialValue ?? true,
+          });
           return !p.isCancel(ok) && ok === true;
         }),
       ...(o.sleep ? { sleep: o.sleep } : {}),
@@ -179,8 +202,9 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   let nodeIds = opts.answers?.nodes?.map((n) => n.id) ?? [defaultNodeId()];
   if (!opts.yes && !opts.answers?.nodes) {
     const nodesRaw = await p.text({
-      message: "Node id for this Mac (comma-separate to add more machines)",
+      message: `Node id for this ${presence.machine} (comma-separate to add more machines)`,
       initialValue: nodeIds.join(","),
+      defaultValue: nodeIds.join(","),
       validate: (v) => {
         const parts = splitCsv(v ?? "");
         if (parts.length === 0) return "add at least one node";
@@ -199,7 +223,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     (opts.yes
       ? "http://127.0.0.1:8790"
       : await askText(
-          "Dispatcher URL (Paperclip calls <url>/run; keep 127.0.0.1 if it runs on this Mac)",
+          `Dispatcher URL (Paperclip calls <url>/run; keep 127.0.0.1 if it runs on this ${presence.machine})`,
           "http://127.0.0.1:8790",
         ));
 
@@ -208,7 +232,8 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   if (!opts.yes && cloudRunner === undefined) {
     const v = await p.text({
       message: "Cloud runner URL (optional; leave blank to keep all work local)",
-      placeholder: "blank = no cloud: non-private work waits for your Mac too",
+      placeholder: `blank = no cloud: non-private work waits for your ${presence.machine} too`,
+      defaultValue: "",
       validate: (raw) => {
         const s = (raw ?? "").trim();
         if (!s) return;
@@ -220,10 +245,9 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
       },
     });
     if (p.isCancel(v)) return cancel();
-    cloudRunner = v.trim() || undefined;
+    cloudRunner = blankToEmpty(v) || undefined;
   }
 
-  const existingSecrets = readExistingSecrets(secretsPath);
   let paperclipApiKey =
     opts.answers?.paperclipApiKey ?? env.PAPERCLIP_API_KEY ?? existingSecrets.PAPERCLIP_API_KEY;
   const agents: Array<{ id: string; tier: Tier }> = opts.answers?.agents
@@ -231,18 +255,26 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     : [];
 
   if (!opts.yes) {
-    if (!paperclipApiKey) {
+    // Skip the key prompt when detection already confirmed a working credential.
+    if (!paperclipApiKey || detection.paperclip.key === "invalid") {
       const key = await p.password({
-        message: "Paperclip API key (optional; stored only in .env, mode 600)",
+        message:
+          detection.paperclip.key === "invalid"
+            ? "Paperclip API key (current key is invalid; stored only in .env, mode 600)"
+            : "Paperclip API key (optional; stored only in .env, mode 600)",
       });
       if (p.isCancel(key)) return cancel();
-      paperclipApiKey = key.trim() || undefined;
+      paperclipApiKey = blankToEmpty(key) || paperclipApiKey || undefined;
     }
 
     if (!opts.answers?.agents) {
       const companyId =
         opts.answers?.companyId ??
-        (await askText("Paperclip company id (optional, to list your agents)", ""));
+        (await askText(
+          "Paperclip company id (optional, to list your agents)",
+          "",
+          "blank = skip; list agents by hand next",
+        ));
       if (companyId.trim() && paperclipApiKey) {
         const listed = await listPaperclipAgents(
           paperclipApiUrl,
@@ -270,6 +302,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
         const manual = await p.text({
           message: "Non-private agents as id:tier (optional; unlisted agents stay private)",
           placeholder: "e.g. agent_research:public,agent_ops:internal",
+          defaultValue: "",
           validate: (v) => {
             if (!(v ?? "").trim()) return;
             try {
@@ -280,7 +313,8 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
           },
         });
         if (p.isCancel(manual)) return cancel();
-        if (manual.trim()) agents.push(...parseAgents(manual));
+        const manualAgents = blankToEmpty(manual);
+        if (manualAgents) agents.push(...parseAgents(manualAgents));
       }
     }
   }
@@ -293,7 +327,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
       opts.answers?.nodes ??
       nodeIds.map((id, i): InitAnswers["nodes"][number] => ({ id, prefer: i === 0 }))
     ).map((n, i) =>
-      // One-machine setup: the dispatcher reaches this Mac's runner on loopback.
+      // One-machine setup: the dispatcher reaches this machine's runner on loopback.
       i === 0 && loopback && !n.runner ? { ...n, runner: "http://127.0.0.1:8787" } : n,
     ),
     ...(cloudRunner ? { cloudRunner } : {}),
@@ -337,6 +371,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     nodeSecrets,
     hasPaperclipKey: Boolean(paperclipApiKey),
     gitignored,
+    presence,
     ...(ollama ? { ollama } : {}),
   });
 
@@ -352,6 +387,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     sharedSecret,
     nodeSecrets,
     summary,
+    detection,
     ...(ollama ? { ollama } : {}),
   };
 }
@@ -363,6 +399,7 @@ function renderSummary(a: {
   nodeSecrets: Record<string, string>;
   hasPaperclipKey: boolean;
   gitignored: boolean;
+  presence: ReturnType<typeof presenceMethod>;
   ollama?: OllamaSetupResult;
 }): string {
   const firstNode = a.answers.nodes[0]?.id ?? "mini";
@@ -382,14 +419,18 @@ function renderSummary(a: {
     }`,
     ...(a.ollama?.hints ?? []).map((h) => `  to do: ${h}`),
     "",
-    "Paperclip http adapter:",
+    "Paperclip http adapter (prefer a secret_ref, not a plaintext header):",
     `  url: ${a.answers.publicUrl.replace(/\/$/, "")}/run`,
-    "  headers.Authorization: Bearer <EG_PAPERCLIP_SECRET from .env>",
+    "  1. POST /api/companies/{id}/secrets with value: Bearer <EG_PAPERCLIP_SECRET from .env>",
+    '  2. headers.Authorization: { type: "secret_ref", secretId, version: "latest" }',
+    "  (Paperclip echoes adapterConfig.headers on agent GET; plaintext would leak the secret.)",
+    "  See docs/getting-started.md and fixtures/paperclip/http-adapter-config-secret-ref.json.",
     "",
     "Next steps:",
     "  1. ebbgate doctor                       check everything, with a fix for each problem",
-    "  2. ebbgate serve                        start the dispatcher here (separate terminal)",
-    `  3. ebbgate agent install --node ${firstNode}   presence agent on this Mac (launchd)`,
+    "  2. ebbgate serve --with-runner           dispatcher + runner (needs OpenClaw gateway)",
+    `       gateway default: ${DEFAULT_GATEWAY_URL}`,
+    `  3. ${a.presence.installStep(firstNode)}`,
     "  4. ebbgate doctor                       all green",
   ];
   return lines.join("\n");
@@ -430,10 +471,26 @@ function parseAgents(raw: string): Array<{ id: string; tier: Tier }> {
   return out;
 }
 
-async function askText(message: string, initialValue: string): Promise<string> {
-  const v = await p.text({ message, initialValue });
+async function askText(
+  message: string,
+  initialValue: string,
+  placeholder?: string,
+): Promise<string> {
+  // A blank submit finalizes to `defaultValue` (undefined unless set) and is echoed
+  // as `value || placeholder`, so an optional prompt needs both.
+  const v = await p.text({
+    message,
+    initialValue,
+    defaultValue: initialValue,
+    ...(placeholder ? { placeholder } : {}),
+  });
   if (p.isCancel(v)) return cancel();
-  return v ?? "";
+  return blankToEmpty(v);
+}
+
+/** Prompt answers are `undefined` when submitted blank without a default. */
+function blankToEmpty(v: string | undefined): string {
+  return (v ?? "").trim();
 }
 
 function cancel(): never {

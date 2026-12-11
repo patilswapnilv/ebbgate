@@ -65,17 +65,21 @@ audit: # optional
 Both endpoints need `Authorization: Bearer <paperclip.sharedSecret>` (the v0.1 admin credential).
 
 - `GET /status` — `presence` (overall + per node), `queue` counts (`pending`, `waking`,
-  `done`, `expired`, `held`), `waiting` (oldest first, up to 100, each with `code` and
-  `text`), `heldByReason`, `topReason`. The v0.1 fields (`nodes`, `queueDepth`,
+  `done`, `expired`, `held`), `waiting` (oldest first, up to 100, each with `code`,
+  `text`, and when wakes are retrying: `attempts`, `nextAttemptAt`, `lastErrorClass`),
+  `heldByReason`, `topReason`. The v0.1 fields (`nodes`, `queueDepth`,
   `inFlight`, `recentDecisions`) are kept; `inFlight` no longer includes payloads.
 - `GET /decisions?taskId=&agentId=&kind=route|admission&limit=1..500` — audit entries,
-  newest first. With `taskId`, also `waiting` (the task's queue entry, or `null`).
+  newest first. With `taskId`, also `waiting` (the task's queue entry, or `null`) and
+  `outcome` (`{ status, httpStatus }` for a finished run, or `null`).
   A run id matches its derived ids (`<run>:redecide`, `<run>:local`, `<run>:cloud`).
 
 ## CLI
 
-The secret comes from `EG_PAPERCLIP_SECRET` or `--secret-file` (never argv); the
-dispatcher from `--dispatcher` or `EBBGATE_DISPATCHER_URL` (default `http://127.0.0.1:8790`).
+The secret is resolved like `ebbgate serve`: `EG_PAPERCLIP_SECRET` from the process
+environment or `./.env` (environment wins), or `--env` / `--secret-file` (never argv).
+The dispatcher comes from `--dispatcher` or `EBBGATE_DISPATCHER_URL` (default
+`http://127.0.0.1:8790`). Errors exit non-zero.
 
 ```bash
 ebbgate status            # presence, queue counts, why each waiting task waits
@@ -85,8 +89,13 @@ ebbgate why <taskId> --json
 ebbgate decisions --agent agent_inbox --kind route --limit 20 [--json]
 ```
 
-Without a dispatcher secret, `ebbgate status` shows the node-local view (mode, node,
-what the dispatcher sees if this node holds the admin secret).
+![ebbgate status and why highlighting HELD_PRIVATE_MAC_OFFLINE](./explainability.gif)
+
+`ebbgate why` shows the routing decision, the run `outcome` when finished
+(`completed`/`failed` + HTTP status), and for waking/retrying tasks the attempt
+count, next attempt and last error class. Without a dispatcher secret, `ebbgate status`
+shows the node-local view (mode, node, what the dispatcher sees if this node holds
+the admin secret).
 
 ## SwiftBar
 
@@ -94,3 +103,14 @@ what the dispatcher sees if this node holds the admin secret).
 (`○ offline · 2 held`), the top reason, and up to five waiting tasks, each with a
 **Why?** item that runs `ebbgate why <taskId>`. It needs `EG_PAPERCLIP_SECRET` in
 SwiftBar's environment; without it only the local mode is shown.
+
+The npm package ships the plugin, so you don't need a checkout. After
+`npm i -g ebbgate`, link it into your SwiftBar plugin folder (SwiftBar → Settings
+shows the folder; `~/SwiftBar` below is an example):
+
+```bash
+ln -s "$(npm root -g)/ebbgate/plugins/swiftbar/ebbgate.30s.sh" ~/SwiftBar/
+```
+
+A symlink keeps the plugin in step with `npm i -g ebbgate` upgrades. From a checkout,
+link `plugins/swiftbar/ebbgate.30s.sh` instead.

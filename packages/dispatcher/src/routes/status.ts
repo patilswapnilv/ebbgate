@@ -11,8 +11,8 @@ import {
   presenceSummary,
   queueCounts,
 } from "../services/audit.js";
-import { countPendingDeferred } from "../services/queue.js";
-import { listInFlightRuns, listRecentDecisions } from "../services/runs.js";
+import { countPendingDeferred, resolveCoveringRunId } from "../services/queue.js";
+import { getRunOutcome, listInFlightRuns, listRecentDecisions } from "../services/runs.js";
 
 /** How many waiting tasks `/status` lists (counts always cover all of them). */
 export const STATUS_WAITING_LIMIT = 100;
@@ -72,18 +72,31 @@ export function statusRoutes(): Hono<AppEnv> {
         return c.json({ error: `limit must be 1..${MAX_AUDIT_LIMIT}` }, 400);
     }
     const db = c.get("db");
+    // Aliased run ids (duplicate deferrals for the same issue) resolve to the
+    // covering deferred run so `why B` finds the held row.
+    const resolvedTaskId = taskId ? resolveCoveringRunId(db, taskId) : undefined;
     const decisions = listAudit(db, {
-      ...(taskId ? { taskId } : {}),
+      ...(resolvedTaskId ? { taskId: resolvedTaskId } : taskId ? { taskId } : {}),
       ...(agentId ? { agentId } : {}),
       ...(kind ? { kind: kind as AuditKind } : {}),
       limit,
     });
     const waiting = taskId
       ? (listWaiting(db, GROUPING_SCAN_LIMIT).find(
-          (w) => baseTaskId(w.taskId) === baseTaskId(taskId),
+          (w) =>
+            baseTaskId(w.taskId) === baseTaskId(taskId) ||
+            (resolvedTaskId !== undefined && baseTaskId(w.taskId) === baseTaskId(resolvedTaskId)),
         ) ?? null)
       : undefined;
-    return c.json({ decisions, ...(waiting !== undefined ? { waiting } : {}) });
+    const outcome = taskId
+      ? (getRunOutcome(db, taskId) ??
+        (resolvedTaskId && resolvedTaskId !== taskId ? getRunOutcome(db, resolvedTaskId) : null))
+      : undefined;
+    return c.json({
+      decisions,
+      ...(waiting !== undefined ? { waiting } : {}),
+      ...(outcome !== undefined ? { outcome } : {}),
+    });
   });
 
   return app;

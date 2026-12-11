@@ -14,9 +14,10 @@ import type { Notifier } from "./services/notifier.js";
 
 const LOCAL_RUNNER = "http://mini.demo.invalid/run";
 const CLOUD_RUNNER = "http://cloud.demo.invalid/run";
-// Demo-only placeholders, never used outside this process.
-const DEMO_SECRET = "demo-shared-secret-not-real-0001";
-const DEMO_NODE_TOKEN = "demo-node-token-not-real-00001";
+/** Playground-only placeholders (demo + try). Never used for a real Paperclip. */
+export const DEMO_SECRET = "demo-shared-secret-not-real-0001";
+export const DEMO_NODE_TOKEN = "demo-node-token-not-real-00001";
+export const DEMO_PAPERCLIP_KEY = "demo-paperclip-key-not-real";
 
 export interface DemoOptions {
   /** Where output goes. Defaults to stdout. */
@@ -47,7 +48,7 @@ export function demoConfig(): EbbgateConfig {
       cloud: { runner: CLOUD_RUNNER },
       paperclip: {
         apiUrl: "http://paperclip.demo.invalid",
-        apiKey: "demo-paperclip-key-not-real",
+        apiKey: DEMO_PAPERCLIP_KEY,
         sharedSecret: DEMO_SECRET,
         labelDeferred: true,
       },
@@ -65,6 +66,31 @@ export function demoConfig(): EbbgateConfig {
     },
     {},
   );
+}
+
+/** Fake Paperclip used by `ebbgate demo` and `ebbgate try`. No network. */
+export function createDemoPaperclip(write?: (line: string) => void): PaperclipClient & {
+  wakes: Array<{ agentId: string; issueId?: string }>;
+} {
+  const wakes: Array<{ agentId: string; issueId?: string }> = [];
+  const log = write ?? (() => {});
+  return {
+    wakes,
+    parseRun(body: unknown, headers: Headers): TaskContextInput {
+      return parseRun(body, headers);
+    },
+    async wakeAgent(args) {
+      const wake = { agentId: args.agentId, ...(args.issueId ? { issueId: args.issueId } : {}) };
+      wakes.push(wake);
+      log(`  ↻ paperclip: wake ${args.agentId}${args.issueId ? ` for ${args.issueId}` : ""}`);
+    },
+    async commentOnIssue(issueId) {
+      log(`  💬 paperclip: comment on ${issueId} (waiting for local)`);
+    },
+    async addLabel(issueId, label) {
+      log(`  🏷  paperclip: label ${issueId} +${label}`);
+    },
+  };
 }
 
 function payload(runId: string, agentId: string, issueId: string): Record<string, unknown> {
@@ -118,25 +144,9 @@ export async function runDemo(opts: DemoOptions = {}): Promise<DemoResult> {
     });
   };
 
-  // Fake Paperclip: records comments/labels and wakes.
-  const wokenIssues: Array<{ agentId: string; issueId?: string }> = [];
-  const paperclip: PaperclipClient = {
-    parseRun(body: unknown, headers: Headers): TaskContextInput {
-      return parseRun(body, headers);
-    },
-    async wakeAgent(args) {
-      const wake = { agentId: args.agentId, ...(args.issueId ? { issueId: args.issueId } : {}) };
-      wokenIssues.push(wake);
-      result.wakes.push(wake);
-      write(`  ↻ paperclip: wake ${args.agentId}${args.issueId ? ` for ${args.issueId}` : ""}`);
-    },
-    async commentOnIssue(issueId) {
-      write(`  💬 paperclip: comment on ${issueId} (waiting for local)`);
-    },
-    async addLabel(issueId, label) {
-      write(`  🏷  paperclip: label ${issueId} +${label}`);
-    },
-  };
+  // Fake Paperclip: records comments/labels and wakes (shared with `ebbgate try`).
+  const paperclip = createDemoPaperclip(write);
+  const wokenIssues = paperclip.wakes;
   const notifier: Notifier = { notify: async () => {} };
 
   const db = openDb(":memory:");
@@ -150,6 +160,7 @@ export async function runDemo(opts: DemoOptions = {}): Promise<DemoResult> {
       now: () => clock.now,
       fetch: fakeFetch,
       demo: true,
+      playground: true,
       demoWrite: write,
     });
 
@@ -217,7 +228,9 @@ export async function runDemo(opts: DemoOptions = {}): Promise<DemoResult> {
     // Paperclip re-runs each woken agent; the dispatcher now routes it locally.
     heading("7. Paperclip re-runs the woken agent: the private task runs on your Mac");
     let n = 0;
-    for (const wake of wokenIssues.splice(0)) {
+    const drained = wokenIssues.splice(0);
+    result.wakes.push(...drained);
+    for (const wake of drained) {
       n += 1;
       await run(`run-103-resume-${n}`, wake.agentId, wake.issueId ?? "ISS-3");
     }
