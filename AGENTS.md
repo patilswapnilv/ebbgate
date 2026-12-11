@@ -3,7 +3,7 @@
 Guidance for coding agents (Cursor, Claude Code, Codex) working on Ebbgate.
 
 1. Read `BUILD_SPEC.md` first. It is the source of truth for scope, architecture and milestones.
-2. Current status: **M1–M5 and v0.1.0 are on `main` and `develop`** (core + policy, dispatcher, macOS presence agent + SwiftBar plugin, `ebbgate` CLI + compose quickstart, docs + `EG_DEMO`). New work goes in small PRs against `develop`, the integration branch; `main` only receives `develop` → `main` release PRs. Record user-visible changes with `pnpm changeset` (or a hand-edited `CHANGELOG.md` section when cutting a polish release). Open Paperclip assumptions are marked `TODO(verify-paperclip)`.
+2. Current status: **M1–M5 shipped; `ebbgate@0.1.0` is published on npm** (tagged `v0.1.0`). **`v0.1.1` polish is in progress on `develop`.** The default branch is `develop` (integration); `main` is protected and only receives `develop` → `main` release PRs. New work goes in small PRs against `develop`. Record user-visible changes with `pnpm changeset` (or a hand-edited `CHANGELOG.md` section when cutting a polish release). Open Paperclip assumptions are marked `TODO(verify-paperclip)`.
 3. Work one milestone at a time and stop with a summary: what was built, test results, open `TODO(verify-paperclip)` items, decisions made.
 4. Never break the privacy invariants in spec §1. They are covered by tests in `packages/core/test/privacy.property.test.ts`; add equivalent tests for every new routing path.
 5. Do not invent Paperclip API shapes; see spec §7.

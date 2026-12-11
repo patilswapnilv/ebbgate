@@ -11,6 +11,7 @@ npm package polish: Homepage points at the docs site, and the packaged README is
 - **`homepage`** in `packages/cli/package.json` is `https://patilswapnilv.github.io/ebbgate/` so npm's Homepage link opens the VitePress docs instead of duplicating the Repository/GitHub link.
 - **README above the fold** — npm version and Docs badges beside CI and License; a short product overview; `npx ebbgate demo` / `npx ebbgate try` quick-try table; and a docs table for getting started, architecture, policy, privacy guarantee, security, and troubleshooting.
 - **`scripts/npm-readme.mjs`** — relative `docs/*.md` links in the packed README rewrite to the live docs site (`homepage`); images and GIFs still use `raw.githubusercontent.com` at the release tag so they render on npmjs.com; other relative files stay on GitHub at `v<version>`.
+- **Status claims** — `AGENTS.md` and `.cursor/rules/ebbgate.mdc` no longer say v0.1.0 is unreleased; they match npm (`ebbgate@0.1.0` published, `v0.1.1` on `develop`, `develop` as the default branch) (#25, #43).
 
 ## [0.1.0] - 2026-12-11
 
