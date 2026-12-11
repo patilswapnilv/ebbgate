@@ -33,6 +33,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - The runner shim forwards `Idempotency-Key` to the gateway (#21).
 - A better-sqlite3 load failure, such as an ABI mismatch after switching Node versions, is reported in one line with the command that fixes it (#23).
 - The npm package ships the SwiftBar plugin, and its `package.json` no longer lists the private `@ebbgate/*` packages or the source-only `ebbgate-source` export condition (#48).
+- The README in the npm package links to the docs on GitHub at the release tag instead of relative paths that npmjs.com cannot resolve (#42).
 
 ### Known gaps
 
