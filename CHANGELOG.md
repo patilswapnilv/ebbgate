@@ -40,7 +40,6 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 - **Smart, platform-aware `init`** — shows a detection summary first (Ollama + installed models, Paperclip version, deployment mode and key validity, OS presence method), asks only what wasn't detected, uses Linux/macOS wording, defaults the Linux remote Ollama installer to No (D11), defaults the model to an installed one when present, and lists runner + OpenClaw gateway in the next steps (#29).
 
-
 ### Fixed
 
 - README above the fold: one-liner, demo GIF (`docs/demo.gif` / `docs/demo.tape`), `npx ebbgate demo` then `npx ebbgate try`, measured times (~7 s demo; try under five minutes), OS support matrix, and a Status box that says **v0.1.0 in preparation — not published to npm yet**. Getting-started times match the onboarding audit (Paperclip onboard **~1–2 min** / 71 s measured; Ollama model download **untimed**). `ebbgate admit` marked experimental while paperclip#17402 is unmerged (#37, #38, #39).

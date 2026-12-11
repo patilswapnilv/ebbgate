@@ -6,7 +6,6 @@ This is the from-zero path: a machine with none of the stack installed, through 
 
 If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. Once built (or on npm), `ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**.
 
-
 ```bash
 # playground: real dispatcher on loopback; submit a task with the printed next command
 npx ebbgate try
@@ -376,11 +375,10 @@ Numbers marked **measured** come from the onboarding audit. Everything else is s
 | Ebbgate (`init`, `doctor`, `serve`, adapter)        | ~5–10 minutes (not timed)               | macOS / Linux | Plus ~3–5 minutes to clone and build until the package is on npm. Includes **allowlist**, hire, and **Test Environment** verification  |
 | Presence agent (`ebbgate agent install`)            | ~1 minute (not timed)                   | **macOS**     | launchd. On Linux use `ebbgate agent run` under your own service manager                                                               |
 | **Total from a clean machine**                      | dominated by the **untimed** model pull | macOS / Linux | Paperclip is no longer the unknown (~1–2 min). Without a model download, the rest is tens of minutes, not "about an hour" of guesswork |
-| Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min                                        |
+| Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min, init+doctor ≤5 min                    |
 | Demo only (`ebbgate demo`)                          | **~7 s measured** once built            | macOS / Linux | No Paperclip, Ollama, or keys; onboarding CI asserts demo ≤60s; add clone/build time until the package is on npm                       |
 
 Verified Paperclip steps (2026.1207.0) that the table's "adapter" row covers: private-endpoint **allowlist**, agent hire with the `http` adapter, **Test Environment** (`HEAD` probe → `405`), board-token wake/comment, and **30-day token expiry**. Details are in [Point Paperclip's `http` adapter at Ebbgate](#point-paperclips-http-adapter-at-ebbgate) and [Get `PAPERCLIP_API_KEY`](#get-paperclip_api_key).
-
 
 ## Official sources
 
