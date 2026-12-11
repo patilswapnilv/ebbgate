@@ -9,6 +9,8 @@ export {
   formatDoctorReport,
   runDoctor,
   runDoctorCommand,
+  TROUBLESHOOTING_DOC,
+  TROUBLESHOOTING_URL,
 } from "./doctor.js";
 export {
   EXPLAIN_EXIT,
