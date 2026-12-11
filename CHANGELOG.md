@@ -27,6 +27,10 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **`ebbgate task add "<text>"`** — submit a task the way Paperclip's `http` adapter does (secret from `./.env`, never argv) and print the routing decision and the outcome; `--agent`, `--label`, `--dispatcher` (#31).
 - **From-zero getting started guide** — `docs/getting-started.md` and a short README Prerequisites block: Node, Ollama, Paperclip (including how to get `PAPERCLIP_API_KEY` and point the `http` adapter at Ebbgate), and honest time estimates.
 
+### Changed
+
+- **Smart, platform-aware `init`** — shows a detection summary first (Ollama + installed models, Paperclip version, deployment mode and key validity, OS presence method), asks only what wasn't detected, uses Linux/macOS wording, defaults the Linux remote Ollama installer to No (D11), defaults the model to an installed one when present, and lists runner + OpenClaw gateway in the next steps (#29).
+
 ### Fixed
 
 - Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).
