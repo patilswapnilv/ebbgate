@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const root = (p: string) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
 const version = (
@@ -9,6 +10,7 @@ const version = (
   }
 ).version;
 const changelog = readFileSync(root("CHANGELOG.md"), "utf8");
+const releaseYml = readFileSync(root(".github/workflows/release.yml"), "utf8");
 
 describe("release metadata", () => {
   it("CHANGELOG has a dated section for the package version", () => {
@@ -34,5 +36,95 @@ describe("before the first release", () => {
       (f) => f.endsWith(".md") && f !== "README.md",
     );
     expect(pending, "record changes in CHANGELOG.md [0.1.0] instead").toEqual([]);
+  });
+});
+
+describe("release workflow hardening (#46)", () => {
+  const workflow = parse(releaseYml) as {
+    on: {
+      push?: { tags?: string[] };
+      workflow_dispatch?: null | Record<string, unknown>;
+    };
+    jobs: Record<
+      string,
+      {
+        needs?: string | string[];
+        if?: string;
+        "runs-on"?: string | { matrix?: unknown };
+        strategy?: {
+          matrix?: { os?: string[]; "node-version"?: number[] };
+        };
+        steps?: Array<{ name?: string; run?: string; if?: string; uses?: string }>;
+      }
+    >;
+  };
+
+  it("publishes only from v* tags (manual runs never publish)", () => {
+    expect(workflow.on.push?.tags).toEqual(["v*"]);
+    expect(workflow.on).toHaveProperty("workflow_dispatch");
+    // No dry_run=false path: workflow_dispatch has no publish toggle.
+    expect(workflow.on.workflow_dispatch).toEqual(null);
+    expect(workflow.jobs.publish?.if).toBe("startsWith(github.ref, 'refs/tags/v')");
+    const publishRun = workflow.jobs.publish?.steps?.map((s) => s.run).join("\n") ?? "";
+    expect(publishRun).toContain("pnpm --filter ebbgate publish");
+    expect(publishRun).not.toMatch(/inputs\.dry_run/);
+  });
+
+  it("checks the package version on every run, including manual", () => {
+    const guardSteps = workflow.jobs.guard?.steps ?? [];
+    const versionStep = guardSteps.find((s) => s.name === "Package version / tag check");
+    expect(versionStep?.run).toContain("packages/cli/package.json");
+    expect(versionStep?.run).toContain("manual run");
+    expect(versionStep?.if).toBeUndefined();
+  });
+
+  it("requires the tagged commit to be reachable from main before publish", () => {
+    const guardAncestry = workflow.jobs.guard?.steps?.find(
+      (s) => s.name === "Tag commit is reachable from main",
+    );
+    expect(guardAncestry?.if).toBe("startsWith(github.ref, 'refs/tags/v')");
+    expect(guardAncestry?.run).toContain("merge-base --is-ancestor");
+    expect(guardAncestry?.run).toContain("origin/main");
+
+    const publishAncestry = workflow.jobs.publish?.steps?.find(
+      (s) => s.name === "Re-check tag commit is reachable from main",
+    );
+    expect(publishAncestry?.run).toContain("merge-base --is-ancestor");
+  });
+
+  it("dry-runs npm publish and checks pack contents before the real publish", () => {
+    const verifyRun =
+      workflow.jobs.verify?.steps
+        ?.map((s) => s.run)
+        .filter(Boolean)
+        .join("\n") ?? "";
+    expect(verifyRun).toContain("pnpm --filter ebbgate pack");
+    expect(verifyRun).toContain("npm publish");
+    expect(verifyRun).toContain("--dry-run");
+    expect(verifyRun).toContain("ebbgate-source");
+    expect(verifyRun).toContain("package/dist/cli.js");
+  });
+
+  it("smoke-tests the tarball across ubuntu/macOS and Node 22/24", () => {
+    expect(workflow.jobs.verify?.strategy?.matrix).toEqual({
+      os: ["ubuntu-latest", "macos-latest"],
+      "node-version": [22, 24],
+    });
+    const smoke = workflow.jobs.verify?.steps?.find((s) => s.name?.includes("Tarball smoke"));
+    expect(smoke?.run).toContain("scripts/release-tarball-smoke.mjs");
+    expect(existsSync(root("scripts/release-tarball-smoke.mjs"))).toBe(true);
+    const smokeSrc = readFileSync(root("scripts/release-tarball-smoke.mjs"), "utf8");
+    for (const needle of ["demo", "init", "doctor", "serve", "try"]) {
+      expect(smokeSrc).toContain(needle);
+    }
+    expect(smokeSrc).toMatch(/TODO.*try|#30/);
+  });
+
+  it("runs the full gate before publish", () => {
+    expect(workflow.jobs.publish?.needs).toEqual(["gate", "verify"]);
+    const gateRun = workflow.jobs.gate?.steps?.map((s) => s.run).join("\n") ?? "";
+    for (const cmd of ["pnpm lint", "pnpm typecheck", "pnpm test", "pnpm build", "pnpm smoke"]) {
+      expect(gateRun).toContain(cmd);
+    }
   });
 });

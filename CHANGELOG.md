@@ -29,6 +29,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Fixed
 
+- The Release workflow publishes only from a `v*` tag whose commit is reachable from `main`; manual runs are dry-run only. It checks the package version on every run, runs `npm publish --dry-run` plus a pack-contents check, smoke-tests the tarball (`demo`, `init --yes`, `doctor --json`, `serve` start/stop; `try` when it exists), and verifies on ubuntu/macOS × Node 22/24 (#46).
 - Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).
 - `GET` / `HEAD /run` answer `405` with `Allow: POST`, so Paperclip's `http` adapter "Test Environment" probe passes and a new agent can leave `verifying` (#19).
 - The runner shim forwards `Idempotency-Key` to the gateway (#21).

@@ -10,6 +10,7 @@ workspace packages are private and bundled into it.
   `packages/cli/test/release.test.ts` enforces this.
 - After `v0.1.0` is tagged: delete that test block, then add a changeset with every
   user-visible change: `pnpm changeset` (pick `ebbgate`).
-- To cut a release: `pnpm version-packages` in a PR, merge it, then tag `vX.Y.Z`
-  (or run the **Release** workflow manually). The workflow publishes to npm with the
-  `NPM_TOKEN` repository secret.
+- To cut a release: `pnpm version-packages` in a PR, merge to `main`, then tag
+  `vX.Y.Z` on that commit. Only a `v*` tag reachable from `main` publishes; a
+  manual **Release** workflow run is dry-run only. Publish uses the `NPM_TOKEN`
+  repository secret (and npm provenance).
