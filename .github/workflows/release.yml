@@ -1,8 +1,8 @@
 name: Release
 
-# Publishes the `ebbgate` package to npm via OIDC trusted publishing.
-# Never runs on push to a branch: only when a `v*` tag is pushed or someone
-# starts it by hand (default dry_run=true packs and smoke-tests only).
+# Publishes the `ebbgate` package to npm via OIDC trusted publishing only from a
+# `v*` tag whose commit is reachable from `main`. `workflow_dispatch` always
+# packs and verifies (dry-run); it never publishes, even from `main`.
 #
 # Owner setup (not done by this workflow):
 # 1. On npmjs.com for package `ebbgate`, add a Trusted Publisher for
@@ -14,11 +14,6 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: "Pack and verify only, do not publish"
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -29,7 +24,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Package version / tag check
+        run: |
+          version=$(node -p "require('./packages/cli/package.json').version")
+          echo "packages/cli version=$version"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "invalid packages/cli version: $version" >&2
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+              echo "tag ${GITHUB_REF_NAME} does not match packages/cli version $version" >&2
+              exit 1
+            fi
+          else
+            echo "manual run: dry-run only (would publish as v$version from a main tag)"
+          fi
+      - name: Tag commit is reachable from main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "refusing to publish: ${GITHUB_SHA} is not reachable from origin/main" >&2
+            exit 1
+          fi
+
+  gate:
+    needs: guard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,23 +81,89 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm smoke
-      - name: Tag matches package version
-        if: startsWith(github.ref, 'refs/tags/v')
+
+  verify:
+    needs: guard
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node-version: [22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pack, contents check, npm publish --dry-run
+        id: pack
         run: |
-          version=$(node -p "require('./packages/cli/package.json').version")
-          if [ "v$version" != "${GITHUB_REF_NAME}" ]; then
-            echo "tag ${GITHUB_REF_NAME} does not match packages/cli version $version" >&2
+          mkdir -p /tmp/pack /tmp/inspect
+          pnpm --filter ebbgate pack --pack-destination /tmp/pack
+          tarball=$(ls /tmp/pack/ebbgate-*.tgz)
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          echo "tarball=$tarball"
+          tar -tzf "$tarball" | tee /tmp/pack/contents.txt
+          grep -qx 'package/package.json' /tmp/pack/contents.txt
+          grep -qx 'package/dist/cli.js' /tmp/pack/contents.txt
+          grep -qx 'package/plugins/swiftbar/ebbgate.30s.sh' /tmp/pack/contents.txt
+          tar -xzf "$tarball" -C /tmp/inspect
+          node <<'EOF'
+          const fs = require("node:fs");
+          const pkg = JSON.parse(fs.readFileSync("/tmp/inspect/package/package.json", "utf8"));
+          const exports = JSON.stringify(pkg.exports ?? {});
+          if (exports.includes("ebbgate-source")) {
+            console.error("packed package.json still has ebbgate-source");
+            process.exit(1);
+          }
+          if (pkg.devDependencies) {
+            console.error("packed package.json still has devDependencies");
+            process.exit(1);
+          }
+          const workspace = Object.keys(pkg.dependencies ?? {}).filter((d) => d.startsWith("@ebbgate/"));
+          if (workspace.length) {
+            console.error(`packed package.json still depends on ${workspace.join(", ")}`);
+            process.exit(1);
+          }
+          console.log(`pack contents ok (ebbgate@${pkg.version})`);
+          EOF
+          npm publish "$tarball" --dry-run --access public
+      - name: Tarball smoke (demo, init, doctor, serve; try when present)
+        run: node scripts/release-tarball-smoke.mjs "${{ steps.pack.outputs.tarball }}"
+
+  publish:
+    needs: [gate, verify]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Re-check tag commit is reachable from main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
+            echo "refusing to publish: ${GITHUB_SHA} is not reachable from origin/main" >&2
             exit 1
           fi
-      - name: Pack and smoke-test the tarball
+      - uses: pnpm/action-setup@v4
+      # No registry-url: required for OIDC (see gate job).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Ensure npm CLI supports trusted publishing
         run: |
-          mkdir -p /tmp/pack /tmp/try
-          pnpm --filter ebbgate pack --pack-destination /tmp/pack
-          cd /tmp/try && npm init -y >/dev/null
-          npm install /tmp/pack/ebbgate-*.tgz
-          npx ebbgate demo --fast
+          npm install -g npm@^11.5.1
+          npm --version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - name: Publish to npm (OIDC)
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.dry_run == false
         run: pnpm --filter ebbgate publish --access public --no-git-checks
         env:
           # No NODE_AUTH_TOKEN / NPM_TOKEN: OIDC only. Provenance is also set

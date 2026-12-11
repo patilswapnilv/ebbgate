@@ -53,33 +53,64 @@ describe("deferred queue (second review round)", () => {
       ...extra,
     });
 
-  it("keeps duplicate rows pending until the covering wake succeeds", async () => {
-    defer(db, "run-old", "issue-1", T0);
-    defer(db, "run-new", "issue-1", new Date(T0.getTime() + 60_000));
+  it("links a second deferral for the same issue instead of queuing another row", async () => {
+    const first = persistDeferred(db, {
+      runId: "run-old",
+      issueId: "issue-1",
+      agentId: "agent_inbox",
+      companyId: "c",
+      tier: "private",
+      reason: "test",
+      payload: {},
+      createdAt: T0.toISOString(),
+    });
+    const linked = persistDeferred(db, {
+      runId: "run-new",
+      issueId: "issue-1",
+      agentId: "agent_inbox",
+      companyId: "c",
+      tier: "private",
+      reason: "test",
+      payload: {},
+      createdAt: new Date(T0.getTime() + 60_000).toISOString(),
+    });
+    expect(first.created).toBe(true);
+    expect(linked).toMatchObject({ created: false, row: { run_id: "run-old", status: "pending" } });
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM deferred`).get()).toEqual({ n: 1 });
 
     paperclip.failNextWakes = 1;
     await drain(() => new Date(T0.getTime() + 120_000));
     expect(statusOf(db, "run-old")).toBe("pending");
-    expect(statusOf(db, "run-new")).toBe("pending"); // still retryable
 
     await drain(() => new Date(T0.getTime() + 180_000));
-    expect(paperclip.wakes).toHaveLength(1); // one wake covers the issue
+    expect(paperclip.wakes).toHaveLength(1);
     expect(statusOf(db, "run-old")).toBe("done");
-    expect(statusOf(db, "run-new")).toBe("done");
   });
 
-  it("still wakes the newer duplicate when the older row expires after a failed wake", async () => {
+  it("queues a new deferral for an issue only after the previous row is terminal", async () => {
     const maxAgeHours = 1;
     defer(db, "run-old", "issue-1", T0);
-    defer(db, "run-new", "issue-1", new Date(T0.getTime() + 50 * 60_000));
 
     paperclip.failNextWakes = 1;
     await drain(() => new Date(T0.getTime() + 59 * 60_000), { deferredMaxAgeHours: maxAgeHours });
     expect(paperclip.wakes).toHaveLength(0);
 
-    // The old row is now past its age limit and expires; the newer one must still be woken.
+    // Past the age limit: the held row expires and leaves the active-issue index.
     await drain(() => new Date(T0.getTime() + 61 * 60_000), { deferredMaxAgeHours: maxAgeHours });
     expect(statusOf(db, "run-old")).toBe("expired");
+
+    const again = persistDeferred(db, {
+      runId: "run-new",
+      issueId: "issue-1",
+      agentId: "agent_inbox",
+      companyId: "c",
+      tier: "private",
+      reason: "test",
+      payload: {},
+      createdAt: new Date(T0.getTime() + 62 * 60_000).toISOString(),
+    });
+    expect(again.created).toBe(true);
+    await drain(() => new Date(T0.getTime() + 63 * 60_000), { deferredMaxAgeHours: maxAgeHours });
     expect(statusOf(db, "run-new")).toBe("done");
     expect(paperclip.wakes.map((w) => w.idempotencyKey)).toEqual(["ebbgate-defer-run-new"]);
   });

@@ -1,0 +1,24 @@
+{
+  "_comment": "Successful HTTP adapter test-environment response. Shape from server/src/adapters/http/test.ts and agent-test-environment-routes.test.ts (status pass|warn|fail; checks[].code/level/message). A private origin not on PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST yields status warn with http_endpoint_probe_failed (guarded fetch error), not fail.",
+  "_paperclipVersion": "2026.1207.0",
+  "adapterType": "http",
+  "status": "pass",
+  "checks": [
+    {
+      "code": "http_url_valid",
+      "level": "info",
+      "message": "Configured endpoint: http://127.0.0.1:8790/run"
+    },
+    {
+      "code": "http_method_configured",
+      "level": "info",
+      "message": "Configured method: POST"
+    },
+    {
+      "code": "http_endpoint_probe_ok",
+      "level": "info",
+      "message": "Endpoint responded to a HEAD probe."
+    }
+  ],
+  "testedAt": "2026-12-07T12:00:00.000Z"
+}
