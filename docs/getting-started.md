@@ -4,16 +4,23 @@ This is the from-zero path: a machine with none of the stack installed, through 
 
 **Honest time:** about an hour, not five minutes. Ebbgate itself takes about five minutes once the other tools are in place. The rest is installing Node, downloading an Ollama model, and setting up Paperclip. The times below are rough estimates; nobody has timed a clean-machine run yet.
 
-If you only want to see what Ebbgate does, skip this page and run the demo. It needs no Paperclip, no Ollama, and no API keys:
+If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys:
 
 ```bash
-# once the package is on npm:
+# playground: real dispatcher on loopback; submit a task with the printed next command
+npx ebbgate try
+# in another terminal (paths come from the try output):
+#   ebbgate task add "say hello" --dispatcher http://127.0.0.1:PORT --env /path/to/.env
+
+# or a 60-second scripted simulation:
 npx ebbgate demo
 
-# until then, from a checkout:
+# until the package is on npm, from a checkout:
 git clone https://github.com/patilswapnilv/ebbgate.git
-cd ebbgate && pnpm install && pnpm build && pnpm ebbgate demo
+cd ebbgate && pnpm install && pnpm build && pnpm ebbgate try
 ```
+
+`ebbgate try` uses Ollama when it is already running, otherwise a labelled echo runner. Presence is in-process (any OS). Secrets stay in a mode-600 env file and are never printed.
 
 ## Before you start: install Paperclip
 
@@ -311,7 +318,7 @@ Work through FAIL lines until they are gone. `doctor` checks Node, the config, `
 | Paperclip + API key                           | ~15–30 minutes    | Biggest unknown; not timed here                                                 |
 | Ebbgate (init, doctor, serve, agent, adapter) | ~5–10 minutes     | Plus ~3–5 minutes to clone and build, until the package is on npm               |
 | **Total from a clean machine**                | **about an hour** | The README "Quickstart (5 minutes)" starts after these prerequisites            |
-| Demo only (`ebbgate demo`)                    | ~1–10 minutes     | No Paperclip, Ollama, or keys; longer only if you still have to clone and build |
+| Playground (`ebbgate try`) or demo            | under 5 minutes   | No Paperclip, OpenClaw, config, or keys; CI asserts a completed try task under 5 min |
 
 ## Official sources
 
