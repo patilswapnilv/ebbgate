@@ -1,5 +1,14 @@
 export { ADMIT_EXIT, DEFAULT_ADMIT_TIMEOUT_MS, parseAdmitArgs, runAdmit } from "./admit.js";
 export {
+  AWAY_EXIT,
+  AWAY_USAGE,
+  type AwayArgs,
+  type AwayDeps,
+  parseAwayArgs,
+  runAwayCommand,
+  runBackCommand,
+} from "./away.js";
+export {
   buildHttpAdapterConfig,
   CONNECT_EXIT,
   CONNECT_USAGE,

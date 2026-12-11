@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { isEntrypoint, runAgentCli } from "@ebbgate/agent";
 import { runAdmit } from "./admit.js";
+import { runAwayCommand, runBackCommand } from "./away.js";
 import { runConnectPaperclip } from "./connect-paperclip.js";
 import { runDemoCommand } from "./demo.js";
 import { runDoctorCommand } from "./doctor.js";
@@ -98,6 +99,16 @@ async function main(argv: string[]): Promise<void> {
     process.exit(await runTryCommand(argv.slice(1)));
   }
 
+  if (cmd === "away") {
+    process.exitCode = await runAwayCommand(argv.slice(1));
+    return;
+  }
+
+  if (cmd === "back") {
+    process.exitCode = await runBackCommand(argv.slice(1));
+    return;
+  }
+
   if (cmd === "help" || cmd === "--help" || cmd === "-h" || !cmd) {
     console.log(`ebbgate — presence-aware task dispatcher for Paperclip agents
 
@@ -128,6 +139,11 @@ Usage:
   ebbgate task add "<text>" [--agent ID] [--label L]... [--dispatcher URL] [--env PATH]
                                  submit a task like Paperclip would (secret from ./.env);
                                  prints the decision and the outcome; works with \`try\`
+  ebbgate away [--dispatcher URL] [--env PATH]
+                                 playground: mark the node offline immediately (no 90 s wait)
+  ebbgate back [--dispatcher URL] [--env PATH]
+                                 playground: clear away and drain the deferred queue
+
   ebbgate busy on|off|auto
   ebbgate status [--json]        presence, queue, and why each waiting task waits
                                  (secret from ./.env like serve)
