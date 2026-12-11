@@ -61,13 +61,38 @@ export function buildAuthorizationSecretRef(
   return { type: "secret_ref", secretId: id, version };
 }
 
+/**
+ * Margin above the dispatcher's `server.runnerTimeoutMs` for Paperclip's http
+ * adapter `timeoutMs`. Paperclip aborts the adapter call at that deadline while
+ * `/run` waits for the full runner response, so the adapter bound must cover
+ * the dispatcher bound plus a little overhead.
+ */
+export const PAPERCLIP_ADAPTER_TIMEOUT_MARGIN_MS = 30_000;
+
+/** Default dispatcher runner bound (matches core config / BUILD_SPEC). */
+export const DEFAULT_RUNNER_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** Paperclip http adapter timeout derived from the dispatcher's runner bound. */
+export function paperclipAdapterTimeoutMs(
+  runnerTimeoutMs: number = DEFAULT_RUNNER_TIMEOUT_MS,
+): number {
+  const bound =
+    Number.isFinite(runnerTimeoutMs) && runnerTimeoutMs > 0
+      ? runnerTimeoutMs
+      : DEFAULT_RUNNER_TIMEOUT_MS;
+  return bound + PAPERCLIP_ADAPTER_TIMEOUT_MARGIN_MS;
+}
+
 /** http adapterConfig with Authorization as a secret_ref (not plaintext). */
 export function buildHttpAdapterConfigWithSecretRef(args: {
   url: string;
   secretId: string;
   version?: "latest" | number;
   method?: string;
+  /** Defaults to dispatcher runnerTimeoutMs + margin (not Paperclip's 10s). */
   timeoutMs?: number;
+  /** Used when `timeoutMs` is omitted. */
+  runnerTimeoutMs?: number;
 }): {
   url: string;
   method: string;
@@ -80,7 +105,7 @@ export function buildHttpAdapterConfigWithSecretRef(args: {
     headers: {
       Authorization: buildAuthorizationSecretRef(args.secretId, args.version ?? "latest"),
     },
-    timeoutMs: args.timeoutMs ?? 10_000,
+    timeoutMs: args.timeoutMs ?? paperclipAdapterTimeoutMs(args.runnerTimeoutMs),
   };
 }
 

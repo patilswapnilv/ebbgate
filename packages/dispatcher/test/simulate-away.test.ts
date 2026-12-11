@@ -28,7 +28,8 @@ describe("playground simulate away / back", () => {
     await cloud.close();
   });
 
-  function build(demo: boolean) {
+  function build(opts: { demo?: boolean; playground?: boolean } | boolean = {}) {
+    const flags = typeof opts === "boolean" ? { demo: opts, playground: opts } : opts;
     return createApp({
       config: testConfig({
         localRunner: local.url,
@@ -39,7 +40,8 @@ describe("playground simulate away / back", () => {
       paperclip,
       logger: silent,
       notifier: quietNotifier,
-      demo,
+      demo: flags.demo ?? false,
+      playground: flags.playground ?? false,
     });
   }
 
@@ -123,14 +125,19 @@ describe("playground simulate away / back", () => {
     expect(b.status).toBe(403);
   });
 
-  it("marks playground on /healthz only when simulate is allowed", async () => {
-    const demo = build(true);
-    expect(await (await demo.app.request("/healthz")).json()).toEqual({
+  it("marks playground on /healthz only for an actual playground, not EG_DEMO alone", async () => {
+    const playground = build({ demo: true, playground: true });
+    expect(await (await playground.app.request("/healthz")).json()).toEqual({
       ok: true,
       playground: true,
     });
-    const prod = build(false);
+    // Production dispatcher with EG_DEMO / demo logging: simulate allowed, not playground.
+    const demoOnly = build({ demo: true, playground: false });
+    expect(await (await demoOnly.app.request("/healthz")).json()).toEqual({ ok: true });
+    expect((await away(demoOnly.app)).status).toBe(200);
+    const prod = build({ demo: false, playground: false });
     expect(await (await prod.app.request("/healthz")).json()).toEqual({ ok: true });
+    expect((await away(prod.app)).status).toBe(403);
   });
 
   it("requires the node token", async () => {

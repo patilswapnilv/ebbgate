@@ -427,14 +427,17 @@ async function checkRunner(ctx: Context): Promise<CheckResult> {
   const up: string[] = [];
   const down: string[] = [];
   for (const [id, node] of entries) {
-    const base = node.runner.replace(/\/$/, "");
+    // nodes.<id>.runner may include a path (e.g. /run). Probe /healthz on the
+    // origin so we hit the shim, not /run/healthz (forwarded to the gateway).
+    const healthz = runnerHealthzUrl(node.runner);
+    const display = node.runner.replace(/\/$/, "");
     try {
-      const res = await get(ctx, `${base}/healthz`);
+      const res = await get(ctx, healthz);
       await discard(res);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      up.push(`${id} (${base})`);
+      up.push(`${id} (${display})`);
     } catch (err) {
-      down.push(`${id} at ${base}: ${describe(err)}`);
+      down.push(`${id} at ${display}: ${describe(err)}`);
     }
   }
   if (down.length === 0) {
@@ -659,6 +662,15 @@ async function checkPaperclip(ctx: Context): Promise<CheckResult> {
 }
 
 /* ------------------------------------------------------------------ */
+
+/** Health probe URL for a node's runner: always `{origin}/healthz`, ignoring any path. */
+export function runnerHealthzUrl(runner: string): string {
+  try {
+    return new URL("/healthz", new URL(runner).origin).href;
+  } catch {
+    return `${runner.replace(/\/$/, "")}/healthz`;
+  }
+}
 
 async function get(
   ctx: Context,

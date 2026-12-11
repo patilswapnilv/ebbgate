@@ -42,6 +42,7 @@ export {
   formatDoctorReport,
   runDoctor,
   runDoctorCommand,
+  runnerHealthzUrl,
   TROUBLESHOOTING_DOC,
   TROUBLESHOOTING_URL,
 } from "./doctor.js";
@@ -86,9 +87,12 @@ export {
   buildAuthorizationSecretRef,
   buildCreateDispatcherSecretBody,
   buildHttpAdapterConfigWithSecretRef,
+  DEFAULT_RUNNER_TIMEOUT_MS,
   findSecretIdByName,
   isPaperclipSecretRef,
+  PAPERCLIP_ADAPTER_TIMEOUT_MARGIN_MS,
   type PaperclipSecretRef,
+  paperclipAdapterTimeoutMs,
   parsePaperclipSecretId,
 } from "./paperclip-secret-ref.js";
 export {

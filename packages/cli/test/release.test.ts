@@ -59,8 +59,9 @@ describe("release workflow", () => {
     expect(releaseYml).toContain("gh release create");
     expect(releaseYml).toContain("scripts/changelog-section.mjs");
     expect(releaseYml).toContain("/tmp/pack/ebbgate-*.tgz");
-    // Tag-only: do not mint a release from a manual dry_run=false publish.
+    // Tag push only: do not mint a release from workflow_dispatch on a tag ref.
     const createStep = releaseYml.slice(releaseYml.indexOf("Create GitHub Release"));
+    expect(createStep).toContain("github.event_name == 'push'");
     expect(createStep).toContain("startsWith(github.ref, 'refs/tags/v')");
   });
 });
@@ -115,12 +116,15 @@ describe("release workflow hardening (#46)", () => {
     >;
   };
 
-  it("publishes only from v* tags (manual runs never publish)", () => {
+  it("publishes only from v* tag pushes (manual runs never publish)", () => {
     expect(workflow.on.push?.tags).toEqual(["v*"]);
     expect(workflow.on).toHaveProperty("workflow_dispatch");
     // No dry_run=false path: workflow_dispatch has no publish toggle.
     expect(workflow.on.workflow_dispatch).toEqual(null);
-    expect(workflow.jobs.publish?.if).toBe("startsWith(github.ref, 'refs/tags/v')");
+    // Require push + tag: workflow_dispatch --ref v* must stay dry-run only.
+    expect(workflow.jobs.publish?.if).toBe(
+      "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
+    );
     const publishRun = workflow.jobs.publish?.steps?.map((s) => s.run).join("\n") ?? "";
     expect(publishRun).toContain("pnpm --filter ebbgate publish");
     expect(publishRun).not.toMatch(/inputs\.dry_run/);
@@ -173,7 +177,10 @@ describe("release workflow hardening (#46)", () => {
     for (const needle of ["demo", "init", "doctor", "serve", "try"]) {
       expect(smokeSrc).toContain(needle);
     }
-    expect(smokeSrc).toMatch(/TODO.*try|#30/);
+    // try is long-running: smoke must start it async, probe readiness, then stop it.
+    expect(smokeSrc).toMatch(/SIGTERM|SIGINT/);
+    expect(smokeSrc).toMatch(/waitForHealthz|playground/);
+    expect(smokeSrc).not.toMatch(/run\(npx,\s*\["ebbgate",\s*"try"\]/);
   });
 
   it("runs the full gate before publish", () => {

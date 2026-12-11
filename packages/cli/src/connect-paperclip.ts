@@ -8,6 +8,7 @@ import {
   buildHttpAdapterConfigWithSecretRef,
   findSecretIdByName,
   type PaperclipSecretRef,
+  paperclipAdapterTimeoutMs,
   parsePaperclipSecretId,
 } from "./paperclip-secret-ref.js";
 
@@ -101,10 +102,12 @@ export function parseConnectPaperclipArgs(argv: string[]): ConnectPaperclipArgs 
 /**
  * http adapterConfig pointed at Ebbgate `/run` with Authorization as a
  * documented secret_ref binding (not a plaintext Bearer string).
+ * `timeoutMs` covers the dispatcher's runner bound plus a margin.
  */
 export function buildHttpAdapterConfig(
   publicUrl: string,
   secretId: string,
+  runnerTimeoutMs?: number,
 ): {
   url: string;
   method: string;
@@ -115,6 +118,7 @@ export function buildHttpAdapterConfig(
   return buildHttpAdapterConfigWithSecretRef({
     url: `${base}/run`,
     secretId,
+    ...(runnerTimeoutMs !== undefined ? { runnerTimeoutMs } : {}),
   });
 }
 
@@ -128,14 +132,38 @@ export function formatManualSteps(args: {
   companyId?: string;
   agentId?: string;
   agentName?: string;
+  /** Dispatcher `server.runnerTimeoutMs`; adapter timeout is this plus a margin. */
+  runnerTimeoutMs?: number;
 }): string {
   const origin = runOrigin(args.publicUrl);
   const url = `${args.publicUrl.replace(/\/+$/, "")}/run`;
   const company = args.companyId ?? "$COMPANY_ID";
   const agent = args.agentId ?? "$AGENT_ID";
   const name = args.agentName ?? DEFAULT_AGENT_NAME;
-  const secretRefHeader =
-    '{"Authorization":{"type":"secret_ref","secretId":"$SECRET_ID","version":"latest"}}';
+  const timeoutMs = paperclipAdapterTimeoutMs(args.runnerTimeoutMs);
+  // Bodies are built with node -e so $EG_PAPERCLIP_SECRET / $SECRET_ID / $AGENT_ID
+  // expand at curl time. Single-quoted -d '...' would send those names literally.
+  const secretBody =
+    `node -e 'const s=process.env.EG_PAPERCLIP_SECRET||"";` +
+    `if(!s.trim()){console.error("EG_PAPERCLIP_SECRET is unset");process.exit(1)}` +
+    `process.stdout.write(JSON.stringify({name:"ebbgate-dispatcher-authorization",value:"Bearer "+s}))'`;
+  const hireBody =
+    `node -e 'const id=process.env.SECRET_ID||"";` +
+    `if(!id.trim()){console.error("SECRET_ID is unset");process.exit(1)}` +
+    `process.stdout.write(JSON.stringify({name:${JSON.stringify(name)},role:"engineer",adapterType:"http",` +
+    `adapterConfig:{url:${JSON.stringify(url)},method:"POST",` +
+    `headers:{Authorization:{type:"secret_ref",secretId:id,version:"latest"}},timeoutMs:${timeoutMs}}}))'`;
+  const patchBody =
+    `node -e 'const id=process.env.SECRET_ID||"";` +
+    `if(!id.trim()){console.error("SECRET_ID is unset");process.exit(1)}` +
+    `process.stdout.write(JSON.stringify({adapterType:"http",` +
+    `adapterConfig:{url:${JSON.stringify(url)},method:"POST",` +
+    `headers:{Authorization:{type:"secret_ref",secretId:id,version:"latest"}},timeoutMs:${timeoutMs}}}))'`;
+  const issueBody =
+    `node -e 'const a=process.env.AGENT_ID||${JSON.stringify(agent === "$AGENT_ID" ? "" : agent)};` +
+    `if(!a.trim()){console.error("AGENT_ID is unset");process.exit(1)}` +
+    `process.stdout.write(JSON.stringify({title:${JSON.stringify(SAMPLE_ISSUE_TITLE)},` +
+    `description:${JSON.stringify(SAMPLE_ISSUE_DESCRIPTION)},status:"todo",priority:"medium",assigneeAgentId:a}))'`;
   return [
     "Paperclip API was not permitted (or the private-origin probe failed). Do this by hand:",
     "",
@@ -146,27 +174,27 @@ export function formatManualSteps(args: {
     "2. Store the dispatcher Bearer value as a Paperclip company secret (not in the hire JSON):",
     `   curl -X POST "$PAPERCLIP_API_URL/api/companies/${company}/secrets" \\`,
     `     -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "Content-Type: application/json" \\`,
-    `     -d '{"name":"ebbgate-dispatcher-authorization","value":"Bearer $EG_PAPERCLIP_SECRET"}'`,
+    `     -d "$(${secretBody})"`,
     "   Save the returned secret id as SECRET_ID.",
     "",
     "3. Hire an http agent (or PATCH an existing one) with headers.Authorization as that secret_ref:",
     `   curl -X POST "$PAPERCLIP_API_URL/api/companies/${company}/agent-hires" \\`,
     `     -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "Content-Type: application/json" \\`,
-    `     -d '{"name":"${name}","role":"engineer","adapterType":"http","adapterConfig":{"url":"${url}","method":"POST","headers":${secretRefHeader},"timeoutMs":10000}}'`,
+    `     -d "$(${hireBody})"`,
     "",
     "   Or patch:",
     `   curl -X PATCH "$PAPERCLIP_API_URL/api/agents/${agent}" \\`,
     `     -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "Content-Type: application/json" \\`,
-    `     -d '{"adapterType":"http","adapterConfig":{"url":"${url}","method":"POST","headers":${secretRefHeader},"timeoutMs":10000}}'`,
+    `     -d "$(${patchBody})"`,
     "",
     "4. In the Paperclip UI, open the agent and click Test Environment (HEAD probe → 405 is OK).",
     "",
     "5. Create a sample todo assigned to the agent:",
-    `   curl -X POST "$PAPERCLIP_API_URL/api/companies/${company}/issues" \\`,
+    `   AGENT_ID=${agent === "$AGENT_ID" ? '"$AGENT_ID"' : agent} curl -X POST "$PAPERCLIP_API_URL/api/companies/${company}/issues" \\`,
     `     -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "Content-Type: application/json" \\`,
-    `     -d '{"title":"${SAMPLE_ISSUE_TITLE}","description":"${SAMPLE_ISSUE_DESCRIPTION}","status":"todo","priority":"medium","assigneeAgentId":"${agent}"}'`,
+    `     -d "$(${issueBody})"`,
     "",
-    `Full walkthrough: docs/getting-started.md (run URL would be ${url}).`,
+    `Full walkthrough: docs/getting-started.md (run URL would be ${url}; adapter timeoutMs=${timeoutMs}).`,
   ].join("\n");
 }
 
@@ -473,23 +501,24 @@ async function reportDispatch(args: {
         },
       );
       if (res.ok) {
+        // Public AuditEntry: taskId is the run id, issueId is the issue, decision is a string.
         const body = (await res.json()) as { decisions?: Array<Record<string, unknown>> };
         const hit = (body.decisions ?? []).find((d) => {
-          const task = String(d.taskId ?? d.issueId ?? "");
+          if (typeof d.issueId === "string" && d.issueId === args.issueId) return true;
+          const task = typeof d.taskId === "string" ? d.taskId : "";
           return task === args.issueId || task.includes(args.issueId);
         });
         if (hit) {
-          // AuditEntry: decision.action, text/code (see packages/dispatcher audit).
-          const decision =
-            hit.decision !== null && typeof hit.decision === "object"
-              ? (hit.decision as { action?: unknown })
-              : null;
           const action =
-            typeof decision?.action === "string"
-              ? decision.action
-              : typeof hit.action === "string"
-                ? hit.action
-                : "unknown";
+            typeof hit.decision === "string"
+              ? hit.decision
+              : hit.decision !== null &&
+                  typeof hit.decision === "object" &&
+                  typeof (hit.decision as { action?: unknown }).action === "string"
+                ? (hit.decision as { action: string }).action
+                : typeof hit.action === "string"
+                  ? hit.action
+                  : "unknown";
           const reason =
             typeof hit.text === "string"
               ? hit.text
@@ -568,6 +597,7 @@ export async function runConnectPaperclip(argv: string[], deps: ConnectDeps = {}
       ...(companyId ? { companyId } : {}),
       ...(agentId ? { agentId } : {}),
       agentName: args.agentName,
+      runnerTimeoutMs: ctx.config.server.runnerTimeoutMs,
     });
 
   let companyId: string;
@@ -606,7 +636,11 @@ export async function runConnectPaperclip(argv: string[], deps: ConnectDeps = {}
     return CONNECT_EXIT.FAILED;
   }
 
-  const adapterConfig = buildHttpAdapterConfig(ctx.publicUrl, secretId);
+  const adapterConfig = buildHttpAdapterConfig(
+    ctx.publicUrl,
+    secretId,
+    ctx.config.server.runnerTimeoutMs,
+  );
 
   // 1) Verify allowlist / probe via documented test-environment API.
   const testRes = await apiJson(fetchFn, {

@@ -603,8 +603,23 @@ describe("idempotent ingress", () => {
     expect(await second.json()).toMatchObject({ action: "defer", duplicate: true });
     expect(db.prepare(`SELECT COUNT(*) AS n FROM deferred`).get()).toEqual({ n: 1 });
     expect(rowOf(db, "run-a").status).toBe("pending");
-    expect(getDeferredByRunId(db, "run-b")).toBeUndefined();
+    // Aliased run id resolves to the covering deferral (ingress dedupe + why).
+    expect(getDeferredByRunId(db, "run-b")).toMatchObject({
+      run_id: "run-a",
+      status: "pending",
+    });
+    expect(
+      db.prepare(`SELECT covering_run_id FROM deferred_run_aliases WHERE run_id = ?`).get("run-b"),
+    ).toEqual({ covering_run_id: "run-a" });
     expect(pc.comments).toHaveLength(1);
+
+    // Re-submit of the aliased run id stays deduped (does not dispatch again).
+    const again = await postRun(
+      app,
+      runPayload({ runId: "run-b", agentId: "agent_inbox", issueId: "issue-shared" }),
+    );
+    expect(again.status).toBe(202);
+    expect(await again.json()).toMatchObject({ action: "defer", duplicate: true });
 
     await postPresence(app);
     expect(pc.wakes.filter((w) => w.issueId === "issue-shared")).toHaveLength(1);

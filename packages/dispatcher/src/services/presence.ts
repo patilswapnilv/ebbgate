@@ -22,6 +22,7 @@ import type { Notifier } from "./notifier.js";
 import {
   clearSkippedReasons,
   countPendingDeferred,
+  type DeferredRow,
   drainDeferred,
   expiryFor,
   newLeaseOwner,
@@ -205,6 +206,109 @@ export function createPresenceService(deps: {
   let draining: Promise<void> | null = null;
   let drainRequested = false;
 
+  /**
+   * CLI-origin resume: re-decide the stored payload with live presence and
+   * forward it (same privacy guards as interrupted-run recovery). Never wakes
+   * Paperclip — these tasks have no real issue/agent there.
+   */
+  async function replayDeferredTask(row: DeferredRow): Promise<void> {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(row.payload_json);
+    } catch {
+      throw new Error(`deferred run ${row.run_id} had invalid payload_json; not replayed`);
+    }
+    const synthetic: RunRow = {
+      run_id: row.run_id,
+      issue_id: row.issue_id,
+      agent_id: row.agent_id,
+      company_id: row.company_id,
+      target: "local",
+      node_id: null,
+      priority: null,
+      status: "interrupted",
+      started_at: row.created_at,
+      finished_at: null,
+      payload_json: row.payload_json,
+      recovered_at: null,
+      origin: "ingress",
+      dispatched_at: null,
+      interrupted_reason: "node_offline",
+      http_status: null,
+    };
+    const task = recoveryTask(synthetic, payload);
+    const nodes = listNodeStatuses();
+    let decision: Decision = decide(task, nodes, config);
+    if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
+      logger.error({ runId: row.run_id }, "refusing cloud replay for private tier");
+      decision = {
+        action: "defer",
+        notify: true,
+        reason: `${decision.reason}; blocked: private tasks never run in the cloud`,
+        rule: decision.rule,
+        why: reasonFor("HELD_PRIVATE_CLOUD_BLOCKED", {
+          tier: task.tier,
+          presence: decision.why.presence,
+          rule: decision.rule,
+        }),
+      };
+    }
+    if (decision.action === "defer") {
+      // Still no local capacity: leave the claim to fail/retry like a failed wake.
+      throw new Error(`replay still deferred: ${decision.reason}`);
+    }
+    const decidedAt = now().toISOString();
+    const replacementId = `${row.run_id}:replay`;
+    const runnerUrl =
+      decision.action === "cloud"
+        ? config.cloud?.runner
+        : Object.hasOwn(config.nodes, decision.node)
+          ? config.nodes[decision.node]?.runner
+          : undefined;
+    if (!runnerUrl) {
+      throw new Error(`no runner configured for replay target of ${row.run_id}`);
+    }
+    recordDecision(db, {
+      runId: row.run_id,
+      agentId: row.agent_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      tier: task.tier,
+      decision,
+      decidedAt,
+    });
+    const inserted = insertRunning(db, {
+      runId: replacementId,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      agentId: row.agent_id,
+      companyId: row.company_id,
+      target: decision.action,
+      ...(decision.action === "local"
+        ? { nodeId: decision.node, priority: decision.priority }
+        : {}),
+      startedAt: decidedAt,
+      payload,
+      origin: "replacement",
+    });
+    if (!inserted) {
+      logger.info(
+        { runId: replacementId },
+        "CLI replay replacement already exists; not dispatched again",
+      );
+      return;
+    }
+    markDispatched(db, replacementId, now().toISOString());
+    const result = await forwardToRunner(runnerUrl, payload, new Headers(), fetchFn, {
+      timeoutMs: config.server.runnerTimeoutMs,
+      idempotencyKey: idempotencyKeyFor(row.run_id),
+      forwardAuthorization: decision.action !== "cloud",
+    });
+    const ok = result.status >= 200 && result.status < 300;
+    finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
+    if (!ok) {
+      throw new Error(`replay runner returned HTTP ${result.status}`);
+    }
+  }
+
   function drain(): Promise<void> {
     if (stopping) return Promise.resolve();
     drainRequested = true;
@@ -227,6 +331,7 @@ export function createPresenceService(deps: {
             policy,
             owner,
             stopping: () => stopping,
+            replayTask: replayDeferredTask,
           });
         }
       } finally {
