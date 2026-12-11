@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const read = (p: string) =>
-  readFileSync(fileURLToPath(new URL(`../../../${p}`, import.meta.url)), "utf8");
+const path = (p: string) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
+const read = (p: string) => readFileSync(path(p), "utf8");
 
 describe("top-level README", () => {
   const readme = read("README.md");
@@ -24,6 +24,14 @@ describe("top-level README", () => {
   it("gives nodes only their own token through an env file", () => {
     expect(readme).toContain("--env-file ~/.ebbgate/.env");
     expect(readme).toContain("chmod 600 ~/.ebbgate/.env");
+  });
+
+  it("embeds the demo GIF with alt text and a vhs tape to regenerate it", () => {
+    expect(existsSync(path("docs/demo.tape")), "docs/demo.tape").toBe(true);
+    expect(read("docs/demo.tape")).toMatch(/Output\s+docs\/demo\.gif/);
+    expect(readme).toMatch(/!\[[^\]]+\]\(\.\/docs\/demo\.gif\)/);
+    expect(readme).toContain("./docs/demo.tape");
+    expect(readme).toContain("CI= vhs docs/demo.tape");
   });
 });
 
