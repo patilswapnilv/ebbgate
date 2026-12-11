@@ -27,6 +27,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **`ebbgate task add "<text>"`** — submit a task the way Paperclip's `http` adapter does (secret from `./.env`, never argv) and print the routing decision and the outcome; `--agent`, `--label`, `--dispatcher` (#31).
 - **`ebbgate try`** — one-command playground (no config, no Paperclip, no OpenClaw): real dispatcher on loopback, mock Paperclip (demo fake), local runner (Ollama when available, else a labelled echo), cloud echo for non-private work, and in-process presence on any OS. Prints the next `task add` / `status` commands; secrets stay in a mode-600 env file. Private-never-cloud property tests cover it; CI asserts a completed task in under five minutes (#30).
 - **From-zero getting started guide** — `docs/getting-started.md` and a short README Prerequisites block: Node, Ollama, Paperclip (including how to get `PAPERCLIP_API_KEY` and point the `http` adapter at Ebbgate), and honest time estimates.
+- **Onboarding end-to-end CI** — ubuntu + macOS job packs the npm tarball, installs it, then times `demo`, `try` + `task add`, and `init --yes` + `doctor`, failing if any stage exceeds its budget (#36).
 
 ### Fixed
 
