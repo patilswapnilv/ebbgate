@@ -3,21 +3,37 @@
 **Agents flow to the cloud when your machine sleeps. Private work waits at the gate.**
 
 ```bash
-npx ebbgate try
-# or: npx ebbgate demo
+npx ebbgate demo
 ```
 
-Nothing to set up: no Paperclip, no Docker, no API keys. `ebbgate try` starts a real dispatcher on loopback with a mock Paperclip, a local runner (Ollama or a labelled echo), and in-process presence, then prints the next commands so you can complete a task in under five minutes. `ebbgate demo` is a 60-second scripted simulation of the same routing story (offline → cloud for non-private, private waits at the gate).
+Nothing to set up: no Paperclip, no Docker, no API keys. The real dispatcher runs in-process against a fake Paperclip and shows your Mac going offline, an internal task moving to the cloud, a private task waiting at the gate, and that task running locally the moment the Mac is back. **~7 s measured** once built (the old “60 seconds” line was a pacing budget, not wall-clock).
 
-<!-- GIF placeholder: record `npx ebbgate demo` (asciinema/vhs) and embed it here, e.g. docs/demo.gif -->
-> _Demo GIF coming soon: `npx ebbgate demo` in one take._
+![ebbgate demo: Mac goes offline, internal work moves to the cloud, private work waits at the gate and runs locally when the Mac returns](./docs/demo.gif)
+
+Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo.tape` after `pnpm build`; needs [vhs](https://github.com/charmbracelet/vhs), ttyd, and ffmpeg).
+
+Then try the playground (same zero-setup story, but you drive the next commands yourself):
+
+```bash
+npx ebbgate try
+```
+
+`ebbgate try` starts a real dispatcher on loopback with a mock Paperclip, a local runner (Ollama when reachable, otherwise a labelled echo), and in-process presence. It prints the next `task add` / `status` commands so you can complete a first task; CI asserts that path finishes **under five minutes**.
+
+### OS support
+
+| Piece                                          | macOS | Linux                         | Windows         |
+| ---------------------------------------------- | ----- | ----------------------------- | --------------- |
+| CLI, dispatcher, `demo`, `try`, `init`/`serve` | yes   | yes                           | not a v0.1 goal |
+| Presence agent (`ebbgate agent install`)       | yes   | `agent run` only (no launchd) | not a v0.1 goal |
+| SwiftBar menu-bar plugin                       | yes   | —                             | —               |
 
 [![CI](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml/badge.svg)](https://github.com/patilswapnilv/ebbgate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 A presence-aware **task dispatcher** for AI agents orchestrated by [Paperclip](https://paperclip.ing).
 
-> **Status: v0.1.0, early.** `npx ebbgate demo` works once the package is published to npm; until then run it from a checkout with `pnpm install && pnpm build && pnpm ebbgate demo`. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`.
+> **Status: v0.1.0 in preparation — not published to npm yet.** Until `ebbgate` is on npm, run from a checkout: `pnpm install && pnpm build`, then `pnpm ebbgate demo` or `pnpm ebbgate try`. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 ## Why
 
@@ -55,11 +71,11 @@ Ebbgate sits in front of [Paperclip](https://paperclip.ing) and talks to a local
 2. **A running Paperclip instance and a `PAPERCLIP_API_KEY`.** Use Paperclip's own [installation guide](https://docs.paperclip.ing/guides/getting-started/installation/); Getting started links each official step.
 3. **Ollama and a model.** Optional to do by hand: `ebbgate init` offers to install Ollama and pull a small model for you (below).
 
-The demo at the top of this README needs none of that. From a machine that already has the prerequisites, the Quickstart below takes about five minutes. A clean machine is closer to an hour, mostly the model download and Paperclip setup. Those times are estimates; we have not timed a clean-machine run yet.
+The demo and `try` at the top of this README need none of that. From a machine that already has the prerequisites, the Quickstart below takes about five minutes (not timed). On a clean machine the long pole is the **untimed** Ollama model download; Paperclip onboard was **~1–2 min** in the audit (71 s). Measured numbers and macOS/Linux step markers are in [Getting started → Time, at a glance](./docs/getting-started.md#time-at-a-glance).
 
 ## Quickstart (5 minutes)
 
-Try it first with `npx ebbgate try` (or `npx ebbgate demo`) above. For a real setup, in an empty folder:
+Try it first with `npx ebbgate demo`, then `npx ebbgate try` (above). For a real setup, in an empty folder:
 
 ```bash
 npx ebbgate init && npx ebbgate doctor
@@ -179,7 +195,7 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 
 ## Works with
 
-- **Paperclip** — `http` adapter → Ebbgate `/run`; or `ebbgate admit` as an environment `admissionCommand` ([`docs/paperclip-admission.md`](./docs/paperclip-admission.md), for the proposed fallback environments in [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402))
+- **Paperclip** — `http` adapter → Ebbgate `/run`; or **experimental** `ebbgate admit` as an environment `admissionCommand` ([`docs/paperclip-admission.md`](./docs/paperclip-admission.md), for the proposed fallback environments in [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402))
 - **LiteLLM** — model aliases (`private-fast`, `internal-smart`, …)
 - **Ollama / LM Studio** — local models on the node
 - **OpenClaw** — local/cloud gateway behind the runner shim  
