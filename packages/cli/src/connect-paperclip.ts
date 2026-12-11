@@ -3,17 +3,27 @@ import { resolve } from "node:path";
 import { configDispatcherUrl, loadEnvFile } from "@ebbgate/agent";
 import { type EbbgateConfig, loadConfig } from "@ebbgate/core";
 import { SECRETS_FILE } from "./generate/secrets-file.js";
+import {
+  buildCreateDispatcherSecretBody,
+  buildHttpAdapterConfigWithSecretRef,
+  findSecretIdByName,
+  type PaperclipSecretRef,
+  parsePaperclipSecretId,
+} from "./paperclip-secret-ref.js";
 
 /**
  * `ebbgate connect paperclip`: with consent, wire Paperclip's http adapter to
  * this Ebbgate dispatcher using documented Paperclip endpoints only:
+ *   - POST .../secrets  (store Bearer Authorization as a company secret)
  *   - POST .../adapters/http/test-environment  (allowlist / probe check)
  *   - POST .../agent-hires  or  PATCH /api/agents/{id}
  *   - POST .../issues  (sample todo assigned to the agent)
+ * Authorization is a Paperclip secret_ref (not a plaintext header): agent GET
+ * echoes adapterConfig.headers, so plaintext would leak EG_PAPERCLIP_SECRET.
  * When the API refuses (403) or the private-origin probe fails, print the same
  * manual steps as docs/getting-started.md instead of inventing other calls.
  *
- * See fixtures/paperclip/{test-environment,agent-hire-http,create-issue-sample}*.json
+ * See fixtures/paperclip/{create-secret,http-adapter-config-secret-ref,test-environment,agent-hire-http,create-issue-sample}*.json
  * and TODO(verify-paperclip) markers below.
  */
 
@@ -88,23 +98,24 @@ export function parseConnectPaperclipArgs(argv: string[]): ConnectPaperclipArgs 
   return out;
 }
 
-/** Documented http adapterConfig pointed at Ebbgate `/run`. */
+/**
+ * http adapterConfig pointed at Ebbgate `/run` with Authorization as a
+ * documented secret_ref binding (not a plaintext Bearer string).
+ */
 export function buildHttpAdapterConfig(
   publicUrl: string,
-  sharedSecret: string,
+  secretId: string,
 ): {
   url: string;
-  method: "POST";
-  headers: { Authorization: string };
+  method: string;
+  headers: { Authorization: PaperclipSecretRef };
   timeoutMs: number;
 } {
   const base = publicUrl.replace(/\/+$/, "");
-  return {
+  return buildHttpAdapterConfigWithSecretRef({
     url: `${base}/run`,
-    method: "POST",
-    headers: { Authorization: `Bearer ${sharedSecret}` },
-    timeoutMs: 10_000,
-  };
+    secretId,
+  });
 }
 
 export function runOrigin(publicUrl: string): string {
@@ -123,6 +134,8 @@ export function formatManualSteps(args: {
   const company = args.companyId ?? "$COMPANY_ID";
   const agent = args.agentId ?? "$AGENT_ID";
   const name = args.agentName ?? DEFAULT_AGENT_NAME;
+  const secretRefHeader =
+    '{"Authorization":{"type":"secret_ref","secretId":"$SECRET_ID","version":"latest"}}';
   return [
     "Paperclip API was not permitted (or the private-origin probe failed). Do this by hand:",
     "",
@@ -130,19 +143,25 @@ export function formatManualSteps(args: {
     `   PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST=${origin}`,
     "   Then restart Paperclip. See docs/getting-started.md § Allow the local dispatcher URL.",
     "",
-    "2. Hire an http agent (or PATCH an existing one) with a board token:",
+    "2. Store the dispatcher Bearer value as a Paperclip company secret (not in the hire JSON):",
+    `   curl -X POST "$PAPERCLIP_API_URL/api/companies/${company}/secrets" \\`,
+    `     -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "Content-Type: application/json" \\`,
+    `     -d '{"name":"ebbgate-dispatcher-authorization","value":"Bearer $EG_PAPERCLIP_SECRET"}'`,
+    "   Save the returned secret id as SECRET_ID.",
+    "",
+    "3. Hire an http agent (or PATCH an existing one) with headers.Authorization as that secret_ref:",
     `   curl -X POST "$PAPERCLIP_API_URL/api/companies/${company}/agent-hires" \\`,
     `     -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "Content-Type: application/json" \\`,
-    `     -d '{"name":"${name}","role":"engineer","adapterType":"http","adapterConfig":{"url":"${url}","method":"POST","headers":{"Authorization":"Bearer $EG_PAPERCLIP_SECRET"},"timeoutMs":10000}}'`,
+    `     -d '{"name":"${name}","role":"engineer","adapterType":"http","adapterConfig":{"url":"${url}","method":"POST","headers":${secretRefHeader},"timeoutMs":10000}}'`,
     "",
     "   Or patch:",
     `   curl -X PATCH "$PAPERCLIP_API_URL/api/agents/${agent}" \\`,
     `     -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "Content-Type: application/json" \\`,
-    `     -d '{"adapterType":"http","adapterConfig":{"url":"${url}","method":"POST","headers":{"Authorization":"Bearer $EG_PAPERCLIP_SECRET"},"timeoutMs":10000}}'`,
+    `     -d '{"adapterType":"http","adapterConfig":{"url":"${url}","method":"POST","headers":${secretRefHeader},"timeoutMs":10000}}'`,
     "",
-    "3. In the Paperclip UI, open the agent and click Test Environment (HEAD probe → 405 is OK).",
+    "4. In the Paperclip UI, open the agent and click Test Environment (HEAD probe → 405 is OK).",
     "",
-    "4. Create a sample todo assigned to the agent:",
+    "5. Create a sample todo assigned to the agent:",
     `   curl -X POST "$PAPERCLIP_API_URL/api/companies/${company}/issues" \\`,
     `     -H "Authorization: Bearer $PAPERCLIP_API_KEY" -H "Content-Type: application/json" \\`,
     `     -d '{"title":"${SAMPLE_ISSUE_TITLE}","description":"${SAMPLE_ISSUE_DESCRIPTION}","status":"todo","priority":"medium","assigneeAgentId":"${agent}"}'`,
@@ -318,6 +337,81 @@ function parseIssueId(body: unknown): { id: string; identifier?: string } | unde
   };
 }
 
+/**
+ * Store `Bearer <EG_PAPERCLIP_SECRET>` as a company secret and return its id.
+ * On name conflict, list + rotate so re-runs stay idempotent.
+ * Documented: POST .../secrets, GET .../secrets, POST /api/secrets/{id}/rotate.
+ */
+export async function ensureDispatcherAuthorizationSecret(args: {
+  fetchFn: typeof fetch;
+  apiUrl: string;
+  apiKey: string;
+  companyId: string;
+  sharedSecret: string;
+  timeoutMs: number;
+  out?: (line: string) => void;
+}): Promise<string> {
+  const createBody = buildCreateDispatcherSecretBody({ sharedSecret: args.sharedSecret });
+  const createRes = await apiJson(args.fetchFn, {
+    apiUrl: args.apiUrl,
+    apiKey: args.apiKey,
+    method: "POST",
+    path: `/api/companies/${encodeURIComponent(args.companyId)}/secrets`,
+    body: createBody,
+    timeoutMs: args.timeoutMs,
+  });
+
+  if (createRes.status >= 200 && createRes.status < 300) {
+    const id = parsePaperclipSecretId(createRes.body);
+    if (!id) {
+      throw new Error("create secret response missing id");
+    }
+    args.out?.(`secret: created ${createBody.name} (${id})`);
+    return id;
+  }
+
+  // Docs: same name in the same company → conflict. List + rotate the value.
+  // TODO(verify-paperclip): confirm conflict status is always 409 (vs 422).
+  if (createRes.status === 409 || createRes.status === 422) {
+    const listRes = await apiJson(args.fetchFn, {
+      apiUrl: args.apiUrl,
+      apiKey: args.apiKey,
+      method: "GET",
+      path: `/api/companies/${encodeURIComponent(args.companyId)}/secrets`,
+      timeoutMs: args.timeoutMs,
+    });
+    if (listRes.status < 200 || listRes.status >= 300) {
+      throw new Error(`list secrets failed after create conflict: HTTP ${listRes.status}`);
+    }
+    const existingId = findSecretIdByName(listRes.body, createBody.name);
+    if (!existingId) {
+      throw new Error(
+        `create secret conflicted but ${createBody.name} was not found in the company secret list`,
+      );
+    }
+    const rotateRes = await apiJson(args.fetchFn, {
+      apiUrl: args.apiUrl,
+      apiKey: args.apiKey,
+      method: "POST",
+      path: `/api/secrets/${encodeURIComponent(existingId)}/rotate`,
+      body: { value: createBody.value },
+      timeoutMs: args.timeoutMs,
+    });
+    if (rotateRes.status < 200 || rotateRes.status >= 300) {
+      throw new Error(`rotate secret failed: HTTP ${rotateRes.status}`);
+    }
+    args.out?.(`secret: rotated ${createBody.name} (${existingId})`);
+    return existingId;
+  }
+
+  if (createRes.status === 401 || createRes.status === 403) {
+    throw new ConnectUsageError(
+      `Paperclip refused create secret (HTTP ${createRes.status}); need a board token with secrets:write`,
+    );
+  }
+  throw new Error(`create secret failed: HTTP ${createRes.status}`);
+}
+
 async function resolveCompanyId(
   args: ConnectPaperclipArgs,
   ctx: Loaded,
@@ -468,7 +562,6 @@ export async function runConnectPaperclip(argv: string[], deps: ConnectDeps = {}
     }
   }
 
-  const adapterConfig = buildHttpAdapterConfig(ctx.publicUrl, ctx.sharedSecret);
   const manual = (companyId?: string, agentId?: string) =>
     formatManualSteps({
       publicUrl: ctx.publicUrl,
@@ -490,6 +583,30 @@ export async function runConnectPaperclip(argv: string[], deps: ConnectDeps = {}
     return CONNECT_EXIT.FAILED;
   }
   out(`company: ${companyId}`);
+
+  // 0) Store Authorization as a company secret (secret_ref — never plaintext in hire).
+  let secretId: string;
+  try {
+    secretId = await ensureDispatcherAuthorizationSecret({
+      fetchFn,
+      apiUrl: ctx.apiUrl,
+      apiKey: ctx.apiKey,
+      companyId,
+      sharedSecret: ctx.sharedSecret,
+      timeoutMs: args.timeoutMs,
+      out,
+    });
+  } catch (e) {
+    if (e instanceof ConnectUsageError) {
+      err(e.message);
+      out(manual(companyId, args.agentId));
+      return CONNECT_EXIT.MANUAL;
+    }
+    err(e instanceof Error ? e.message : String(e));
+    return CONNECT_EXIT.FAILED;
+  }
+
+  const adapterConfig = buildHttpAdapterConfig(ctx.publicUrl, secretId);
 
   // 1) Verify allowlist / probe via documented test-environment API.
   const testRes = await apiJson(fetchFn, {

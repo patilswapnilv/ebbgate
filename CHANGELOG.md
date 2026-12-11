@@ -42,10 +42,11 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Changed
 
-- Paperclip http adapter setup prefers a company `secret_ref` for
+- Paperclip http adapter setup uses a company `secret_ref` for
   `headers.Authorization` instead of a plaintext Bearer header (Paperclip echoes
-  `adapterConfig.headers` on agent GET). Fixtures, CLI helpers, `init` summary,
-  and getting-started / compose docs updated (#61).
+  `adapterConfig.headers` on agent GET). `ebbgate connect paperclip` creates (or
+  rotates) the company secret then hires/patches with the binding; fixtures, CLI
+  helpers, `init` summary, and getting-started / compose docs updated (#61).
 
 ### Fixed
 
