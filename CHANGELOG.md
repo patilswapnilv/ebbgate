@@ -40,6 +40,13 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 - **Smart, platform-aware `init`** — shows a detection summary first (Ollama + installed models, Paperclip version, deployment mode and key validity, OS presence method), asks only what wasn't detected, uses Linux/macOS wording, defaults the Linux remote Ollama installer to No (D11), defaults the model to an installed one when present, and lists runner + OpenClaw gateway in the next steps (#29).
 
+### Changed
+
+- Paperclip http adapter setup prefers a company `secret_ref` for
+  `headers.Authorization` instead of a plaintext Bearer header (Paperclip echoes
+  `adapterConfig.headers` on agent GET). Fixtures, CLI helpers, `init` summary,
+  and getting-started / compose docs updated (#61).
+
 ### Fixed
 
 - README above the fold: one-liner, demo GIF (`docs/demo.gif` / `docs/demo.tape`), `npx ebbgate demo` then `npx ebbgate try`, measured times (~7 s demo; try under five minutes), OS support matrix, and a Status box that says **v0.1.0 in preparation — not published to npm yet**. Getting-started times match the onboarding audit (Paperclip onboard **~1–2 min** / 71 s measured; Ollama model download **untimed**). `ebbgate admit` marked experimental while paperclip#17402 is unmerged (#37, #38, #39).
@@ -61,6 +68,6 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 - npm publish has not happened yet.
 - `ebbgate admit` is experimental: it targets an unmerged Paperclip PR (paperclipai/paperclip#17402), and Paperclip passes no run context to admission commands yet.
-- The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (labels, wake idempotency, the OpenClaw path, `secret_ref` headers) are untested. Paperclip sends no issue labels, so `match.label` rules never match a real wake (#26).
+- The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (labels, wake idempotency, the OpenClaw path, nested `headers.Authorization` `secret_ref` resolution on wakes) are untested. Paperclip sends no issue labels, so `match.label` rules never match a real wake (#26).
 
 [0.1.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.0

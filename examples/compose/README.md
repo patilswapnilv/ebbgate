@@ -62,13 +62,17 @@ curl -s -H "Authorization: Bearer $EG_PAPERCLIP_SECRET" http://127.0.0.1:8790/st
 
 ## 4. Wire Paperclip
 
-For each agent that should go through Ebbgate:
+For each agent that should go through Ebbgate, prefer a Paperclip `secret_ref`
+for `Authorization` (Paperclip echoes `adapterConfig.headers` on agent GET, so
+a plaintext Bearer token would be visible to anyone who can read the agent).
+See [`docs/getting-started.md`](../../docs/getting-started.md) and
+[`fixtures/paperclip/http-adapter-config-secret-ref.json`](../../fixtures/paperclip/http-adapter-config-secret-ref.json).
 
-| Field                   | Value                          |
-| ----------------------- | ------------------------------ |
-| `adapterType`           | `http`                         |
-| `url`                   | `http://127.0.0.1:8790/run`    |
-| `headers.Authorization` | `Bearer <EG_PAPERCLIP_SECRET>` |
+| Field                   | Value                                                               |
+| ----------------------- | ------------------------------------------------------------------- |
+| `adapterType`           | `http`                                                              |
+| `url`                   | `http://127.0.0.1:8790/run`                                         |
+| `headers.Authorization` | `{ "type": "secret_ref", "secretId": "<id>", "version": "latest" }` |
 
 ## Fresh machine via init
 
