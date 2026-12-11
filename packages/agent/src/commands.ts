@@ -157,10 +157,11 @@ function helpText(): string {
 Usage:
   ebbgate agent install [--node <id>] [--dispatcher URL] [--gateway URL] [--config PATH]
                         [--runner-host HOST] [--env-file PATH]
+                        (macOS launchd; on Linux use agent run or serve --with-agent)
   ebbgate agent uninstall
-  ebbgate agent run
+  ebbgate agent run                 presence loop (infers node from a one-node config)
   ebbgate busy on|off|auto
-  ebbgate status
+  ebbgate status                    on non-macOS: collectors are mode-only
   ebbgate runner
 `;
 }

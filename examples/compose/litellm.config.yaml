@@ -10,13 +10,13 @@ model_list:
       api_base: http://host.docker.internal:11434
   - model_name: private-smart
     litellm_params:
-      model: ollama/llama3.1
+      model: ollama/llama3.2
       api_base: http://host.docker.internal:11434
 
   # Local first; the cloud alias below is used only if the local model fails.
   - model_name: internal-smart
     litellm_params:
-      model: ollama/llama3.1
+      model: ollama/llama3.2
       api_base: http://host.docker.internal:11434
   - model_name: internal-cloud
     litellm_params:
