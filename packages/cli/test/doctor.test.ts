@@ -137,12 +137,30 @@ describe("ebbgate doctor", () => {
     const config = byId(report, "config");
     expect(config.status).toBe("fail");
     expect(config.message).toContain("EG_PAPERCLIP_SECRET");
-    expect(config.message).toContain("PAPERCLIP_API_KEY");
+    // The Paperclip key is optional (degraded mode), so it is a warning, not part of the failure.
+    expect(config.message).not.toContain("PAPERCLIP_API_KEY");
     expect(config.fix).toContain(join(dir, ".env"));
     expect(byId(report, "dispatcher").status).toBe("pass"); // URL still known
     expect(byId(report, "dispatcher-auth").status).toBe("warn");
     expect(byId(report, "paperclip").status).toBe("warn");
     expect(report.ok).toBe(false);
+  });
+
+  it("warns, never fails, when only PAPERCLIP_API_KEY is missing", async () => {
+    const envPath = join(dir, ".env");
+    const withoutKey = readFileSync(envPath, "utf8")
+      .split("\n")
+      .filter((l) => !l.startsWith("PAPERCLIP_API_KEY="))
+      .join("\n");
+    writeFileSync(envPath, withoutKey, { mode: 0o600 });
+    const report = await doctor();
+    expect(byId(report, "config").status).toBe("pass");
+    const paperclip = byId(report, "paperclip");
+    expect(paperclip.status).toBe("warn");
+    expect(paperclip.message).toContain("PAPERCLIP_API_KEY");
+    expect(paperclip.fix).toContain("PAPERCLIP_API_KEY");
+    expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
+    expect(report.ok).toBe(true);
   });
 
   it("fails when the secrets file is readable by others", async () => {

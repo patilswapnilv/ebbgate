@@ -4,6 +4,7 @@ import type { AppEnv } from "../app-types.js";
 import { bearerMatches } from "../auth.js";
 import { logDemoDecision } from "../demo.js";
 import { ParseError } from "../paperclip/parse.js";
+import { annotateDeferral } from "../services/annotate.js";
 import { expiryFor, getDeferredByRunId, persistDeferred } from "../services/queue.js";
 import { relayResponse } from "../services/relay.js";
 import { forwardToRunner, idempotencyKeyFor } from "../services/runner.js";
@@ -136,17 +137,14 @@ export function runRoutes(): Hono<AppEnv> {
       }
 
       if (task.issueId) {
-        try {
-          await paperclip.commentOnIssue(
-            task.issueId,
-            "Ebbgate: deferred until a local node is available (waiting-for-local).",
-          );
-          if (config.paperclip.labelDeferred) {
-            await paperclip.addLabel(task.issueId, "waiting-for-local");
-          }
-        } catch (err) {
-          logger.warn({ err: String(err) }, "paperclip defer annotations failed");
-        }
+        await annotateDeferral(
+          { db, config, paperclip, logger },
+          {
+            runId: task.runId,
+            issueId: task.issueId,
+            body: "Ebbgate: deferred until a local node is available (waiting-for-local).",
+          },
+        );
       }
 
       if (decision.notify) {

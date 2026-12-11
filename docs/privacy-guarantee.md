@@ -82,7 +82,7 @@ CI runs both on Linux, and `test:privacy` again on macOS.
   - Random admission bodies over HTTP.
   - Random sequences of `/run` requests, presence reports, clock jumps (backwards too) and restarts against the full dispatcher.
   - Failures shrink to a minimal counterexample, and the seed is printed so it can be replayed.
-- **Mutation check.** `scripts/privacy-mutants.mjs` disables each defence in turn and fails if the suite still passes: the runtime guard, config validation, runner separation, unknown-means-private, clock-skew handling, `issuePrivate`, the missing-agent rule, the CLI re-check, recovery fail-closed, and keeping the secret off cloud forwards. If you add a defence, add a mutant for it.
+- **Mutation check.** `scripts/privacy-mutants.mjs` disables each defence in turn and fails if the suite still passes: the runtime guard, config validation, runner separation, unknown-means-private, clock-skew handling, `issuePrivate`, the missing-agent rule, the CLI re-check, recovery fail-closed, keeping the secret off cloud forwards, and holding deferred tasks without spending wake attempts when no Paperclip key is configured. If you add a defence, add a mutant for it.
 
 | File                                 | Covers                                                                                                                                                       |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -211,6 +211,7 @@ export async function startServe(args: string[], opts: ServeOptions = {}): Promi
       `  runner (node ${runner.plan.node}) listening on ${listenUrl(runner.server)} → ${runner.plan.gatewayUrl}`,
     );
   }
+  for (const warning of server.warnings) write(`WARN ${warning}`);
   write("  stop with Ctrl-C");
   if (runner) {
     const gatewayDown = await probeGateway(runner.plan.gatewayUrl, opts.fetch ?? fetch);
