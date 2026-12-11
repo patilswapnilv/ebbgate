@@ -1,12 +1,15 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   formatDecisionLine,
   formatDispatcherStatus,
   formatWhy,
+  loadEnvFile,
   printStatus,
   readMode,
   type StatusDecision,
 } from "@ebbgate/agent";
+import { SECRETS_FILE } from "./generate/secrets-file.js";
 
 /**
  * Explainability commands against the dispatcher (all read-only, all behind the
@@ -15,7 +18,9 @@ import {
  *   ebbgate why <taskId> [--json]      every decision for one task, and why
  *   ebbgate decisions [filters] [--json]  the audit log, newest first
  *
- * The secret comes only from env (EG_PAPERCLIP_SECRET) or a file, never argv.
+ * The secret is resolved like `ebbgate serve` / `task add`: EG_PAPERCLIP_SECRET
+ * from the process environment or ./.env (environment wins), or `--secret-file`
+ * / `--env`. Never argv, never printed.
  */
 
 export const EXPLAIN_EXIT = { ok: 0, notFound: 1, error: 2 } as const;
@@ -23,6 +28,7 @@ const TIMEOUT_MS = 5_000;
 
 export interface ExplainDeps {
   env?: NodeJS.ProcessEnv;
+  cwd?: string;
   fetch?: typeof fetch;
   out?: (line: string) => void;
   err?: (line: string) => void;
@@ -45,11 +51,45 @@ interface Common {
 const VALUE_FLAGS = new Set([
   "--dispatcher",
   "--secret-file",
+  "--env",
+  "--env-file",
   "--task",
   "--agent",
   "--kind",
   "--limit",
 ]);
+
+/**
+ * Resolve EG_PAPERCLIP_SECRET the way `serve` / `task add` do: --secret-file
+ * wins, else process env over --env / EBBGATE_ENV_FILE / ./.env.
+ */
+export function resolveExplainSecret(
+  flags: Map<string, string>,
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  readFile: (path: string) => string,
+  warn: (line: string) => void,
+): string | null {
+  const secretFile = flags.get("--secret-file") ?? env.EBBGATE_SECRET_FILE;
+  if (secretFile) return readFile(resolve(cwd, secretFile)).trim() || null;
+
+  // Process env wins over the file when the variable is actually set (including
+  // empty). An explicit `undefined` in a test deps object must not wipe ./.env.
+  const fromProcess = env.EG_PAPERCLIP_SECRET;
+  if (fromProcess !== undefined) return fromProcess.trim() || null;
+
+  const explicitEnv = flags.get("--env") ?? flags.get("--env-file") ?? env.EBBGATE_ENV_FILE;
+  const envPath = explicitEnv ? resolve(cwd, explicitEnv) : resolve(cwd, SECRETS_FILE);
+  if (!explicitEnv && !existsSync(envPath)) return null;
+  try {
+    const loaded = loadEnvFile(envPath);
+    if (loaded.warning) warn(`warning: ${loaded.warning}`);
+    return loaded.vars.EG_PAPERCLIP_SECRET?.trim() || null;
+  } catch (err) {
+    if (explicitEnv) throw new ExplainUsageError((err as Error).message);
+    return null;
+  }
+}
 
 /** Split argv into value flags, boolean flags and positionals. Unknown flags are errors. */
 export function parseExplainArgs(
@@ -57,6 +97,7 @@ export function parseExplainArgs(
   env: NodeJS.ProcessEnv,
   readFile: (path: string) => string,
   allowed: readonly string[],
+  opts: { cwd?: string; warn?: (line: string) => void } = {},
 ): Common {
   const flags = new Map<string, string>();
   const rest: string[] = [];
@@ -90,8 +131,9 @@ export function parseExplainArgs(
   } catch {
     throw new ExplainUsageError("--dispatcher must be a URL");
   }
-  const secretFile = flags.get("--secret-file") ?? env.EBBGATE_SECRET_FILE;
-  const secret = (secretFile ? readFile(secretFile) : (env.EG_PAPERCLIP_SECRET ?? "")).trim();
+  const cwd = opts.cwd ?? process.cwd();
+  const warn = opts.warn ?? (() => {});
+  const secret = resolveExplainSecret(flags, env, cwd, readFile, warn);
   return { dispatcher, secret: secret || null, json, rest, flags };
 }
 
@@ -101,7 +143,11 @@ async function getJson(
   fetchFn: typeof fetch,
 ): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
   if (!c.secret) {
-    return { ok: false, message: "no dispatcher secret: set EG_PAPERCLIP_SECRET or --secret-file" };
+    return {
+      ok: false,
+      message:
+        "no EG_PAPERCLIP_SECRET in the environment or .env; run this in the folder with ebbgate.yaml and .env, or pass --env PATH / --secret-file",
+    };
   }
   try {
     const res = await fetchFn(`${c.dispatcher}${path}`, {
@@ -128,6 +174,7 @@ async function getJson(
 function resolveDeps(deps: ExplainDeps) {
   return {
     env: deps.env ?? process.env,
+    cwd: deps.cwd ?? process.cwd(),
     fetchFn: deps.fetch ?? fetch,
     out: deps.out ?? ((l: string) => process.stdout.write(`${l}\n`)),
     err: deps.err ?? ((l: string) => process.stderr.write(`${l}\n`)),
@@ -136,12 +183,17 @@ function resolveDeps(deps: ExplainDeps) {
   };
 }
 
+const SECRET_FLAGS = ["--dispatcher", "--secret-file", "--env", "--env-file"] as const;
+
 /** `ebbgate status`. Without a dispatcher secret, falls back to the node-local view. */
 export async function runStatusCommand(argv: string[], deps: ExplainDeps = {}): Promise<number> {
   const d = resolveDeps(deps);
   let c: Common;
   try {
-    c = parseExplainArgs(argv, d.env, d.readFile, ["--dispatcher", "--secret-file"]);
+    c = parseExplainArgs(argv, d.env, d.readFile, SECRET_FLAGS, {
+      cwd: d.cwd,
+      warn: d.err,
+    });
   } catch (e) {
     d.err(`ebbgate status: ${(e as Error).message}`);
     return EXPLAIN_EXIT.error;
@@ -182,7 +234,10 @@ export async function runWhy(argv: string[], deps: ExplainDeps = {}): Promise<nu
   const d = resolveDeps(deps);
   let c: Common;
   try {
-    c = parseExplainArgs(argv, d.env, d.readFile, ["--dispatcher", "--secret-file"]);
+    c = parseExplainArgs(argv, d.env, d.readFile, SECRET_FLAGS, {
+      cwd: d.cwd,
+      warn: d.err,
+    });
   } catch (e) {
     d.err(`ebbgate why: ${(e as Error).message}`);
     return EXPLAIN_EXIT.error;
@@ -197,8 +252,11 @@ export async function runWhy(argv: string[], deps: ExplainDeps = {}): Promise<nu
     d.err(`ebbgate why: ${r.message}`);
     return EXPLAIN_EXIT.error;
   }
-  const body = r.body as { decisions?: unknown[]; waiting?: unknown };
-  const found = (Array.isArray(body.decisions) && body.decisions.length > 0) || !!body.waiting;
+  const body = r.body as { decisions?: unknown[]; waiting?: unknown; outcome?: unknown };
+  const found =
+    (Array.isArray(body.decisions) && body.decisions.length > 0) ||
+    !!body.waiting ||
+    !!body.outcome;
   if (c.json) d.out(JSON.stringify({ taskId, ...body }, null, 2));
   else d.out(formatWhy(taskId, body, d.now()).join("\n"));
   return found ? EXPLAIN_EXIT.ok : EXPLAIN_EXIT.notFound;
@@ -209,14 +267,13 @@ export async function runDecisions(argv: string[], deps: ExplainDeps = {}): Prom
   const d = resolveDeps(deps);
   let c: Common;
   try {
-    c = parseExplainArgs(argv, d.env, d.readFile, [
-      "--dispatcher",
-      "--secret-file",
-      "--task",
-      "--agent",
-      "--kind",
-      "--limit",
-    ]);
+    c = parseExplainArgs(
+      argv,
+      d.env,
+      d.readFile,
+      [...SECRET_FLAGS, "--task", "--agent", "--kind", "--limit"],
+      { cwd: d.cwd, warn: d.err },
+    );
     if (c.rest.length > 0) throw new ExplainUsageError(`unexpected argument ${c.rest[0]}`);
   } catch (e) {
     d.err(`ebbgate decisions: ${(e as Error).message}`);

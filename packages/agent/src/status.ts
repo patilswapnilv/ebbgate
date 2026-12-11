@@ -3,14 +3,28 @@ import { readMode } from "./mode.js";
 import { MODE_FILE, NODE_FILE } from "./paths.js";
 import { formatDispatcherStatus } from "./status-format.js";
 
+export interface PrintStatusOptions {
+  /** Defaults to process.platform; injectable so tests can assert mode-only wording. */
+  platform?: NodeJS.Platform;
+}
+
 export async function printStatus(
   env: NodeJS.ProcessEnv = process.env,
   fetchFn: typeof fetch = fetch,
+  opts: PrintStatusOptions = {},
 ): Promise<string> {
   const lines: string[] = [];
+  const platform = opts.platform ?? process.platform;
   const node = readNodeId(env);
   lines.push(`mode: ${readMode()} (${MODE_FILE})`);
   lines.push(`node: ${node ?? "(unset)"} ${node ? `(${NODE_FILE})` : ""}`);
+  if (platform === "darwin") {
+    lines.push("collectors: idle, battery, ram, ollama");
+  } else {
+    lines.push(
+      "collectors: mode-only (idle/battery are macOS-only; presence follows `ebbgate busy on|off|auto`)",
+    );
+  }
 
   try {
     const rt = loadAgentRuntime(env);

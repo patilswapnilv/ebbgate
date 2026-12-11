@@ -40,6 +40,27 @@ export async function postPresence(
   }
 }
 
+/** Sleep that ends early when `signal` aborts (so serve --with-agent can stop promptly). */
+export function sleepUntil(
+  ms: number,
+  signal?: AbortSignal,
+  sleep: (ms: number) => Promise<void> = (n) => new Promise((r) => setTimeout(r, n)),
+): Promise<void> {
+  if (!signal) return sleep(ms);
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    signal.addEventListener("abort", finish, { once: true });
+    sleep(ms).then(finish, finish);
+  });
+}
+
 /**
  * Presence loop: every interval, collect + POST. On failure, exponential
  * backoff then continue. Never throws out of the loop.
@@ -66,12 +87,12 @@ export async function runDaemon(deps: DaemonDeps): Promise<void> {
       failures += 1;
       log("ebbgate agent: presence tick failed", err);
       const wait = nextBackoffMs(failures - 1);
-      await sleep(wait);
+      await sleepUntil(wait, deps.signal, sleep);
       if (deps.once) return;
       continue;
     }
 
     if (deps.once) return;
-    await sleep(intervalMs);
+    await sleepUntil(intervalMs, deps.signal, sleep);
   }
 }

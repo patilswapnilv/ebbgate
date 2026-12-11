@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectServices } from "../src/detect.js";
+import { detectEnvironment, detectServices, formatDetectionSummary } from "../src/detect.js";
 import { listPaperclipAgents } from "../src/paperclip-agents.js";
 
 describe("detectServices", () => {
@@ -20,6 +20,23 @@ describe("detectServices", () => {
     expect(d.ollama).toBe("http://127.0.0.1:11434");
     expect(d.litellm).toBe("http://127.0.0.1:4000");
     expect(d.paperclip).toBeNull();
+  });
+});
+
+describe("detectEnvironment (offline)", () => {
+  it("reports unset services and the OS presence method", async () => {
+    const d = await detectEnvironment({
+      fetch: async () => {
+        throw new Error("down");
+      },
+      platform: "darwin",
+      env: {},
+      timeoutMs: 50,
+    });
+    expect(d.ollama).toEqual({ url: null, models: [] });
+    expect(d.paperclip.key).toBe("unset");
+    expect(d.presence.kind).toBe("launchd");
+    expect(formatDetectionSummary(d)).toContain("not found");
   });
 });
 

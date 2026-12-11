@@ -183,8 +183,11 @@ export interface OllamaSetupOptions {
   runner: ProcessRunner;
   platform: NodeJS.Platform;
   fetch: typeof fetch;
-  /** Ask a yes/no question. Only called in "ask" mode. */
-  confirm: (message: string) => Promise<boolean>;
+  /**
+   * Ask a yes/no question. Only called in "ask" mode.
+   * `initialValue` is the Enter default (D11: false for the Linux curl|sh installer).
+   */
+  confirm: (message: string, opts?: { initialValue?: boolean }) => Promise<boolean>;
   log: (line: string) => void;
   sleep?: (ms: number) => Promise<void>;
   /** How long to wait for Ollama to answer after installing or starting it. */
@@ -214,8 +217,15 @@ export async function setupOllama(o: OllamaSetupOptions): Promise<OllamaSetupRes
   const waitMs = o.waitMs ?? 20_000;
   const url = o.ollamaUrl.replace(/\/$/, "");
 
-  const consent = async (message: string, opts: { interactiveOnly?: boolean } = {}) => {
-    if (o.mode === "ask") return o.confirm(message);
+  const consent = async (
+    message: string,
+    opts: { interactiveOnly?: boolean; initialValue?: boolean } = {},
+  ) => {
+    if (o.mode === "ask") {
+      return o.confirm(message, {
+        initialValue: opts.initialValue ?? true,
+      });
+    }
     if (o.mode === "accept" && !opts.interactiveOnly) return true;
     return false;
   };
@@ -287,11 +297,17 @@ export async function setupOllama(o: OllamaSetupOptions): Promise<OllamaSetupRes
         return { outcome: "manual", ran, hints };
       }
       // Piping a remote script into a shell (it uses sudo) needs a human "yes", not --yes.
+      // D11: on Linux the remote installer prompt defaults to No (docs promise).
       const question =
         plan.kind === "script"
           ? `Install Ollama with the official script? This runs \`${plan.display}\` (it may ask for sudo).`
           : `Install Ollama now? This runs \`${plan.display}\`.`;
-      if (!(await consent(question, { interactiveOnly: plan.kind === "script" }))) {
+      if (
+        !(await consent(question, {
+          interactiveOnly: plan.kind === "script",
+          initialValue: plan.kind !== "script",
+        }))
+      ) {
         if (plan.kind === "script" && o.mode === "accept") {
           o.log(
             "--yes does not run a remote install script; run init interactively, or install it yourself.",
