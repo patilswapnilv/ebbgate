@@ -33,17 +33,13 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/demo-scenario.ts src/try-scenario.ts src/start.ts --format esm --clean --external better-sqlite3 --external @ebbgate/core --external pino && tsc -p tsconfig.build.json && mkdir -p dist/migrations && cp src/db/migrations/*.sql dist/migrations/",
+    "build": "tsup && tsc -p tsconfig.build.json && mkdir -p dist/migrations && cp src/db/migrations/*.sql dist/migrations/",
     "typecheck": "tsc --noEmit -p .",
     "start": "node dist/index.js"
   },
   "dependencies": {
     "@ebbgate/core": "workspace:*",
-    "better-sqlite3": "^12.6.2",
     "hono": "^4.12.7",
     "pino": "^10.3.1"
-  },
-  "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13"
   }
 }

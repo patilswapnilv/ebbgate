@@ -44,7 +44,7 @@ node --version   # must report v24.11.0 or higher
 
 If you don't have that, download the LTS installer from [nodejs.org](https://nodejs.org) and run it, as the [Paperclip installation guide](https://docs.paperclip.ing/guides/getting-started/installation/) describes.
 
-Install Node before you install or build Ebbgate. Its SQLite module is compiled for one Node version, so after switching versions Ebbgate stops with `the SQLite module (better-sqlite3) was built for a different Node.js version` and prints the one command that rebuilds it.
+Install Node before you install or build Ebbgate. The deferred queue uses Node's built-in `node:sqlite` (no native addon or install scripts), so plain `npx ebbgate@latest demo` works on npm 11 and npm 12+ without `allowScripts`.
 
 A managed `paperclipai` install refuses to run on an older Node. An `npx` install on Node 22 or 23 may print a warning and continue, but Paperclip's docs are explicit: that is not support — upgrade before you rely on it.
 

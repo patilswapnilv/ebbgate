@@ -29,4 +29,4 @@ Guidance for coding agents (Cursor, Claude Code, Codex) working on Ebbgate.
 - **Concurrency:** state transitions in SQLite are conditional (`... WHERE status = ?`) and checked via `changes`. Serialized async passes start with `Promise.resolve().then(...)`, so the in-flight promise is assigned before the pass can finish.
 - **Writing user files:** never overwrite an existing config without an explicit `--force` or a confirmation.
 
-Toolchain notes: Node 22+, pnpm 10, TypeScript 7 (type declarations are emitted with `tsc -p tsconfig.build.json`, not tsup's dts plugin), Biome 2, Vitest.
+Toolchain notes: Node 22+, pnpm 10, TypeScript 7 (type declarations are emitted with `tsc -p tsconfig.build.json`, not tsup's dts plugin), Biome 2, Vitest. The deferred queue uses Node's built-in `node:sqlite` (`DatabaseSync`) via a thin facade in `packages/dispatcher/src/db/` — do not reintroduce native SQLite addons (they break plain `npx` on npm 12).
