@@ -1,4 +1,15 @@
 export { ADMIT_EXIT, DEFAULT_ADMIT_TIMEOUT_MS, parseAdmitArgs, runAdmit } from "./admit.js";
+export {
+  buildHttpAdapterConfig,
+  CONNECT_EXIT,
+  CONNECT_USAGE,
+  DEFAULT_AGENT_NAME,
+  formatManualSteps,
+  parseConnectPaperclipArgs,
+  runConnectPaperclip,
+  SAMPLE_ISSUE_DESCRIPTION,
+  SAMPLE_ISSUE_TITLE,
+} from "./connect-paperclip.js";
 export { DEMO_STEP_DELAY_MS, runDemoCommand } from "./demo.js";
 export { DETECT_DEFAULTS, detectServices } from "./detect.js";
 export {
