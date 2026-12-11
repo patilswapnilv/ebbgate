@@ -28,7 +28,7 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 
 A presence-aware **task dispatcher** for AI agents orchestrated by [Paperclip](https://paperclip.ing).
 
-> **Status: v0.1.0 in preparation — not published to npm yet.** Until `ebbgate` is on npm, run from a checkout: `pnpm install && pnpm build`, then `pnpm ebbgate demo` or `pnpm ebbgate try`. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+> **Status: v0.1.0 is on npm.** Run `npx ebbgate demo` or `npx ebbgate try` with no checkout. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 ## Why
 
@@ -112,8 +112,6 @@ npx ebbgate init && npx ebbgate doctor
 
 4. **Run `ebbgate doctor` again**: all PASS.
 
-> Until the npm package is published, run the same commands from a checkout: `pnpm install && pnpm build`, then `pnpm ebbgate init`, `pnpm ebbgate doctor`, `pnpm ebbgate serve`, `pnpm ebbgate agent install`.
-
 ### Other setups: Docker Compose, more machines
 
 ```bash
@@ -183,12 +181,12 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 
 ## Roadmap
 
-| Milestone | Status                                                                                                                        |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| M1–M5     | done                                                                                                                          |
-| v0.1.0    | In preparation on `develop`: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package `ebbgate` (not published yet) |
-| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                          |
-| Later     | Full Linux presence, Windows agent, menu-bar app, multi-user auth, more orchestrators                                         |
+| Milestone | Status                                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| M1–M5     | done                                                                                                                            |
+| v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate) |
+| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                            |
+| Later     | Full Linux presence, Windows agent, menu-bar app, multi-user auth, more orchestrators                                           |
 
 Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
 

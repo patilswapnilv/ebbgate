@@ -8,18 +8,17 @@ Run `ebbgate doctor` first. It never prints secret values.
 
 ### `npm error 404 Not Found - GET https://registry.npmjs.org/ebbgate - Not found`
 
-**Cause:** The `ebbgate` package is not on the npm registry yet (audit F1).
+**Cause:** A stale npm cache, a typo in the package name, or a registry mirror that has not synced `ebbgate` yet. The package is published as [`ebbgate`](https://www.npmjs.com/package/ebbgate) (audit F1 originally hit this before v0.1.0).
 
-**Fix:** Until publish lands, clone and run from a checkout:
+**Fix:** Confirm the name and clear the cache, then retry:
 
 ```bash
-git clone https://github.com/patilswapnilv/ebbgate.git && cd ebbgate
-pnpm install && pnpm build
-pnpm ebbgate demo
-# then: pnpm ebbgate init / doctor / serve / …
+npm view ebbgate version
+npm cache clean --force
+npx ebbgate demo
 ```
 
-Or install a packed tarball: `pnpm --filter ebbgate pack` then `npm install ./ebbgate-*.tgz`.
+From a checkout instead: `git clone https://github.com/patilswapnilv/ebbgate.git && cd ebbgate && pnpm install && pnpm build && pnpm ebbgate demo`. Or install a packed tarball: `pnpm --filter ebbgate pack` then `npm install ./ebbgate-*.tgz`.
 
 ---
 

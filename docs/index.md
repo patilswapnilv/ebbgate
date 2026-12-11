@@ -37,7 +37,7 @@ npx ebbgate demo
 npx ebbgate try
 ```
 
-Until `ebbgate` is on npm, run from a checkout: `pnpm install && pnpm build`, then `pnpm ebbgate demo` or `pnpm ebbgate try`.
+`ebbgate` is on npm as **v0.1.0**. The Paperclip integration is tested with Paperclip 2026.1207.0; spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 | Guide | What it covers |
 | --- | --- |
