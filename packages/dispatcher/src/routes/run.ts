@@ -151,8 +151,8 @@ export function runRoutes(): Hono<AppEnv> {
         await notifier.notify("task_deferred", null, decision.reason);
       }
 
-      // TODO(verify-paperclip): exact ack body; 2xx is required. Spec: success so Paperclip
-      // does not count a failure. BYO docs use 202.
+      // Paperclip 2026.1207.0 treats any 2xx as success and ignores the body, so a
+      // deferred run is recorded as `succeeded`; it may later re-wake the issue.
       return c.json({ status: "accepted", action: "defer", reason: decision.reason }, 202);
     }
 

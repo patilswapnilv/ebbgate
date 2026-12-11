@@ -1,13 +1,95 @@
 {
-  "_comment": "Assumed shape of Paperclip http adapter POST body. Confirmed fields: runId, agentId, context.taskId, context.wakeReason, context.commentId, connectionInstructions. TODO(verify-paperclip): whether context includes companyId and labels.",
-  "runId": "run-123",
-  "agentId": "agent-ops",
+  "_comment": "Real Paperclip http adapter POST body for a wake on an assigned issue (an automation wake, wakeReason issue_disposition_repair: Paperclip re-wakes an issue whose run ended without a disposition), captured from @paperclipai/server 2026.1207.0 (local_trusted) on 2026-12-09 and redacted: UUIDs replaced consistently, long text and the run-scoped agent JWT replaced, nested objects reduced to their key lists. Ebbgate reads runId, agentId, context.taskId (== context.issueId == the issue id) and context.wakeReason. context.companyId and context.labels are absent.",
+  "_paperclipVersion": "2026.1207.0",
+  "agentId": "00000000-0000-4000-8000-000000000001",
+  "runId": "00000000-0000-4000-8000-000000000002",
   "context": {
-    "taskId": "issue-123",
-    "companyId": "company-1",
-    "wakeReason": "issue_assigned",
-    "commentId": null,
-    "labels": ["local-files"]
+    "source": "issue.deliberate_wait_disposition_repair",
+    "taskId": "00000000-0000-4000-8000-000000000003",
+    "issueId": "00000000-0000-4000-8000-000000000003",
+    "taskKey": "00000000-0000-4000-8000-000000000003",
+    "wakeReason": "issue_disposition_repair",
+    "wakeSource": "automation",
+    "retryReason": "issue_disposition_repair",
+    "retryOfRunId": "00000000-0000-4000-8000-000000000004",
+    "recoveryActionId": "00000000-0000-4000-8000-000000000005",
+    "wakeTriggerDetail": "system",
+    "dispositionRepairAttempt": 1,
+    "executionRetryAccounting": {
+      "_redacted": "object with keys: version, failureRetries, maxTurnContinuations"
+    },
+    "legacyDispositionEpisode": {
+      "_redacted": "object with keys: id, attempt, maxAttempts"
+    },
+    "dispositionRepairFingerprint": "legacy_disposition:v1:c4a0086e1c0d52c210252e37ec3959264a9edc3c0a64e0bd61123d780e9da8cb",
+    "dispositionRepairInstruction": "<redacted: 352 chars of text>",
+    "dispositionRepairMaxAttempts": 2,
+    "dispositionRepairSourceRunId": "00000000-0000-4000-8000-000000000004",
+    "bypassContinuationSummaryPark": true,
+    "paperclipHarnessCheckedOut": true,
+    "executionIdentityRunId": "00000000-0000-4000-8000-000000000002",
+    "paperclipAgentJwtScope": {
+      "_redacted": "object with keys: kind"
+    },
+    "paperclipContinuationSummary": {
+      "_redacted": "object with keys: key, title, body, sourceTrust, updatedAt"
+    },
+    "executionContinuation": {
+      "_redacted": "object with keys: recoveryOutcomes, version, companyId, issueId, trigger, originCommentIds, objective, objectiveSource, messages, humanResponses, interactionOutcomes, completedWork, completedActions, unresolvedInteractionIds, coverage"
+    },
+    "paperclipWake": {
+      "_redacted": "object with keys: reason, executionContinuation, chatCompletionUpdates, attachmentOmissions, externalChatProvider, githubReviewConfigurations, recovery, issue, agentMessage, childIssueSummaries, childIssueSummaryTruncated, blockerStall, dispositionRepair, livenessContinuation, interactionKind, interactionStatus, interactionId, sourceRunId, externalChatQuestionResponse, externalInteractionContinuation, checkboxSelection, checkedOutByHarness, externalChatExecutionBound, simplifiedEnglishInteractions, dependencyBlockedInteraction, treeHoldInteraction, activeTreeHold, unresolvedBlockerIssueIds, unresolvedBlockerSummaries, executionStage, taskWatchdog, skillTest, continuationSummary, commentIds, latestCommentId, comments, annotationDeltas, planReviewContext, documentReviewContext, commentWindow, truncated, fallbackFetchNeeded, connectorSkillInstructions, mcpAppContext, connectionInstructions"
+    },
+    "paperclipTaskCommunicationGuidance": "<redacted: 305 chars of text>",
+    "paperclipCoordinatorWorkspaceEnabled": false,
+    "paperclipCasesEnabled": false,
+    "paperclipResponsibilitiesEnabled": false,
+    "paperclipIssue": {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "identifier": "EBB-1",
+      "title": "Ebbgate first task",
+      "description": "audit",
+      "workMode": "standard"
+    },
+    "paperclipTaskMarkdown": "<redacted: 1416 chars of text>",
+    "paperclipTaskMarkdownAssignment": "<redacted: 1416 chars of text>",
+    "paperclipTaskMarkdownCompact": "<redacted: 1378 chars of text>",
+    "paperclipTaskMarkdownAssignmentCompact": "<redacted: 1378 chars of text>",
+    "paperclipTurnContext": {
+      "_redacted": "object with keys: version, assignment, events"
+    },
+    "skillVersions": {
+      "_redacted": "object with keys: paperclipai/paperclip/complain, paperclipai/paperclip/paperclip, paperclipai/paperclip/suggestion-box"
+    },
+    "skillSelectionSnapshot": true,
+    "connectionInstructions": null,
+    "paperclipFreshSessionHandoffMarkdown": "<redacted: 2210 chars of text>",
+    "executionWorkspaceId": "00000000-0000-4000-8000-000000000009",
+    "paperclipScratch": {
+      "_redacted": "object with keys: type, dir, cleanupPolicy, marker, tempKeysApplied"
+    },
+    "githubAuthenticationMode": "host",
+    "paperclipEnvironment": {
+      "_redacted": "object with keys: id, name, driver, leaseId, workspaceRealization, sandboxLeaseAcquisition"
+    },
+    "paperclipWorkspace": {
+      "_redacted": "object with keys: cwd, source, mode, strategy, projectId, workspaceId, repoUrl, repoRef, branchName, worktreePath, realization, agentHome"
+    },
+    "paperclipWorkspaces": [],
+    "paperclipRuntimeTools": {
+      "_redacted": "object with keys: version, guidance, mcpEndpoint, rest, bearerToken, expiresAt, tools"
+    }
   },
-  "connectionInstructions": null
+  "connectionInstructions": null,
+  "paperclipRuntimeTools": {
+    "version": 1,
+    "guidance": "<redacted: 2461 chars of text>",
+    "mcpEndpoint": "http://127.0.0.1:3100/mcp/runtime-tools",
+    "rest": {
+      "_redacted": "object with keys: connectionsSearch, connectionRequest"
+    },
+    "bearerToken": "<redacted: run-scoped agent JWT, 1 h lifetime>",
+    "expiresAt": "2026-12-09T11:40:59.000Z",
+    "tools": ["connections_search", "connection_request"]
+  }
 }

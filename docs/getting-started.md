@@ -19,6 +19,8 @@ cd ebbgate && pnpm install && pnpm build && pnpm ebbgate demo
 
 Ebbgate is a presence-aware router for [Paperclip](https://paperclip.ing) agent tasks. It does not replace Paperclip. Install and run Paperclip first, then come back here.
 
+**Tested with Paperclip 2026.1207.0** (`npx paperclipai onboard --yes`, `local_trusted` mode on loopback). The Paperclip steps on this page that say "verified" were run against that version; newer versions may differ.
+
 Follow Paperclip's own docs — do not invent commands, and if a step below is marked `TODO(verify-paperclip)`, treat the official page as the source of truth:
 
 - [Installation (local or self-hosted)](https://docs.paperclip.ing/guides/getting-started/installation/)
@@ -132,7 +134,12 @@ Official ways to mint one:
 
 3. **In the Paperclip UI**, for an agent key: open any of the agent's pages and change the last part of the address to `api-keys` (for example `…/agents/ada/overview` → `…/agents/ada/api-keys`). Under **Create API Key**, type a name, click Create, and copy the token from the banner. This is documented in [Agents → API Keys](https://docs.paperclip.ing/guides/org/agents/).
 
-`TODO(verify-paperclip)`: we have not yet confirmed against a live Paperclip whether the dispatcher needs **board** scope for wake / comment / label, or whether an **agent** API key is enough. If in doubt, mint a board token for the dispatcher (`token board create` or `connect` with the board persona).
+**Use a board token for the dispatcher.** Verified with Paperclip 2026.1207.0: a board token from `npx paperclipai token board create --name ebbgate-dispatcher` works for waking an agent (`POST /api/agents/{id}/wakeup`) and commenting on an issue (`POST /api/issues/{id}/comments`). An agent API key was not tested for these calls, and labelling (`labelDeferred: true`) was not tested with either kind.
+
+Two things to know about that token:
+
+- **It expires after 30 days.** `token board create` prints an `expiresAt` 30 days out. After that the dispatcher's calls are rejected (an invalid token gets `401`). Deferred work stays safely queued, but the "waiting for local" comment is skipped (logged as `paperclip defer annotations failed`), and the wake when your Mac returns fails and is retried with backoff until `queue.maxAttempts`, then dead-lettered. Rotate before then: mint a new token, replace `PAPERCLIP_API_KEY` in `.env`, and restart `ebbgate serve`.
+- **Run the CLI without an old key in your shell.** If `PAPERCLIP_API_KEY` is already exported (for example after sourcing Ebbgate's `.env`) and is invalid, `paperclipai token board create` fails with `API error 401: Agent token did not verify`. Run it in a shell without that variable.
 
 When you run `ebbgate init`, it picks up `PAPERCLIP_API_KEY` from the environment or prompts for it, and writes it into `.env`. You can also add this line yourself afterwards, with the real token:
 
@@ -164,6 +171,14 @@ ebbgate serve     # the dispatcher; leave it running in its own terminal
 Once the package is on npm, the same commands are `npx ebbgate init`, `npx ebbgate doctor` and `npx ebbgate serve`, with no clone.
 
 `init` also offers the Ollama install and model pull from step 2 if you skipped it. `serve` loads `ebbgate.yaml` and the `.env` next to it, prints the URL it listens on and the `/run` URL for Paperclip, and stops cleanly on Ctrl-C.
+
+To check the dispatcher before Paperclip is connected, submit a task from the same folder:
+
+```bash
+ebbgate task add "summarise my notes"             # --agent ID, --label L (repeatable), --dispatcher URL
+```
+
+It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` lets you try `match.label` rules locally; real Paperclip does not send labels.
 
 The Quickstart then has you install the presence agent on a Mac (`ebbgate agent install`, which by default reports to `server.publicUrl` from `ebbgate.yaml`) and point Paperclip at Ebbgate. The next section is that last step in more detail.
 
@@ -198,7 +213,7 @@ PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST=http://127.0.0.1:8790
 
 Matching is exact and case-insensitive. `http://127.0.0.1:8790` and `http://localhost:8790` are different origins — allowlist the same host and port you put in the adapter `url` (without the `/run` path). Link-local metadata addresses cannot be opted back in.
 
-`TODO(verify-paperclip)`: official docs require this variable on the Paperclip host and say `onboard` provisions secrets into the instance's **adjacent `.env`** (next to `config.json`; the default config path is `~/.paperclip/instances/default/config.json`). We have not confirmed against a live instance that adding the allowlist line to `~/.paperclip/instances/default/.env` and restarting Paperclip (`npx paperclipai run`, or `paperclipai service restart` if you installed the service) is sufficient. If a request still never lands, re-check the [environment variables reference](https://docs.paperclip.ing/reference/deploy/environment-variables/) and the [HTTP adapter](https://docs.paperclip.ing/reference/adapters/http/) "Private vs public endpoints" section.
+**Verified with Paperclip 2026.1207.0:** add the line to the instance's `.env` next to its `config.json` (by default `~/.paperclip/instances/default/.env`), then restart Paperclip (`npx paperclipai run`, or `paperclipai service restart` if you installed the service). After the restart, Paperclip's requests and its adapter probe reached the dispatcher. If a request still never lands, re-check the [environment variables reference](https://docs.paperclip.ing/reference/deploy/environment-variables/) and the [HTTP adapter](https://docs.paperclip.ing/reference/adapters/http/) "Private vs public endpoints" section.
 
 ### Configure the adapter
 
@@ -258,7 +273,11 @@ curl -s -X PATCH \
   }"
 ```
 
-`TODO(verify-paperclip)`: the hire and PATCH endpoints and the `adapterConfig` fields above are documented. We have not yet run this exact payload against a live Paperclip to confirm a hire-or-edit of an existing first-agent works end to end with Ebbgate, including whether `timeoutMs` of 10000 is enough for a deferred `202`. The [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/) guide also says to store the webhook secret as a Paperclip secret rather than in the JSON config; the exact `secret_ref` shape for `headers` is not shown there, so this page keeps the documented plaintext-header example.
+**Verified with Paperclip 2026.1207.0:** the hire request above, with this `adapterConfig`, creates the agent; once the adapter test passes (next section), Paperclip's wakes reach Ebbgate's `/run` and are routed by policy. A deferred task is answered with `202` in milliseconds, well inside `timeoutMs: 10000`. The `PATCH` of an existing agent was not run.
+
+`TODO(verify-paperclip)`: the [bring-your-own-agent](https://docs.paperclip.ing/how-to/bring-your-own-agent/) guide says to store the webhook secret as a Paperclip secret rather than in the JSON config, but it does not show the `secret_ref` shape for `headers`, so this page keeps the documented plaintext-header example. Note that Paperclip's agent API returns `adapterConfig.headers` as stored, so the plaintext secret is visible to anyone who can read the agent.
+
+What Paperclip sends: each wake is a JSON body with `runId`, `agentId`, `context` and `connectionInstructions` (a redacted real example is [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). On a wake for an assigned issue, `context.taskId` is the issue id. Paperclip does **not** send the issue's labels or the company id, so policy rules that match on a label never match a real wake (see [`policy.md`](./policy.md)). Paperclip counts any `2xx` as success, so a deferred run shows as succeeded in Paperclip, and Paperclip may wake the same issue again later; each wake is a new run.
 
 Paperclip expects a **2xx** from `/run` when the wake was accepted, not when the work has finished. Ebbgate returns 2xx (including `202` when a task is deferred).
 

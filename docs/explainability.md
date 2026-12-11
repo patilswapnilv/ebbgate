@@ -94,3 +94,14 @@ what the dispatcher sees if this node holds the admin secret).
 (`○ offline · 2 held`), the top reason, and up to five waiting tasks, each with a
 **Why?** item that runs `ebbgate why <taskId>`. It needs `EG_PAPERCLIP_SECRET` in
 SwiftBar's environment; without it only the local mode is shown.
+
+The npm package ships the plugin, so you don't need a checkout. After
+`npm i -g ebbgate`, link it into your SwiftBar plugin folder (SwiftBar → Settings
+shows the folder; `~/SwiftBar` below is an example):
+
+```bash
+ln -s "$(npm root -g)/ebbgate/plugins/swiftbar/ebbgate.30s.sh" ~/SwiftBar/
+```
+
+A symlink keeps the plugin in step with `npm i -g ebbgate` upgrades. From a checkout,
+link `plugins/swiftbar/ebbgate.30s.sh` instead.
