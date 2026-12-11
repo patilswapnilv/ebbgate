@@ -29,6 +29,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Fixed
 
+- `ebbgate status` / `why` / `decisions` read `EG_PAPERCLIP_SECRET` from `./.env` like `serve` (environment still wins; `--env` / `--secret-file` supported) and exit non-zero on error. `why` shows the run outcome (`completed`/`failed` + HTTP status); waking/retrying tasks show attempt count, next attempt and last error class (#34).
 - Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).
 - `GET` / `HEAD /run` answer `405` with `Allow: POST`, so Paperclip's `http` adapter "Test Environment" probe passes and a new agent can leave `verifying` (#19).
 - The runner shim forwards `Idempotency-Key` to the gateway (#21).
