@@ -34,6 +34,8 @@ Presence agent (Mac) ──► Dispatcher ──► local / cloud / defer
 Paperclip http adapter ───────┘
 ```
 
+Ebbgate decides where a task runs; it doesn't run agents or call models. A local run goes Paperclip → Ebbgate → runner shim (`ebbgate runner`) → your agent runtime (OpenClaw, or any runtime that accepts Paperclip's `http` adapter body) → models (Ollama, LiteLLM). You need that agent runtime on each node. See [What actually runs a task](./docs/architecture.md#what-actually-runs-a-task).
+
 | Task                | available          | busy      | offline   |
 | ------------------- | ------------------ | --------- | --------- |
 | private             | local              | local-low | **defer** |
