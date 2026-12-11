@@ -55,7 +55,7 @@ Ebbgate sits in front of [Paperclip](https://paperclip.ing) and talks to a local
 2. **A running Paperclip instance and a `PAPERCLIP_API_KEY`.** Use Paperclip's own [installation guide](https://docs.paperclip.ing/guides/getting-started/installation/); Getting started links each official step.
 3. **Ollama and a model.** Optional to do by hand: `ebbgate init` offers to install Ollama and pull a small model for you (below).
 
-The demo at the top of this README needs none of that. From a machine that already has the prerequisites, the Quickstart below takes about five minutes. A clean machine is closer to an hour, mostly the model download and Paperclip setup. Those times are estimates; we have not timed a clean-machine run yet.
+The demo at the top of this README needs none of that. From a machine that already has the prerequisites, the Quickstart below takes about five minutes. On a clean machine the long pole is the **untimed** Ollama model download; Paperclip onboard was **~1–2 min** in the audit (71 s). Measured numbers and macOS/Linux step markers are in [Getting started](./docs/getting-started.md#time-at-a-glance).
 
 ## Quickstart (5 minutes)
 

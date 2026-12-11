@@ -31,6 +31,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Fixed
 
+- Getting-started times match the onboarding audit: Paperclip onboard **~1–2 min** (71 s measured), Ollama model download called out as **untimed**, demo **~7 s** once built; allowlist, agent verification and 30-day token expiry stay documented; steps marked macOS/Linux (#39).
 - Generated `litellm.config.yaml` uses only the model `ebbgate init` pulled (default `llama3.2`, or `--model`) for `private-fast`, `private-smart`, and `internal-smart`, instead of hardcoding an unpulled `llama3.1` (#65).
 - `ebbgate status` / `why` / `decisions` read `EG_PAPERCLIP_SECRET` from `./.env` like `serve` (environment still wins; `--env` / `--secret-file` supported) and exit non-zero on error. `why` shows the run outcome (`completed`/`failed` + HTTP status); waking/retrying tasks show attempt count, next attempt and last error class (#34).
 - Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).
