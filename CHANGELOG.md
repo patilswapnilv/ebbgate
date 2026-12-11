@@ -32,6 +32,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - Interactive `ebbgate init` no longer crashes when an optional prompt is left blank, and no longer echoes `undefined` for a blank Paperclip company id (#18).
 - `GET` / `HEAD /run` answer `405` with `Allow: POST`, so Paperclip's `http` adapter "Test Environment" probe passes and a new agent can leave `verifying` (#19).
 - The runner shim forwards `Idempotency-Key` to the gateway (#21).
+- A second `/run` for an issue that already has a pending or waking deferral is acked `202` and linked to the existing row instead of queuing again, so the drain wakes once per issue (#22).
 - A better-sqlite3 load failure, such as an ABI mismatch after switching Node versions, is reported in one line with the command that fixes it (#23).
 - `ebbgate serve` starts without `PAPERCLIP_API_KEY` (with a warning): deferrals are still queued, and issue comments and wakes are skipped with a recorded reason until a key is set; `ebbgate doctor` warns instead of failing (#20).
 - The runner shim's forward to the gateway is bounded by a timeout (default 10 minutes, like the dispatcher's `runnerTimeoutMs`; `EBBGATE_RUNNER_TIMEOUT_MS`) and answers 504 when it expires (#35).
