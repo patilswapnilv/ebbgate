@@ -33,4 +33,4 @@ Thanks for helping. Ebbgate routes AI agent tasks between your machine and the c
 
 ## Releases
 
-Releases are cut by the maintainer: a `develop` → `main` PR, then a `v*` tag, which runs the **Release** workflow and publishes the `ebbgate` package to npm.
+Releases are cut by the maintainer: a `develop` → `main` PR, then a `v*` tag on a commit reachable from `main`. That tag run of the **Release** workflow publishes the `ebbgate` package to npm. Starting the workflow by hand always packs and verifies only (never publishes).

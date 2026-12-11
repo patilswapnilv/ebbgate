@@ -37,6 +37,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Fixed
 
+- The Release workflow publishes only from a `v*` tag whose commit is reachable from `main`; manual runs are dry-run only. It checks the package version on every run, runs `npm publish --dry-run` plus a pack-contents check, smoke-tests the tarball (`demo`, `init --yes`, `doctor --json`, `serve` start/stop; `try` when it exists), and verifies on ubuntu/macOS × Node 22/24 (#46).
 - Getting-started times match the onboarding audit: Paperclip onboard **~1–2 min** (71 s measured), Ollama model download called out as **untimed**, demo **~7 s** once built; allowlist, agent verification and 30-day token expiry stay documented; steps marked macOS/Linux (#39).
 - Generated `litellm.config.yaml` uses only the model `ebbgate init` pulled (default `llama3.2`, or `--model`) for `private-fast`, `private-smart`, and `internal-smart`, instead of hardcoding an unpulled `llama3.1` (#65).
 - `ebbgate status` / `why` / `decisions` read `EG_PAPERCLIP_SECRET` from `./.env` like `serve` (environment still wins; `--env` / `--secret-file` supported) and exit non-zero on error. `why` shows the run outcome (`completed`/`failed` + HTTP status); waking/retrying tasks show attempt count, next attempt and last error class (#34).
