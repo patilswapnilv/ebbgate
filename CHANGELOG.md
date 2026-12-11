@@ -34,6 +34,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **From-zero getting started guide** — `docs/getting-started.md` and a short README Prerequisites block: Node, Ollama, Paperclip (including how to get `PAPERCLIP_API_KEY` and point the `http` adapter at Ebbgate), and honest time estimates.
 - **Troubleshooting guide** — `docs/troubleshooting.md` lists each onboarding-audit §3 error string with its cause and fix; `ebbgate doctor` points at it when anything fails or warns (#40).
 - **Reproducible demo GIF** — `docs/demo.tape` (vhs) records `pnpm ebbgate demo` into `docs/demo.gif`; the README embeds it with alt text (#38).
+- **Onboarding end-to-end CI** — ubuntu + macOS job packs the npm tarball, installs it, then times `demo`, `try` + `task add`, and `init --yes` + `doctor`, failing if any stage exceeds its budget (#36).
 
 ### Changed
 

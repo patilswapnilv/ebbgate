@@ -280,6 +280,7 @@ function writeEnvFile(stateDir: string): string {
       "# Written by `ebbgate try`. Playground-only; not a real Paperclip secret.",
       `EG_PAPERCLIP_SECRET=${DEMO_SECRET}`,
       `EG_NODE_MINI_TOKEN=${DEMO_NODE_TOKEN}`,
+
       "",
     ].join("\n"),
     { mode: 0o600 },
