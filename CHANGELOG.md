@@ -29,6 +29,10 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **Troubleshooting guide** — `docs/troubleshooting.md` lists each onboarding-audit §3 error string with its cause and fix; `ebbgate doctor` points at it when anything fails or warns (#40).
 - **Reproducible demo GIF** — `docs/demo.tape` (vhs) records `pnpm ebbgate demo` into `docs/demo.gif`; the README embeds it with alt text (#38).
 
+### Changed
+
+- **Smart, platform-aware `init`** — shows a detection summary first (Ollama + installed models, Paperclip version, deployment mode and key validity, OS presence method), asks only what wasn't detected, uses Linux/macOS wording, defaults the Linux remote Ollama installer to No (D11), defaults the model to an installed one when present, and lists runner + OpenClaw gateway in the next steps (#29).
+
 ### Fixed
 
 - Getting-started times match the onboarding audit: Paperclip onboard **~1–2 min** (71 s measured), Ollama model download called out as **untimed**, demo **~7 s** once built; allowlist, agent verification and 30-day token expiry stay documented; steps marked macOS/Linux (#39).
