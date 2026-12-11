@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-12
+
+npm package polish: Homepage points at the docs site, and the packaged README is clearer for npmjs.com visitors.
+
+### Changed
+
+- **`homepage`** in `packages/cli/package.json` is `https://patilswapnilv.github.io/ebbgate/` so npm's Homepage link opens the VitePress docs instead of duplicating the Repository/GitHub link.
+- **README above the fold** — npm version and Docs badges beside CI and License; a short product overview; `npx ebbgate demo` / `npx ebbgate try` quick-try table; and a docs table for getting started, architecture, policy, privacy guarantee, security, and troubleshooting.
+- **`scripts/npm-readme.mjs`** — relative `docs/*.md` links in the packed README rewrite to the live docs site (`homepage`); images and GIFs still use `raw.githubusercontent.com` at the release tag so they render on npmjs.com; other relative files stay on GitHub at `v<version>`.
+
 ## [0.1.0] - 2026-12-11
 
 First usable release: M1–M5 from `BUILD_SPEC.md`.
@@ -69,4 +79,5 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - `ebbgate admit` is experimental: it targets an unmerged Paperclip PR (paperclipai/paperclip#17402), and Paperclip passes no run context to admission commands yet.
 - The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (labels, wake idempotency, the OpenClaw path, nested `headers.Authorization` `secret_ref` resolution on wakes) are untested. Paperclip sends no issue labels, so `match.label` rules never match a real wake (#26).
 
+[0.1.1]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.1
 [0.1.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.0

@@ -5,7 +5,7 @@ alwaysApply: true
 
 - `BUILD_SPEC.md` is the source of truth; `AGENTS.md` lists the conventions below in full. Read both before writing code.
 - **One change per PR.** Branch from `origin/develop` and open the PR against `develop`; never target `main` (it only receives `develop` → `main` release PRs).
-- Status: M1–M5 are merged on `main` and `develop`. v0.1.0 is in preparation (not tagged or published); until it is tagged, add no changesets and record user-visible changes in the `[0.1.0]` section of `CHANGELOG.md`.
+- Status: M1–M5 and v0.1.0 are on `main` and `develop`. New work PRs target `develop`; record user-visible changes with `pnpm changeset` (or a hand-edited `CHANGELOG.md` for polish releases).
 - Invariants (spec §1): a `private` task never goes to the cloud; an unknown tier is `private`; a deferred task is persisted before responding; secrets never appear in logs, errors or responses.
 - Every workspace package must resolve from source for typecheck and tests (`ebbgate-source` export condition and vitest alias, as in `packages/core`).
 - Reuse existing patterns: `isEntrypoint()` for bins, configurable `host` for listeners, timeouts on every subprocess and HTTP call, conditional SQLite transitions, no silent overwrite of user config.

@@ -11,7 +11,7 @@
 - [ ] Targets `develop` (not `main`), and is one change.
 - [ ] `rm -rf packages/*/dist && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm smoke` passes.
 - [ ] Tests added or updated; any new routing path has a privacy test.
-- [ ] User-visible change recorded: a line in `CHANGELOG.md` `[0.1.0]` until `v0.1.0` is tagged (no changeset), a changeset (`pnpm changeset`) after.
+- [ ] User-visible change recorded: a changeset (`pnpm changeset`) or a `CHANGELOG.md` section for the version being cut.
 - [ ] No secrets in code, fixtures, logs or this description.
 
 Closes #

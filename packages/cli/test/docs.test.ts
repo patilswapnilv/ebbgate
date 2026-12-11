@@ -62,7 +62,9 @@ describe("top-level README", () => {
     expect(readme).toMatch(/\| Piece/);
     expect(readme).toMatch(/Presence agent/);
     expect(readme).toMatch(/SwiftBar/);
-    expect(readme).toMatch(/\*\*Status: v0\.1\.0 is on npm\.\*\*/);
+    expect(readme).toMatch(/\*\*Status: v0\.1\.1 is on npm\.\*\*/);
+    expect(readme).toContain("https://img.shields.io/npm/v/ebbgate.svg");
+    expect(readme).toContain("https://patilswapnilv.github.io/ebbgate/");
     expect(readme).toContain("npx ebbgate demo");
     expect(readme).toContain("npx ebbgate try");
     expect(readme).toContain("TODO(verify-paperclip)");
@@ -111,8 +113,11 @@ describe("contributor guidance", () => {
     expect(JSON.parse(read(".changeset/config.json")).baseBranch).toBe("develop");
   });
 
-  it("does not ask for changesets before v0.1.0 is tagged", () => {
+  it("points contributors at changesets after the first release", () => {
     expect(read("README.md")).not.toContain("User-visible change? Add a changeset");
+    expect(read("CONTRIBUTING.md")).toContain("pnpm changeset");
+    expect(read(".changeset/README.md")).toContain("pnpm changeset");
+    expect(read(".changeset/README.md")).not.toContain("Until `v0.1.0` is tagged");
   });
 });
 

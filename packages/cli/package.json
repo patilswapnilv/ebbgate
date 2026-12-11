@@ -1,6 +1,6 @@
 {
   "name": "ebbgate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Presence-aware task handover for AI agents: local when your machine is on, cloud when it's not, private work waits at the gate.",
   "type": "module",
   "license": "MIT",
@@ -15,7 +15,7 @@
     "dispatcher",
     "presence"
   ],
-  "homepage": "https://github.com/patilswapnilv/ebbgate#readme",
+  "homepage": "https://patilswapnilv.github.io/ebbgate/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/patilswapnilv/ebbgate.git",
