@@ -17,7 +17,7 @@ const PAPERCLIP_KEY = "pc-live-key-0123456789";
 
 type Route = (url: URL, init?: RequestInit) => Response | Promise<Response>;
 
-/** A fake network: dispatcher, Ollama and Paperclip, each overridable. */
+/** A fake network: dispatcher, runner, gateway, Ollama and Paperclip, each overridable. */
 function fakeNet(overrides: Record<string, Route> = {}, secret?: () => string) {
   const calls: string[] = [];
   const routes: Record<string, Route> = {
@@ -29,8 +29,16 @@ function fakeNet(overrides: Record<string, Route> = {}, secret?: () => string) {
         nodes: [{ node: "mini", state: "available", lastSeenAt: "2026-11-23T09:59:40Z" }],
       });
     },
+    "127.0.0.1:8787/healthz": () => Response.json({ ok: true }),
+    "127.0.0.1:18789/paperclip": () => new Response(null, { status: 405 }),
     "127.0.0.1:11434/api/tags": () => Response.json({ models: [{ name: "llama3.2" }] }),
-    "127.0.0.1:3100/api/health": () => Response.json({ ok: true }),
+    // Authenticated: /api/health ignores the bearer, so doctor must not use it.
+    "127.0.0.1:3100/api/companies": (_u, init) => {
+      const auth = new Headers(init?.headers).get("authorization");
+      if (auth !== `Bearer ${PAPERCLIP_KEY}`)
+        return Response.json({ error: "unauthorized" }, { status: 401 });
+      return Response.json([{ id: "company-1", name: "Test" }]);
+    },
     ...overrides,
   };
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -83,6 +91,8 @@ describe("ebbgate doctor", () => {
       ["dispatcher", "pass"],
       ["dispatcher-auth", "pass"],
       ["heartbeat", "pass"],
+      ["runner", "pass"],
+      ["gateway", "pass"],
       ["ollama", "pass"],
       ["cloud", "pass"],
       ["sqlite", "pass"],
@@ -191,7 +201,11 @@ describe("ebbgate doctor", () => {
     const hb = byId(await doctor(stale), "heartbeat");
     expect(hb.status).toBe("warn");
     expect(hb.message).toMatch(/mini: last seen 600s ago/);
-    expect(hb.fix).toContain("ebbgate agent install --node mini");
+    expect(hb.fix).toMatch(
+      process.platform === "darwin"
+        ? /ebbgate agent install --node mini/
+        : /ebbgate serve --with-agent|ebbgate agent run/,
+    );
 
     const never = fakeNet({ "127.0.0.1:8790/status": () => Response.json({ nodes: [] }) });
     expect(byId(await doctor(never), "heartbeat").message).toMatch(/mini: never reported/);
@@ -218,6 +232,52 @@ describe("ebbgate doctor", () => {
     });
     expect(byId(report, "ollama").status).toBe("pass");
     expect(net.calls).toContain("disp:9000/healthz");
+  });
+
+  it("fails when the runner shim is down", async () => {
+    const report = await doctor(fakeNet({ "127.0.0.1:8787/healthz": down }));
+    const runner = byId(report, "runner");
+    expect(runner.status).toBe("fail");
+    expect(runner.message).toMatch(/8787/);
+    expect(runner.message).toContain("ECONNREFUSED");
+    expect(runner.fix).toMatch(/ebbgate serve --with-runner|ebbgate runner/);
+    expect(report.ok).toBe(false);
+  });
+
+  it("warns when the OpenClaw gateway is unreachable, with a docs link", async () => {
+    const report = await doctor(fakeNet({ "127.0.0.1:18789/paperclip": down }));
+    const gateway = byId(report, "gateway");
+    expect(gateway.status).toBe("warn");
+    expect(gateway.message).toMatch(/18789/);
+    expect(gateway.fix).toMatch(/docs\.openclaw\.ai/);
+    expect(report.ok).toBe(true);
+  });
+
+  it("follows EBBGATE_GATEWAY_URL for the gateway check", async () => {
+    const net = fakeNet({
+      "gw:19999/paperclip": () => new Response(null, { status: 405 }),
+    });
+    const report = await doctor(net, { EBBGATE_GATEWAY_URL: "http://gw:19999/paperclip" });
+    expect(byId(report, "gateway").status).toBe("pass");
+    expect(net.calls).toContain("gw:19999/paperclip");
+  });
+
+  it("fails when Paperclip rejects the API key (401), not just when /api/health is up", async () => {
+    const net = fakeNet({
+      "127.0.0.1:3100/api/health": () => Response.json({ ok: true }),
+      "127.0.0.1:3100/api/companies": () =>
+        Response.json({ error: "unauthorized" }, { status: 401 }),
+    });
+    const report = await doctor(net);
+    const paperclip = byId(report, "paperclip");
+    expect(paperclip.status).toBe("fail");
+    expect(paperclip.message).toMatch(/401|rejected|invalid/i);
+    expect(paperclip.fix).toMatch(/PAPERCLIP_API_KEY/);
+    expect(paperclip.message).not.toContain(PAPERCLIP_KEY);
+    expect(paperclip.fix).not.toContain(PAPERCLIP_KEY);
+    // Must hit an authenticated route; /api/health alone is not enough.
+    expect(net.calls).toContain("127.0.0.1:3100/api/companies");
+    expect(report.ok).toBe(false);
   });
 
   it("warns about a plain-http cloud runner on a public host", async () => {
@@ -267,6 +327,7 @@ describe("ebbgate doctor", () => {
     const statusLines = text.split("\n").filter((l) => /^(PASS|WARN|FAIL) /.test(l));
     expect(statusLines).toHaveLength(report.checks.length);
     expect(text).toMatch(/All required checks passed, 1 warning/);
+    expect(text).toContain("docs/troubleshooting.md");
 
     const out: string[] = [];
     const code = await runDoctorCommand(["--json"], {
@@ -280,6 +341,20 @@ describe("ebbgate doctor", () => {
     expect(code).toBe(0);
     const parsed = JSON.parse(out[0] ?? "") as DoctorReport;
     expect(parsed.ok).toBe(true);
-    expect(parsed.checks).toHaveLength(10);
+    expect(parsed.checks).toHaveLength(12);
+    expect(parsed.checks.map((c) => c.id)).toEqual([
+      "node",
+      "config",
+      "secrets",
+      "dispatcher",
+      "dispatcher-auth",
+      "heartbeat",
+      "runner",
+      "gateway",
+      "ollama",
+      "cloud",
+      "sqlite",
+      "paperclip",
+    ]);
   });
 });

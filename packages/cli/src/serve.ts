@@ -4,8 +4,10 @@ import type { AddressInfo } from "node:net";
 import { dirname, resolve } from "node:path";
 import {
   DEFAULT_GATEWAY_URL,
+  loadAgentRuntime,
   loadEnvFile,
   parseRunnerTimeoutMs,
+  runDaemon,
   startRunnerShim,
 } from "@ebbgate/agent";
 import { type EbbgateConfig, loadConfig } from "@ebbgate/core";
@@ -26,6 +28,8 @@ export interface ServeArgs {
   envFile?: string;
   /** Also run the runner shim in this process (one-machine setups). */
   withRunner?: boolean;
+  /** Also run the presence agent in this process (one-machine / Linux). */
+  withAgent?: boolean;
   /** OpenClaw gateway the in-process runner forwards to. */
   gateway?: string;
   /** Which node in ebbgate.yaml this machine is, when there are several. */
@@ -35,7 +39,7 @@ export interface ServeArgs {
 }
 
 export const SERVE_USAGE =
-  "usage: ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL] [--node ID]] [--json-logs]";
+  "usage: ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL]] [--with-agent] [--node ID] [--json-logs]";
 
 export function parseServeArgs(args: string[]): ServeArgs {
   const out: ServeArgs = {};
@@ -50,6 +54,7 @@ export function parseServeArgs(args: string[]): ServeArgs {
     if (a === "--config" || a === "-c") out.config = takeValue();
     else if (a === "--env" || a === "--env-file") out.envFile = takeValue();
     else if (a === "--with-runner") out.withRunner = true;
+    else if (a === "--with-agent") out.withAgent = true;
     else if (a === "--gateway") out.gateway = takeValue();
     else if (a === "--node") out.node = takeValue();
     else if (a === "--json-logs") out.jsonLogs = true;
@@ -146,8 +151,11 @@ export async function startServe(args: string[], opts: ServeOptions = {}): Promi
   } catch (err) {
     return fail(SERVE_EXIT.USAGE, `${(err as Error).message}\n${SERVE_USAGE}`);
   }
-  if ((parsed.gateway || parsed.node) && !parsed.withRunner) {
-    return fail(SERVE_EXIT.USAGE, `--gateway and --node need --with-runner\n${SERVE_USAGE}`);
+  if (parsed.gateway && !parsed.withRunner) {
+    return fail(SERVE_EXIT.USAGE, `--gateway needs --with-runner\n${SERVE_USAGE}`);
+  }
+  if (parsed.node && !parsed.withRunner && !parsed.withAgent) {
+    return fail(SERVE_EXIT.USAGE, `--node needs --with-runner or --with-agent\n${SERVE_USAGE}`);
   }
 
   let paths: ResolvedServe;
@@ -202,6 +210,39 @@ export async function startServe(args: string[], opts: ServeOptions = {}): Promi
   }
 
   const url = listenUrl(server);
+  let agent: { node: string; abort: AbortController; done: Promise<void> } | undefined;
+  if (parsed.withAgent) {
+    try {
+      const agentEnv: NodeJS.ProcessEnv = {
+        ...env,
+        // Heartbeats must reach this process, not a remote publicUrl.
+        EBBGATE_DISPATCHER_URL: url,
+        ...(parsed.node ? { EBBGATE_NODE: parsed.node } : {}),
+      };
+      const runtime = loadAgentRuntime(agentEnv, {
+        onWarning: (m) => write(`warning: ${m}`),
+      });
+      const abort = new AbortController();
+      const done = runDaemon({
+        config: runtime,
+        signal: abort.signal,
+        fetch: opts.fetch ?? fetch,
+        log: (msg, err) =>
+          write(err !== undefined ? `${msg}: ${(err as Error)?.message ?? String(err)}` : msg),
+      });
+      agent = { node: runtime.node, abort, done };
+    } catch (err) {
+      if (runner) {
+        await new Promise<void>((closed) => {
+          runner?.server.close(() => closed());
+          runner?.server.closeAllConnections();
+        });
+      }
+      await server.shutdown();
+      return fail(SERVE_EXIT.ERROR, `agent: ${(err as Error).message}`);
+    }
+  }
+
   write(`ebbgate dispatcher listening on ${url}`);
   write(`  config: ${paths.configPath}`);
   write(`  env:    ${paths.envFile ?? "(process environment only)"}`);
@@ -210,6 +251,9 @@ export async function startServe(args: string[], opts: ServeOptions = {}): Promi
     write(
       `  runner (node ${runner.plan.node}) listening on ${listenUrl(runner.server)} → ${runner.plan.gatewayUrl}`,
     );
+  }
+  if (agent) {
+    write(`  presence agent (node ${agent.node}) posting to ${url}/presence`);
   }
   for (const warning of server.warnings) write(`WARN ${warning}`);
   write("  stop with Ctrl-C");
@@ -228,15 +272,17 @@ export async function startServe(args: string[], opts: ServeOptions = {}): Promi
     const stop = (signal: NodeJS.Signals) => {
       for (const s of ["SIGINT", "SIGTERM"] as const) signals.off(s, stop);
       write(`ebbgate serve: ${signal} received, shutting down`);
-      // The dispatcher first: runs it is still draining may need the runner.
+      // Stop presence first, then the dispatcher (draining runs may need the runner).
+      if (agent) agent.abort.abort();
       const closeRunner = () =>
         new Promise<void>((closed) => {
           if (!runner) return closed();
           runner.server.close(() => closed());
           runner.server.closeAllConnections();
         });
-      server
-        .shutdown()
+      const waitAgent = () => (agent ? agent.done.catch(() => undefined) : Promise.resolve());
+      waitAgent()
+        .then(() => server.shutdown())
         .then(closeRunner)
         .then(
           () => settle(SERVE_EXIT.OK),
