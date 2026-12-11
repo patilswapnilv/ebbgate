@@ -213,16 +213,7 @@ Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
 
 ## Contributing
 
-```bash
-pnpm install
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
-```
-
-User-visible change? Add a changeset: `pnpm changeset`. Releases are published from the **Release** workflow (tag `v*` or manual run); see [`.changeset/README.md`](./.changeset/README.md).
-
-- One milestone-sized change at a time; keep `@ebbgate/core` free of I/O.
-- Never invent Paperclip API shapes — fixtures + `TODO(verify-paperclip)` if unsure.
-- No real secrets in git.
+Branch from `develop` and open your PR against `develop`. [`CONTRIBUTING.md`](./CONTRIBUTING.md) has the workflow, the checks CI runs, and how to record a change for the changelog; [`SECURITY.md`](./SECURITY.md) explains how to report a vulnerability privately; [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) applies everywhere in the project.
 
 ## Credits
 
