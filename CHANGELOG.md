@@ -26,6 +26,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - **`ebbgate serve --with-runner`** — dispatcher and runner shim in one process for one-machine setups, with a warning when no OpenClaw gateway answers; human-readable logs in a terminal, JSON when piped or with `--json-logs` (#35).
 - **`ebbgate task add "<text>"`** — submit a task the way Paperclip's `http` adapter does (secret from `./.env`, never argv) and print the routing decision and the outcome; `--agent`, `--label`, `--dispatcher` (#31).
 - **From-zero getting started guide** — `docs/getting-started.md` and a short README Prerequisites block: Node, Ollama, Paperclip (including how to get `PAPERCLIP_API_KEY` and point the `http` adapter at Ebbgate), and honest time estimates.
+- **Troubleshooting guide** — `docs/troubleshooting.md` lists each onboarding-audit §3 error string with its cause and fix; `ebbgate doctor` points at it when anything fails or warns (#40).
 - **Reproducible demo GIF** — `docs/demo.tape` (vhs) records `pnpm ebbgate demo` into `docs/demo.gif`; the README embeds it with alt text (#38).
 
 ### Fixed

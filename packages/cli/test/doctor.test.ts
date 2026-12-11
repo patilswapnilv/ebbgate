@@ -323,6 +323,7 @@ describe("ebbgate doctor", () => {
     const statusLines = text.split("\n").filter((l) => /^(PASS|WARN|FAIL) /.test(l));
     expect(statusLines).toHaveLength(report.checks.length);
     expect(text).toMatch(/All required checks passed, 1 warning/);
+    expect(text).toContain("docs/troubleshooting.md");
 
     const out: string[] = [];
     const code = await runDoctorCommand(["--json"], {

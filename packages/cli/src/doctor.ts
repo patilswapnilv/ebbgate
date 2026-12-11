@@ -18,7 +18,13 @@ const OPENCLAW_DOCS_URL = "https://docs.openclaw.ai/getting-started";
  * `ebbgate doctor`: one line per check, each with a fix. Read-only apart from
  * creating the database directory the dispatcher would create anyway. Never prints
  * a secret: messages name variables and files, not values.
+ * Fail/warn reports link to docs/troubleshooting.md (onboarding audit §3 strings).
  */
+
+/** Checkout-relative path; also linked as a GitHub blob for npx users. */
+export const TROUBLESHOOTING_DOC = "docs/troubleshooting.md";
+export const TROUBLESHOOTING_URL =
+  "https://github.com/patilswapnilv/ebbgate/blob/develop/docs/troubleshooting.md";
 
 export type CheckStatus = "pass" | "warn" | "fail";
 
@@ -702,6 +708,11 @@ export function formatDoctorReport(report: DoctorReport): string {
         ? `All required checks passed, ${warns} warning(s).`
         : "All checks passed.",
   );
+  if (fails > 0 || warns > 0) {
+    lines.push(
+      `See ${TROUBLESHOOTING_DOC} (${TROUBLESHOOTING_URL}) for cause and fix of each message.`,
+    );
+  }
   return lines.join("\n");
 }
 

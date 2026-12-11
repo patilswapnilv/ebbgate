@@ -26,12 +26,45 @@ describe("top-level README", () => {
     expect(readme).toContain("chmod 600 ~/.ebbgate/.env");
   });
 
+  it("points doctor failures at the troubleshooting page", () => {
+    expect(readme).toContain("./docs/troubleshooting.md");
+  });
+
   it("embeds the demo GIF with alt text and a vhs tape to regenerate it", () => {
     expect(existsSync(path("docs/demo.tape")), "docs/demo.tape").toBe(true);
     expect(read("docs/demo.tape")).toMatch(/Output\s+docs\/demo\.gif/);
     expect(readme).toMatch(/!\[[^\]]+\]\(\.\/docs\/demo\.gif\)/);
     expect(readme).toContain("./docs/demo.tape");
     expect(readme).toContain("CI= vhs docs/demo.tape");
+  });
+});
+
+describe("troubleshooting guide", () => {
+  const page = read("docs/troubleshooting.md");
+
+  it("quotes the onboarding-audit §3 error strings with cause and fix", () => {
+    for (const exact of [
+      "npm error 404 Not Found - GET https://registry.npmjs.org/ebbgate - Not found",
+      "Cannot read properties of undefined (reading 'trim')",
+      "Invalid Ebbgate config: - paperclip.apiKey: environment variable PAPERCLIP_API_KEY is not set",
+      '{"error":"local runner unreachable"}',
+      '{"error":"gateway unreachable"}',
+      "Endpoint probe returned HTTP 404",
+      "NODE_MODULE_VERSION 127",
+      "wakeAgent failed; will retry",
+      "set EBBGATE_NODE or write ~/.ebbgate/node (ebbgate agent install --node <id>)",
+    ]) {
+      expect(page).toContain(exact);
+    }
+    expect(page).toMatch(/\*\*Cause:\*\*/);
+    expect(page).toMatch(/\*\*Fix:\*\*/);
+  });
+
+  it("is linked from doctor output and getting-started", () => {
+    const doctor = read("packages/cli/src/doctor.ts");
+    expect(doctor).toContain("docs/troubleshooting.md");
+    expect(doctor).toContain("TROUBLESHOOTING_URL");
+    expect(read("docs/getting-started.md")).toContain("./troubleshooting.md");
   });
 });
 
