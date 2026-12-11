@@ -256,6 +256,17 @@ Matching is exact and case-insensitive. `http://127.0.0.1:8790` and `http://loca
 
 **Verified with Paperclip 2026.1207.0:** add the line to the instance's `.env` next to its `config.json` (by default `~/.paperclip/instances/default/.env`), then restart Paperclip (`npx paperclipai run`, or `paperclipai service restart` if you installed the service). After the restart, Paperclip's requests and its adapter probe reached the dispatcher. If a request still never lands, re-check the [environment variables reference](https://docs.paperclip.ing/reference/deploy/environment-variables/) and the [HTTP adapter](https://docs.paperclip.ing/reference/adapters/http/) "Private vs public endpoints" section.
 
+### One command: `ebbgate connect paperclip`
+
+With `ebbgate serve` running and a board `PAPERCLIP_API_KEY` in `.env`, from the same folder:
+
+```bash
+ebbgate connect paperclip --yes
+# optional: --company ID  --agent ID (patch instead of hire)  --name "Ebbgate Worker"
+```
+
+With consent it calls Paperclip's documented APIs only: `POST .../adapters/http/test-environment` (checks the private-origin allowlist / HEAD probe), `POST .../agent-hires` or `PATCH /api/agents/{id}`, then `POST .../issues` with `status: "todo"` assigned to that agent, and reports the routing decision from the dispatcher when one appears. If the API returns 403 or the probe shows the origin is not allowlisted, it prints the same manual steps as below instead of inventing other calls.
+
 ### Configure the adapter
 
 The documented config shape (from the HTTP adapter reference), pointed at Ebbgate:

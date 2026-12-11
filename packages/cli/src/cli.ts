@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { isEntrypoint, runAgentCli } from "@ebbgate/agent";
 import { runAdmit } from "./admit.js";
+import { runConnectPaperclip } from "./connect-paperclip.js";
 import { runDemoCommand } from "./demo.js";
 import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
@@ -61,6 +62,11 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "connect") {
+    process.exitCode = await runConnectPaperclip(argv.slice(1));
+    return;
+  }
+
   if (cmd === "task") {
     process.exitCode = await runTaskCommand(argv.slice(1));
     return;
@@ -104,6 +110,9 @@ Usage:
                                  check the setup; exit 1 on any failure
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
                                  admission probe (exit 0 admit, non-zero refuse)
+  ebbgate connect paperclip [--yes] [--company ID] [--agent ID] [--name NAME]
+                                 hire/patch the http agent, test-environment, sample issue
+                                 (prints manual steps if the API is not permitted)
   ebbgate agent install [--node ID] [--dispatcher URL]
                                  macOS launchd presence agent (uninstall|run);
                                  on Linux: agent run or serve --with-agent (docs);

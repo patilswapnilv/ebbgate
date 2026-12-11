@@ -116,7 +116,7 @@ It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; 
 
    **Linux** — no launchd installer in v0.1.0. Use `ebbgate serve --with-agent`, or run `ebbgate agent run` under your service manager (a sample systemd unit is in [Getting started → Linux presence](./docs/getting-started.md#linux-presence-mode-only)). Presence is **mode-only**: idle and battery collectors are macOS-only; set busy/available with `ebbgate busy on|off|auto`. `ebbgate status` prints `mode-only` on non-macOS.
 
-3. **Point Paperclip at it.** Set the agent's `http` adapter to the `/run` URL `ebbgate serve` printed (`http://127.0.0.1:8790/run` by default) with `Authorization: Bearer <EG_PAPERCLIP_SECRET from .env>`. Paperclip blocks loopback addresses until you allowlist them; the exact steps are in [Getting started → Point Paperclip's `http` adapter at Ebbgate](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
+3. **Point Paperclip at it.** Prefer `ebbgate connect paperclip --yes` (allowlist check via test-environment, hire/patch the `http` agent, sample issue). Or configure the adapter by hand: set it to the `/run` URL `ebbgate serve` printed (`http://127.0.0.1:8790/run` by default) with `Authorization: Bearer <EG_PAPERCLIP_SECRET from .env>`. Paperclip blocks loopback addresses until you allowlist them; details in [Getting started → Point Paperclip's `http` adapter at Ebbgate](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
 
 4. **Run `ebbgate doctor` again**: all PASS.
 
