@@ -180,7 +180,48 @@ ebbgate task add "summarise my notes"             # --agent ID, --label L (repea
 
 It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` lets you try `match.label` rules locally; real Paperclip does not send labels.
 
-The Quickstart then has you install the presence agent on a **Mac** (`ebbgate agent install`, launchd; by default it reports to `server.publicUrl` from `ebbgate.yaml`). On **Linux**, there is no launchd installer yet — run `ebbgate agent run` under your own process manager (full systemd install is post-release). Then point Paperclip at Ebbgate. The next section is that last step in more detail.
+The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, or `ebbgate serve --with-agent` / `ebbgate agent run` on Linux — see [Linux presence](#linux-presence-mode-only)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
+
+## Linux presence (mode-only)
+
+v0.1.0 ships basic Linux presence without a full systemd installer (that is post-release). You can still keep a node online from Linux:
+
+1. **One process:** from the folder with `ebbgate.yaml` and `.env`:
+
+   ```bash
+   ebbgate serve --with-agent                 # dispatcher + presence
+   ebbgate serve --with-runner --with-agent   # + runner shim on one machine
+   ```
+
+   A one-node config (the `init` default) needs no `--node`. With several nodes, pass `--node <id>`.
+
+2. **Separate presence process:** `ebbgate agent run` infers the node from a one-node config (or uses `EBBGATE_NODE` / `--node` via the install-time env). Point it at the dispatcher with `EBBGATE_DISPATCHER_URL` (default `http://127.0.0.1:8790`).
+
+3. **Under systemd (manual):** there is no `agent install --systemd` yet. Drop a user unit that runs the same command, for example `~/.config/systemd/user/ebbgate-agent.service`:
+
+   ```ini
+   [Unit]
+   Description=Ebbgate presence agent
+   After=network-online.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=%h/ebbgate-site
+   Environment=EBBGATE_CONFIG=%h/ebbgate-site/ebbgate.yaml
+   Environment=EBBGATE_ENV_FILE=%h/ebbgate-site/.env
+   # Optional when ebbgate.yaml has several nodes:
+   # Environment=EBBGATE_NODE=mini
+   ExecStart=/usr/bin/env ebbgate agent run
+   Restart=on-failure
+   RestartSec=5
+
+   [Install]
+   WantedBy=default.target
+   ```
+
+   Then: `systemctl --user daemon-reload && systemctl --user enable --now ebbgate-agent.service`. Use a stable `ebbgate` on `PATH` (`npm i -g ebbgate`, or the absolute path to `packages/cli/dist/cli.js`).
+
+**Mode-only:** idle and battery collectors are macOS-only. On Linux, `ebbgate status` prints `collectors: mode-only`. Heartbeats still mark the node online; use `ebbgate busy on|off|auto` to force busy or available. Full Linux collectors and a systemd installer are tracked as post-release N2.
 
 ## Point Paperclip's `http` adapter at Ebbgate
 
