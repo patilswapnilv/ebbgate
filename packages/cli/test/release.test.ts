@@ -26,6 +26,23 @@ describe("release metadata", () => {
   });
 });
 
+describe("release workflow OIDC trusted publishing", () => {
+  it("requests id-token write and does not use NPM_TOKEN", () => {
+    expect(releaseYml).toMatch(/id-token:\s*write/);
+    // YAML keys / secret refs only — comments may mention these names.
+    expect(releaseYml).not.toMatch(/\$\{\{\s*secrets\.NPM_TOKEN\s*\}\}/);
+    expect(releaseYml).not.toMatch(/^\s*NODE_AUTH_TOKEN\s*:/m);
+  });
+
+  it("publishes without registry-url auth that would suppress OIDC", () => {
+    // verify matrix may use registry-url for dry-run; publish job must not.
+    const publish = releaseYml.split(/\n\s*publish:\s*\n/, 2)[1] ?? "";
+    expect(publish).not.toMatch(/^\s*registry-url\s*:/m);
+    expect(releaseYml).toMatch(/npm@\^11\.5\.1/);
+    expect(releaseYml).toMatch(/NPM_CONFIG_PROVENANCE:\s*"true"/);
+  });
+});
+
 // Pre-release guard: packages/cli already says 0.1.0, so any pending changeset would
 // make `pnpm version-packages` publish 0.1.1 or 0.2.0 as the first release (decision
 // D4). Delete this block once v0.1.0 is tagged; changesets are used from then on.
