@@ -16,7 +16,7 @@ npx ebbgate demo
 
 A presence-aware **task dispatcher** for AI agents orchestrated by [Paperclip](https://paperclip.ing).
 
-> **Status: v0.1.0, early.** `npx ebbgate demo` works once the package is published to npm; until then run it from a checkout with `pnpm install && pnpm build && pnpm ebbgate demo`. The Paperclip integration is built against documented adapter shapes; spots still to confirm against a live Paperclip are marked `TODO(verify-paperclip)`.
+> **Status: v0.1.0, early.** `npx ebbgate demo` works once the package is published to npm; until then run it from a checkout with `pnpm install && pnpm build && pnpm ebbgate demo`. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`.
 
 ## Why
 
@@ -33,6 +33,8 @@ Presence agent (Mac) ──► Dispatcher ──► local / cloud / defer
                               ▲
 Paperclip http adapter ───────┘
 ```
+
+Ebbgate decides where a task runs; it doesn't run agents or call models. A local run goes Paperclip → Ebbgate → runner shim (`ebbgate runner`) → your agent runtime (OpenClaw, or any runtime that accepts Paperclip's `http` adapter body) → models (Ollama, LiteLLM). You need that agent runtime on each node. See [What actually runs a task](./docs/architecture.md#what-actually-runs-a-task).
 
 | Task                | available          | busy      | offline   |
 | ------------------- | ------------------ | --------- | --------- |
@@ -105,7 +107,7 @@ It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; 
    ebbgate runner          # local runner shim on :8787 (separate terminal)
    ```
 
-   It reports to the dispatcher at `server.publicUrl` from `ebbgate.yaml` by default (override with `--dispatcher URL`). `ebbgate agent uninstall` removes it.
+   It reports to the dispatcher at `server.publicUrl` from `ebbgate.yaml` by default (override with `--dispatcher URL`). `ebbgate agent uninstall` removes it. Optional menu bar toggle: the npm package ships the SwiftBar plugin; see [SwiftBar](./docs/explainability.md#swiftbar).
 
 3. **Point Paperclip at it.** Set the agent's `http` adapter to the `/run` URL `ebbgate serve` printed (`http://127.0.0.1:8790/run` by default) with `Authorization: Bearer <EG_PAPERCLIP_SECRET from .env>`. Paperclip blocks loopback addresses until you allowlist them; the exact steps are in [Getting started → Point Paperclip's `http` adapter at Ebbgate](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
 
@@ -213,16 +215,7 @@ Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
 
 ## Contributing
 
-```bash
-pnpm install
-pnpm lint && pnpm typecheck && pnpm test && pnpm build
-```
-
-Branch from `develop` and open your PR against `develop`. User-visible change? Until `v0.1.0` is tagged, add a line to the `[0.1.0]` section of [`CHANGELOG.md`](./CHANGELOG.md) instead of a changeset; after that, use `pnpm changeset`. Releases are published from the **Release** workflow (tag `v*` or manual run); see [`.changeset/README.md`](./.changeset/README.md).
-
-- One milestone-sized change at a time; keep `@ebbgate/core` free of I/O.
-- Never invent Paperclip API shapes — fixtures + `TODO(verify-paperclip)` if unsure.
-- No real secrets in git.
+Branch from `develop` and open your PR against `develop`. [`CONTRIBUTING.md`](./CONTRIBUTING.md) has the workflow, the checks CI runs, and how to record a change for the changelog; [`SECURITY.md`](./SECURITY.md) explains how to report a vulnerability privately; [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) applies everywhere in the project.
 
 ## Credits
 

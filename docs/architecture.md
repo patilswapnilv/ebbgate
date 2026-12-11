@@ -11,6 +11,28 @@ Ebbgate sits between [Paperclip](https://paperclip.ing) and your agent runtimes.
   Presence agent (Mac) ──POST /presence──► Dispatcher
 ```
 
+## What actually runs a task
+
+Ebbgate decides **where** a task runs. It does not run agents and it does not call models. A local run goes through four hops, and Ebbgate owns only the first two:
+
+```
+Paperclip ──POST /run──► Ebbgate dispatcher ──► runner shim ──► agent runtime ──► models
+(issue, wake)            (:8790, policy)        (`ebbgate runner`,  (OpenClaw gateway,   (Ollama, LM Studio,
+                                                 :8787 on the node)  :18789/paperclip,    or LiteLLM aliases
+                                                                     or any http runtime) such as private-fast)
+```
+
+| Hop           | What it is                                                                                                                                 | Who provides it                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Dispatcher    | Receives Paperclip's wake, applies the policy, forwards the unchanged body or defers it.                                                   | Ebbgate (`ebbgate serve`)                                                       |
+| Runner shim   | One stable endpoint per node (`nodes.<id>.runner`, default `http://127.0.0.1:8787`). Forwards to the node's agent runtime.                 | Ebbgate (`ebbgate runner`)                                                      |
+| Agent runtime | Does the work: reads the wake, calls models and tools, reports back to Paperclip. Set with `EBBGATE_GATEWAY_URL`.                          | You: OpenClaw, or another runtime that accepts Paperclip's `http` adapter body. |
+| Models        | The LLMs the runtime calls. `ebbgate init` can install Ollama and pull a model, and writes `litellm.config.yaml` with local-first aliases. | Ollama / LM Studio / LiteLLM                                                    |
+
+So a real setup needs an agent runtime on each node; without one the runner shim answers `502 {"error":"gateway unreachable"}` and Paperclip records the run as failed. The default gateway path (`/paperclip`) is still `TODO(verify-paperclip)`. Ebbgate talks to Ollama only to set it up (`ebbgate init` can install it and pull a model) and to report which models are installed and loaded (presence reports and `ebbgate doctor`). It never sends a prompt there.
+
+A cloud run skips the runner shim: the dispatcher forwards the body straight to `cloud.runner`, which is another agent runtime you host. Only `ebbgate demo` (and the planned `ebbgate try` playground) include stand-in runners, so you can see routing without any of this installed.
+
 ## Packages
 
 | Package                    | Role                                                                                                                                             |

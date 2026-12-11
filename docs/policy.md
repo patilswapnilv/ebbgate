@@ -33,3 +33,5 @@ Unknown agents resolve to `private` (fail closed).
 ## Annotated example
 
 See [`ebbgate.example.yaml`](../ebbgate.example.yaml). Match on `tier` and/or `label`. Set `notify: true` on a rule to fire the notifier when that rule defers.
+
+**Known limitation: label rules don't match real Paperclip wakes.** A `label` rule matches labels in the wake body (`context.labels`), but Paperclip (verified with 2026.1207.0) does not send an issue's labels in its `http` adapter wakes. So against a real Paperclip, `match: { label: … }` never matches, and those tasks fall through to the tier rules. Unknown agents are private, so this never sends private work to the cloud. Put work that must stay local on a `private` agent instead of relying on a label. Fetching labels from the issue API is planned for after 0.1.0.
