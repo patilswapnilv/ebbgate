@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { parse as parseYaml } from "yaml";
 import {
   type AgentLocalFile,
+  inferNodeId,
   readAgentLocalFile,
   resolveConfigPath,
   resolveEnvFile,
@@ -24,6 +25,8 @@ import {
   LAUNCH_AGENT_LABEL,
   LAUNCH_AGENT_PLIST,
 } from "./paths.js";
+
+export { inferNodeId };
 
 const execFileAsync = promisify(execFile);
 
@@ -51,26 +54,6 @@ export interface InstallOptions {
   uid?: number;
   /** Defaults to process.platform; install refuses anything but darwin. */
   platform?: NodeJS.Platform;
-}
-
-/**
- * The node id to install when --node is not given: the only node in the config.
- * Reads node ids only, no secrets and no env interpolation.
- */
-export function inferNodeId(configPath: string): string {
-  let ids: string[] = [];
-  try {
-    const raw = parseYaml(readFileSync(configPath, "utf8")) as { nodes?: Record<string, unknown> };
-    ids = raw?.nodes && typeof raw.nodes === "object" ? Object.keys(raw.nodes) : [];
-  } catch {
-    // reported below
-  }
-  if (ids.length === 1 && ids[0]) return ids[0];
-  throw new Error(
-    ids.length === 0
-      ? `no nodes in ${configPath}; run \`ebbgate init\` or pass --node <id>`
-      : `${configPath} has several nodes (${ids.join(", ")}); pass --node <id>`,
-  );
 }
 
 /**
@@ -293,7 +276,7 @@ export async function installAgent(
   preflightCredentials(opts.node, settings, env);
   if ((opts.platform ?? process.platform) !== "darwin") {
     throw new Error(
-      "ebbgate agent install sets up a macOS launchd agent; on other systems run `ebbgate agent run` under your service manager",
+      "ebbgate agent install sets up a macOS launchd agent; on other systems run `ebbgate agent run` or `ebbgate serve --with-agent` (see docs for a systemd unit)",
     );
   }
 

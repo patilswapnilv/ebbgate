@@ -381,7 +381,10 @@ function checkHeartbeat(ctx: Context, nodes?: NodeStatusLite[]): CheckResult {
     title,
     status: "warn",
     message: `${problems.join("; ")} (offline after ${maxAge}s)`,
-    fix: `on that Mac: \`ebbgate agent install --node ${first}\`, then \`ebbgate status\``,
+    fix:
+      process.platform === "darwin"
+        ? `on that Mac: \`ebbgate agent install --node ${first}\`, then \`ebbgate status\``
+        : `on that machine: \`ebbgate serve --with-agent\` (or \`ebbgate agent run\`) with --node ${first} if needed; on Linux presence is mode-only`,
   };
 }
 

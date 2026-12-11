@@ -99,17 +99,21 @@ It also checks dispatcher auth and the Paperclip key. Add `--json` for scripts; 
 
    It prints the URL it listens on and the `/run` URL for Paperclip. Use `--config PATH` / `--env PATH` for files elsewhere. Logs are human-readable in a terminal and pino JSON when piped or with `--json-logs`.
 
-   **Everything on one machine?** `npx ebbgate serve --with-runner` also runs the runner shim in the same process, on the address of the node's `runner` URL, forwarding to the local OpenClaw gateway (`--gateway URL`, default `http://127.0.0.1:18789/paperclip`). It warns when no gateway answers there, because local runs fail with 502 until one does. Then skip `ebbgate runner` below.
+   **Everything on one machine?** `npx ebbgate serve --with-runner` also runs the runner shim in the same process, on the address of the node's `runner` URL, forwarding to the local OpenClaw gateway (`--gateway URL`, default `http://127.0.0.1:18789/paperclip`). It warns when no gateway answers there, because local runs fail with 502 until one does. Then skip `ebbgate runner` below. Add `--with-agent` to post presence from the same process (any OS; on Linux presence is mode-only — see [Linux presence](./docs/getting-started.md#linux-presence-mode-only)).
 
-2. **Install the presence agent on your Mac**, from the same folder. It's one command and runs under launchd:
+2. **Start the presence agent**, from the same folder:
+
+   **macOS** — one command under launchd:
 
    ```bash
    npm i -g ebbgate        # a stable path for launchd (npx's cache can be cleared)
    ebbgate agent install   # --node <id> only if ebbgate.yaml has several nodes
-   ebbgate runner          # local runner shim on :8787 (separate terminal)
+   ebbgate runner          # local runner shim on :8787 (separate terminal; skip if --with-runner)
    ```
 
    It reports to the dispatcher at `server.publicUrl` from `ebbgate.yaml` by default (override with `--dispatcher URL`). `ebbgate agent uninstall` removes it. Optional menu bar toggle: the npm package ships the SwiftBar plugin; see [SwiftBar](./docs/explainability.md#swiftbar).
+
+   **Linux** — no launchd installer in v0.1.0. Use `ebbgate serve --with-agent`, or run `ebbgate agent run` under your service manager (a sample systemd unit is in [Getting started → Linux presence](./docs/getting-started.md#linux-presence-mode-only)). Presence is **mode-only**: idle and battery collectors are macOS-only; set busy/available with `ebbgate busy on|off|auto`. `ebbgate status` prints `mode-only` on non-macOS.
 
 3. **Point Paperclip at it.** Set the agent's `http` adapter to the `/run` URL `ebbgate serve` printed (`http://127.0.0.1:8790/run` by default) with `Authorization: Bearer <EG_PAPERCLIP_SECRET from .env>`. Paperclip blocks loopback addresses until you allowlist them; the exact steps are in [Getting started → Point Paperclip's `http` adapter at Ebbgate](./docs/getting-started.md#point-paperclips-http-adapter-at-ebbgate).
 
@@ -202,16 +206,16 @@ Auth, redaction, and invariants: [`docs/security.md`](./docs/security.md).
 
 ## Roadmap
 
-| Milestone                    | Status                                                                                                                        |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| M1 Core + policy             | done                                                                                                                          |
-| M2 Dispatcher                | done                                                                                                                          |
-| M3 Presence agent + SwiftBar | done                                                                                                                          |
-| M4 Init + compose            | done                                                                                                                          |
-| M5 Docs + `EG_DEMO`          | done                                                                                                                          |
-| v0.1.0                       | In preparation on `develop`: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package `ebbgate` (not published yet) |
-| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                                                          |
-| Later                        | Full Linux presence (service install, idle detection), Windows agent, menu-bar app, multi-user auth, more orchestrators       |
+| Milestone                    | Status                                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| M1 Core + policy             | done                                                                                                                               |
+| M2 Dispatcher                | done                                                                                                                               |
+| M3 Presence agent + SwiftBar | done                                                                                                                               |
+| M4 Init + compose            | done                                                                                                                               |
+| M5 Docs + `EG_DEMO`          | done                                                                                                                               |
+| v0.1.0                       | In preparation on `develop`: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package `ebbgate` (not published yet)      |
+| Next                         | Paperclip plugin for held runs, run context for admission (upstream)                                                               |
+| Later                        | Full Linux presence (systemd installer, idle/battery collectors), Windows agent, menu-bar app, multi-user auth, more orchestrators |
 
 Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
 

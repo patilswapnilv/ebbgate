@@ -191,7 +191,11 @@ describe("ebbgate doctor", () => {
     const hb = byId(await doctor(stale), "heartbeat");
     expect(hb.status).toBe("warn");
     expect(hb.message).toMatch(/mini: last seen 600s ago/);
-    expect(hb.fix).toContain("ebbgate agent install --node mini");
+    expect(hb.fix).toMatch(
+      process.platform === "darwin"
+        ? /ebbgate agent install --node mini/
+        : /ebbgate serve --with-agent|ebbgate agent run/,
+    );
 
     const never = fakeNet({ "127.0.0.1:8790/status": () => Response.json({ nodes: [] }) });
     expect(byId(await doctor(never), "heartbeat").message).toMatch(/mini: never reported/);

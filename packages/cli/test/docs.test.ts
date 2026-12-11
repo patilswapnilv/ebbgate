@@ -21,6 +21,14 @@ describe("top-level README", () => {
     expect(readme).toMatch(/mode 600/);
   });
 
+  it("documents Linux mode-only presence and serve --with-agent", () => {
+    expect(readme).toContain("serve --with-agent");
+    expect(readme).toMatch(/mode-only/);
+    expect(read("docs/getting-started.md")).toMatch(/Linux presence \(mode-only\)/);
+    expect(read("docs/getting-started.md")).toContain("systemd");
+    expect(read("docs/getting-started.md")).toContain("ebbgate agent run");
+  });
+
   it("gives nodes only their own token through an env file", () => {
     expect(readme).toContain("--env-file ~/.ebbgate/.env");
     expect(readme).toContain("chmod 600 ~/.ebbgate/.env");

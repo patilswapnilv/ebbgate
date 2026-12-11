@@ -78,14 +78,14 @@ describe("serve flags", () => {
     ).toEqual({ withRunner: true, gateway: "http://gw/x", node: "mini", jsonLogs: true });
   });
 
-  it("rejects --gateway or --node without --with-runner", async () => {
+  it("rejects --gateway without --with-runner", async () => {
     const lines: string[] = [];
     const h = await startServe(["--gateway", "http://gw"], {
       env: {},
       write: (l) => lines.push(l),
     });
     expect(h.code).toBe(SERVE_EXIT.USAGE);
-    expect(lines.join("\n")).toMatch(/need --with-runner/);
+    expect(lines.join("\n")).toMatch(/--gateway needs --with-runner/);
   });
 });
 

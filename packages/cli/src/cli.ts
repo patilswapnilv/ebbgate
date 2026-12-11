@@ -95,16 +95,18 @@ Usage:
                [--paperclip-url URL] [--model NAME] [--no-ollama]
                                  write ebbgate.yaml + .env (secrets, mode 600); offers to
                                  install Ollama and pull a small model (--yes accepts)
-  ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL] [--node ID]]
-               [--json-logs]
+  ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL]]
+               [--with-agent] [--node ID] [--json-logs]
                                  run the dispatcher here (loads ./ebbgate.yaml + ./.env);
-                                 --with-runner also runs the runner shim (one machine)
+                                 --with-runner also runs the runner shim (one machine);
+                                 --with-agent also runs presence in-process (any OS)
   ebbgate doctor [--json] [--config PATH]
                                  check the setup; exit 1 on any failure
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
                                  admission probe (exit 0 admit, non-zero refuse)
   ebbgate agent install [--node ID] [--dispatcher URL]
                                  macOS launchd presence agent (uninstall|run);
+                                 on Linux: agent run or serve --with-agent (docs);
                                  dispatcher defaults to server.publicUrl in ebbgate.yaml
   ebbgate task add "<text>" [--agent ID] [--label L]... [--dispatcher URL] [--env PATH]
                                  submit a task like Paperclip would (secret from ./.env);
