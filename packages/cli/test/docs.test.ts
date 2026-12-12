@@ -62,7 +62,7 @@ describe("top-level README", () => {
     expect(readme).toMatch(/\| Piece/);
     expect(readme).toMatch(/Presence agent/);
     expect(readme).toMatch(/SwiftBar/);
-    expect(readme).toMatch(/\*\*Status: v0\.1\.1 is on npm\.\*\*/);
+    expect(readme).toMatch(/\*\*Status: v0\.1\.2 is on npm\.\*\*/);
     expect(readme).toContain("https://img.shields.io/npm/v/ebbgate.svg");
     expect(readme).toContain("https://patilswapnilv.github.io/ebbgate/");
     expect(readme).toContain("npx ebbgate demo");
@@ -113,13 +113,13 @@ describe("contributor guidance", () => {
     expect(JSON.parse(read(".changeset/config.json")).baseBranch).toBe("develop");
   });
 
-  it("does not claim v0.1.0 is unreleased (#25, #43)", () => {
+  it("does not claim the package is unreleased (#25, #43)", () => {
     for (const path of ["AGENTS.md", ".cursor/rules/ebbgate.mdc"]) {
       const text = read(path);
       expect(text, path).not.toMatch(/not tagged or published/);
       expect(text, path).not.toMatch(/in preparation \(not tagged/);
       expect(text, path).not.toMatch(/not published to npm yet/);
-      expect(text, path).toMatch(/0\.1\.0.*(?:published|on npm)/i);
+      expect(text, path).toMatch(/ebbgate@0\.1\.\d+.*(?:published|on npm)/i);
       expect(text, path).toContain("develop");
     }
     expect(read("AGENTS.md")).toMatch(/default branch is `develop`/);

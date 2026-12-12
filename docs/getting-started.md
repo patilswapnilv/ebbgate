@@ -157,7 +157,7 @@ Never commit `.env`. `init` sets the file to mode 600.
 
 ### 4. Ebbgate — ~5–10 minutes · macOS / Linux (presence agent: **macOS**)
 
-Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Ebbgate **v0.1.0** is on npm (**macOS / Linux**):
+Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Ebbgate **v0.1.2** is on npm (**macOS / Linux**):
 
 ```bash
 mkdir -p ~/ebbgate-site && cd ~/ebbgate-site

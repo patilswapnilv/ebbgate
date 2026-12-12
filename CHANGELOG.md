@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-12
+
+Built-in SQLite: the deferred queue uses Node's `node:sqlite`, so plain `npx ebbgate` works on npm 12 without install scripts or ABI rebuilds.
+
+### Changed
+
+- **Replace `better-sqlite3` with Node's built-in `node:sqlite`** — thin sync facade over `DatabaseSync` in `packages/dispatcher/src/db/` (prepare / exec / close, pragma, nested transactions, WAL + `synchronous=FULL` + `busy_timeout`); drop the native addon and its types from dispatcher + CLI; no install scripts or Node ABI rebuilds for `npx` on npm 11 and npm 12+ (#58, #107).
+- **Node 22 ExperimentalWarning** for `node:sqlite` is suppressed at load so CLI stderr stays clean on Node 22 and 24.
+- **Docs / engines** — getting started and troubleshooting describe the built-in path; engines stay `^22.16.0 || >=24` (the versions that ship `node:sqlite`).
+
 ## [0.1.1] - 2026-12-12
 
 npm package polish: Homepage points at the docs site, and the packaged README is clearer for npmjs.com visitors.
@@ -80,5 +90,6 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - `ebbgate admit` is experimental: it targets an unmerged Paperclip PR (paperclipai/paperclip#17402), and Paperclip passes no run context to admission commands yet.
 - The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (labels, wake idempotency, the OpenClaw path, nested `headers.Authorization` `secret_ref` resolution on wakes) are untested. Paperclip sends no issue labels, so `match.label` rules never match a real wake (#26).
 
+[0.1.2]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.2
 [0.1.1]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.1
 [0.1.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.0
