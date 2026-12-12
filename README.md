@@ -48,7 +48,7 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 | Presence agent (`ebbgate agent install`)       | yes   | `agent run` only (no launchd) | not a v0.1 goal |
 | SwiftBar menu-bar plugin                       | yes   | —                             | —               |
 
-> **Status: v0.1.1 is on npm.** Run `npx ebbgate demo` or `npx ebbgate try` with no checkout. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+> **Status: v0.1.2 is on npm.** Run `npx ebbgate demo` or `npx ebbgate try` with no checkout (built-in `node:sqlite`, no native install scripts). The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 ## Why
 
@@ -206,6 +206,7 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 | M1–M5     | done                                                                                                                            |
 | v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate) |
 | v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                     |
+| v0.1.2    | Built-in `node:sqlite` deferred queue (no `better-sqlite3` / install scripts); plain `npx` on npm 12                            |
 | Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                            |
 | Later     | Full Linux presence, Windows agent, menu-bar app, multi-user auth, more orchestrators                                           |
 
