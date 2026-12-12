@@ -34,7 +34,7 @@ Windows/Linux presence agents, native menu-bar app, web dashboard, multi-user/au
 - Node.js 22, TypeScript (strict), ESM
 - pnpm workspaces, changesets
 - Hono (HTTP), zod (schemas), yaml (config parsing)
-- better-sqlite3 (deferred queue + run state)
+- node:sqlite (deferred queue + run state; Node built-in, no native install scripts)
 - pino (logging, with redaction)
 - vitest (tests), tsup (builds)
 - biome (lint + format)
