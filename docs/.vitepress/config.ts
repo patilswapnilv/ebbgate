@@ -41,7 +41,7 @@ function rewriteRepoRootLinks(md: {
 export default defineConfig({
   title: "Ebbgate",
   description:
-    "Presence-aware task handover for AI agents: local when your machine is on, cloud when it's not, private work waits at the gate.",
+    "Presence-aware task handover for AI agents — and, in v0.2.0, hardware-aware multi-model routing: local when you are on and capable, cloud when you are not, private work waits at the gate.",
   base: "/ebbgate/",
   cleanUrls: true,
   lastUpdated: true,
@@ -56,6 +56,7 @@ export default defineConfig({
     nav: [
       { text: "Get started", link: "/getting-started" },
       { text: "Architecture", link: "/architecture" },
+      { text: "Two-axis routing", link: "/two-axis-routing" },
       { text: "GitHub", link: "https://github.com/patilswapnilv/ebbgate" },
     ],
     sidebar: [
@@ -75,6 +76,16 @@ export default defineConfig({
           { text: "Privacy guarantee", link: "/privacy-guarantee" },
           { text: "Explainability", link: "/explainability" },
           { text: "Durable queue", link: "/durable-queue" },
+        ],
+      },
+      {
+        text: "v0.2.0 (proposed)",
+        items: [
+          { text: "Two-axis routing spec", link: "/two-axis-routing" },
+          {
+            text: "Orchestra example",
+            link: "https://github.com/patilswapnilv/ebbgate/tree/develop/examples/orchestra",
+          },
         ],
       },
       {

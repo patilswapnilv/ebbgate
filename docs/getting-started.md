@@ -6,6 +6,8 @@ This is the from-zero path: a machine with none of the stack installed, through 
 
 If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. `npx ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**. Hosted docs: [https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/).
 
+This page is the **`v0.1.x` (presence-only)** install path. For the proposed **`v0.2.0` two-axis** design (intensity × capability), see [Two-axis routing](./two-axis-routing.md); from a clone you can preview it with `node examples/orchestra/orchestra.mjs` (simulated runners, no Paperclip).
+
 ```bash
 # playground: real dispatcher on loopback; submit a task with the printed next command
 npx ebbgate try
