@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import Database from "better-sqlite3";
-import { describeNativeLoadError, NativeModuleError } from "./native.js";
+import { type Db, openSqlite } from "./database.js";
 
-export type Db = Database.Database;
+export type { Db, RunResult, Statement, TransactionFn } from "./database.js";
+export { openSqlite, SqliteDb } from "./database.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -27,18 +27,10 @@ export function findMigrationsDir(candidates = MIGRATION_DIR_CANDIDATES): string
 
 /**
  * Open (or create) the SQLite database and apply pending SQL migrations.
- * Pass `:memory:` for tests.
+ * Pass `:memory:` for tests. Uses Node's built-in `node:sqlite` (no native addon).
  */
 export function openDb(path: string): Db {
-  let db: Db;
-  try {
-    db = new Database(path);
-  } catch (err) {
-    // better-sqlite3 loads its native addon here, on first use.
-    const friendly = describeNativeLoadError(err);
-    if (friendly) throw new NativeModuleError(friendly, { cause: err });
-    throw err;
-  }
+  const db = openSqlite(path, BUSY_TIMEOUT_MS);
   configureDb(db);
   migrate(db, findMigrationsDir());
   return db;

@@ -22,26 +22,17 @@ From a checkout instead: `git clone https://github.com/patilswapnilv/ebbgate.git
 
 ---
 
-### `the SQLite module (better-sqlite3) was built for a different Node.js version (NODE_MODULE_VERSION …)`
+### `npm warn install-scripts: better-sqlite3 …` / ABI `NODE_MODULE_VERSION` errors (pre-`node:sqlite`)
 
-Raw form the audit also saw (before the friendly wrapper):
+Raw form the v0.1.0 onboarding audit also saw:
 
 ```text
 better_sqlite3.node was compiled against a different Node.js version using NODE_MODULE_VERSION 127. This version of Node.js requires NODE_MODULE_VERSION 137.
 ```
 
-**Cause:** better-sqlite3’s native addon was built under one Node ABI and loaded under another (nvm switch, or a stale `npx` cache). Audit F11 / B6.
+**Cause:** Older `ebbgate` releases depended on the native `better-sqlite3` addon. npm 12 blocks install scripts by default (so the addon never builds), and switching Node majors could leave a stale ABI in the `npx` cache (audit F11 / B6). Current Ebbgate uses Node's built-in `node:sqlite` instead — no install scripts, no rebuild.
 
-**Fix:** Use the command the one-line error prints, for example:
-
-| How you run Ebbgate       | Rebuild                                                                |
-| ------------------------- | ---------------------------------------------------------------------- |
-| Checkout (`pnpm`)         | `pnpm -r rebuild better-sqlite3`                                       |
-| Global `npm i -g ebbgate` | `npm install -g ebbgate`                                               |
-| `npx ebbgate …`           | `rm -rf "$(npm config get cache)/_npx"` then run the npx command again |
-| Other npm install         | `npm rebuild better-sqlite3`                                           |
-
-Prefer one Node major (Paperclip needs 24.11+) for both tools so you do not keep rebuilding.
+**Fix:** Upgrade to a release that includes the `node:sqlite` migration (`npx ebbgate@latest …`). Prefer one Node major (Paperclip needs 24.11+) for Ebbgate and Paperclip together. If you are still on a pre-migration build and see `NODE_MODULE_VERSION`, clear the npx cache (`rm -rf "$(npm config get cache)/_npx"`) only after upgrading; rebuilds of `better-sqlite3` are no longer part of the supported path.
 
 ---
 
@@ -276,6 +267,6 @@ ebbgate serve --with-runner --gateway "$EBBGATE_GATEWAY_URL"
 | `ollama`          | `not reachable` / `is not pulled`                  | doctor     |
 | `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable   | doctor     |
 | `sqlite`          | `is not writable` / `not a SQLite database`        | —          |
-| (native startup)  | `NODE_MODULE_VERSION` / better-sqlite3             | npm        |
+| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)    | npm        |
 | (serve WARN)      | `PAPERCLIP_API_KEY is not set`                     | serve      |
 | (HTTP 502)        | `local runner unreachable` / `gateway unreachable` | local runs |

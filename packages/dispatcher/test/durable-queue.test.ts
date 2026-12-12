@@ -2,10 +2,16 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EbbgateConfig } from "@ebbgate/core";
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { configureDb, type Db, findMigrationsDir, migrate, openDb } from "../src/db/index.js";
+import {
+  configureDb,
+  type Db,
+  findMigrationsDir,
+  migrate,
+  openDb,
+  openSqlite,
+} from "../src/db/index.js";
 import { runMain } from "../src/index.js";
 import { createLogger } from "../src/logger.js";
 import type { PaperclipClient } from "../src/paperclip/types.js";
@@ -129,7 +135,7 @@ describe("SQLite durability settings and migration 005", () => {
     for (const f of readdirSync(all).filter((f) => f < "005")) {
       copyFileSync(join(all, f), join(oldDir, f));
     }
-    const old = new Database(file);
+    const old = openSqlite(file, 5_000);
     configureDb(old);
     migrate(old, oldDir);
     const ins = old.prepare(

@@ -25,7 +25,7 @@
     "url": "https://github.com/patilswapnilv/ebbgate/issues"
   },
   "engines": {
-    "node": ">=22"
+    "node": "^22.16.0 || >=24.0.0"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -53,13 +53,12 @@
     ]
   },
   "scripts": {
-    "build": "tsup src/index.ts src/cli.ts --format esm --clean --no-splitting && tsc -p tsconfig.build.json && mkdir -p dist/migrations && cp ../dispatcher/src/db/migrations/*.sql dist/migrations/",
+    "build": "tsup --no-splitting && tsc -p tsconfig.build.json && mkdir -p dist/migrations && cp ../dispatcher/src/db/migrations/*.sql dist/migrations/",
     "typecheck": "tsc --noEmit -p .",
     "prepack": "node ../../scripts/npm-readme.mjs ../../README.md package.json README.md && cp ../../LICENSE . && mkdir -p plugins/swiftbar && cp ../../plugins/swiftbar/ebbgate.30s.sh plugins/swiftbar/"
   },
   "dependencies": {
     "@clack/prompts": "^0.11.0",
-    "better-sqlite3": "^12.6.2",
     "hono": "^4.12.7",
     "pino": "^10.3.1",
     "yaml": "^2.9.1",

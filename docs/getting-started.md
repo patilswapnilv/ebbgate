@@ -36,7 +36,7 @@ Follow Paperclip's own docs — do not invent commands, and if a step below is m
 
 ### Node.js 24.11 or newer
 
-Paperclip requires **Node.js 24.11.0 or newer**. Ebbgate's own minimum is Node 22, so one 24.11+ install covers both. Check first:
+Paperclip requires **Node.js 24.11.0 or newer**. Ebbgate needs Node **22.16+** or **24+** (for built-in `node:sqlite`), so one 24.11+ install covers both. Check first:
 
 ```bash
 node --version   # must report v24.11.0 or higher
@@ -44,7 +44,7 @@ node --version   # must report v24.11.0 or higher
 
 If you don't have that, download the LTS installer from [nodejs.org](https://nodejs.org) and run it, as the [Paperclip installation guide](https://docs.paperclip.ing/guides/getting-started/installation/) describes.
 
-Install Node before you install or build Ebbgate. Its SQLite module is compiled for one Node version, so after switching versions Ebbgate stops with `the SQLite module (better-sqlite3) was built for a different Node.js version` and prints the one command that rebuilds it.
+Install Node before you install or build Ebbgate. The deferred queue uses Node's built-in `node:sqlite` (no native addon or install scripts), so plain `npx ebbgate@latest demo` works on npm 11 and npm 12+ without `allowScripts`.
 
 A managed `paperclipai` install refuses to run on an older Node. An `npx` install on Node 22 or 23 may print a warning and continue, but Paperclip's docs are explicit: that is not support — upgrade before you rely on it.
 
@@ -88,7 +88,7 @@ Open [http://localhost:3100](http://localhost:3100) (Paperclip often opens it fo
 
 ### 1. Node.js and pnpm — ~5 minutes · macOS / Linux
 
-Install Node.js **24.11.0 or newer** and pnpm, as above. Ebbgate alone would accept Node 22, but you need 24.11+ for Paperclip. This step was not timed in the audit.
+Install Node.js **24.11.0 or newer** and pnpm, as above. Ebbgate alone accepts Node 22.16+ or 24+, but you need 24.11+ for Paperclip. This step was not timed in the audit.
 
 ### 2. Ollama and a model — install is short; model download **untimed** · macOS / Linux
 

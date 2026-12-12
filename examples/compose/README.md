@@ -5,7 +5,7 @@ Bring up the dispatcher + LiteLLM in Docker, then run the presence agent on your
 ## Prerequisites
 
 - Docker Desktop (or Engine + Compose v2)
-- Node 22+ / pnpm 10 (for the local agent + runner)
+- Node 22.16+ or 24+ / pnpm 10 (for the local agent + runner)
 - Optional: [Ollama](https://ollama.com) on the host (`:11434`), Paperclip on the host (`:3100`)
 
 ## 1. Configure secrets
