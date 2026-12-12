@@ -5,7 +5,7 @@ alwaysApply: true
 
 - `BUILD_SPEC.md` is the source of truth for shipped `v0.1.x`; `AGENTS.md` lists the conventions below in full. For proposed `v0.2.0` two-axis routing, read `docs/two-axis-routing.md` and `examples/orchestra/`. Read both before writing code.
 - **One change per PR.** Branch from `origin/develop` and open the PR against `develop`; never target `main` (it only receives `develop` → `main` release PRs).
-- Status: M1–M5 shipped; `ebbgate@0.1.0` is on npm. `v0.1.x` polish continues on `develop` (the default branch); `main` is protected and only receives `develop` → `main` release PRs. Record user-visible changes with `pnpm changeset` (or a hand-edited `CHANGELOG.md` for polish releases).
+- Status: M1–M5 shipped; `ebbgate@0.1.1` is on npm. `v0.1.2` (built-in `node:sqlite`) is prepared on `develop` (the default branch); `main` is protected and only receives `develop` → `main` release PRs. Record user-visible changes with `pnpm changeset` (or a hand-edited `CHANGELOG.md` for polish releases).
 - Invariants (`BUILD_SPEC.md` §1): a `private` task never goes to the cloud; an unknown tier is `private`; a deferred task is persisted before responding; secrets never appear in logs, errors or responses. Two-axis work also respects I5–I9 in `docs/two-axis-routing.md`.
 - Every workspace package must resolve from source for typecheck and tests (`ebbgate-source` export condition and vitest alias, as in `packages/core`).
 - Reuse existing patterns: `isEntrypoint()` for bins, configurable `host` for listeners, timeouts on every subprocess and HTTP call, conditional SQLite transitions, no silent overwrite of user config.

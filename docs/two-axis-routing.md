@@ -1,7 +1,7 @@
 # Ebbgate two-axis routing: technical spec
 
-- Status: **draft for review** — proposed design for **`v0.2.0`**. Shipped npm today remains **`ebbgate@0.1.x`** (presence-only routing). Nothing in this document is implemented in the product packages yet.
-- Grounded against: `patilswapnilv/ebbgate` `develop` @ `1521550` (squash-merge of PR #107, `node:sqlite` migration; released line `v0.1.1`).
+- Status: **draft for review** — proposed design for **`v0.2.0`**. Shipped npm today remains **`ebbgate@0.1.x`** (presence-only routing; current line `v0.1.2`). Nothing in this document is implemented in the product packages yet.
+- Grounded against: `patilswapnilv/ebbgate` `develop` @ `1c067ae` (after PR #108 `v0.1.2` prep; `node:sqlite` from PR #107).
 - Author: OSS agent, for Swapnil's review. Substack Studio will quote the example for Issue #1.
 - Grounding: every path, type, key and route below was read from `develop`. Anything **new** is marked **NEW**; anything not yet verified is marked **TODO(verify)**.
 - Companion artifact: [`examples/orchestra/`](../examples/orchestra/) (runnable, zero dependencies). It implements the engine described in section 3 as a standalone mirror, so its output is the proof artifact.
