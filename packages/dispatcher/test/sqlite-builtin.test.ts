@@ -63,4 +63,20 @@ describe("node:sqlite facade", () => {
     expect(db.prepare("DELETE FROM t WHERE id = ?").run(1).changes).toBe(1);
     db.close();
   });
+
+  it("rejects async and thenable transaction callbacks before commit", () => {
+    const db = openSqlite(":memory:");
+    db.exec("CREATE TABLE t (id INTEGER PRIMARY KEY)");
+    expect(() => db.transaction(async () => undefined)).toThrow(/cannot be async/i);
+    expect(() =>
+      db
+        .transaction(() => {
+          db.prepare("INSERT INTO t DEFAULT VALUES").run();
+          return Promise.resolve(1);
+        })
+        .immediate(),
+    ).toThrow(/cannot return a promise/i);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM t").get()).toEqual({ n: 0 });
+    db.close();
+  });
 });

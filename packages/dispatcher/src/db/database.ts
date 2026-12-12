@@ -65,6 +65,28 @@ function wrapStatement(stmt: StatementSync): Statement {
 
 type BeginMode = "DEFERRED" | "IMMEDIATE" | "EXCLUSIVE";
 
+/** better-sqlite3 rejects async/thenable transaction callbacks (sync SQLite only). */
+function assertSyncTransactionFn(fn: (...args: never[]) => unknown): void {
+  // AsyncFunction constructor name is stable across engines.
+  if (fn.constructor?.name === "AsyncFunction") {
+    throw new TypeError(
+      "Transaction function cannot be async (SQLite transactions are synchronous)",
+    );
+  }
+}
+
+function assertSyncTransactionResult(result: unknown): void {
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    typeof (result as { then?: unknown }).then === "function"
+  ) {
+    throw new TypeError(
+      "Transaction function cannot return a promise (SQLite transactions are synchronous)",
+    );
+  }
+}
+
 export class SqliteDb implements Db {
   readonly #db: DatabaseSyncType;
   #depth = 0;
@@ -107,6 +129,7 @@ export class SqliteDb implements Db {
   }
 
   transaction<T extends unknown[], R>(fn: (...args: T) => R): TransactionFn<T, R> {
+    assertSyncTransactionFn(fn as (...args: never[]) => unknown);
     const run = (mode: BeginMode, args: T): R => {
       if (this.#depth > 0) {
         const name = `ebbgate_sp_${++this.#savepoint}`;
@@ -114,6 +137,7 @@ export class SqliteDb implements Db {
         this.#depth++;
         try {
           const result = fn(...args);
+          assertSyncTransactionResult(result);
           this.#db.exec(`RELEASE ${name}`);
           return result;
         } catch (err) {
@@ -133,6 +157,7 @@ export class SqliteDb implements Db {
       this.#depth++;
       try {
         const result = fn(...args);
+        assertSyncTransactionResult(result);
         this.#db.exec("COMMIT");
         return result;
       } catch (err) {
