@@ -1,0 +1,54 @@
+ebbgate two-axis orchestra  (simulated runners: no model is called)
+config: ebbgate.config.json  validated: private rules never reach 'cloud'
+agents: triage-agent(light,public)  deep-research-agent(heavy,public)  payroll-agent(heavy,private)  inbox-drafter(medium,private)
+entry:  POST /tasks {agent, task}   (equivalent CLI: ebbgate run <agent> "<task>")
+
+==============================================================================
+Scenario 1 - local awake and capable
+==============================================================================
+  topology: laptop=available (max medium)   mac-studio=offline (max heavy, private-only)   -- laptop awake
+  [ok] triage-agent        light   public   -> LOCAL  laptop / qwen2.5:7b
+        RUN_LOCAL: running locally
+  [ok] inbox-drafter       medium  private  -> LOCAL  laptop / qwen2.5:14b
+        RUN_LOCAL: running locally
+
+==============================================================================
+Scenario 2 - availability failover (laptop goes to sleep)
+==============================================================================
+  topology: laptop=offline (max medium)   mac-studio=offline (max heavy, private-only)   -- laptop asleep
+  [^^] triage-agent        light   public   -> CLOUD  gpt-4o-mini
+        RUN_CLOUD_MAC_OFFLINE: sent to the cloud because the local node is offline
+
+==============================================================================
+Scenario 3 - intensity overflow (laptop awake but only 'medium')
+==============================================================================
+  topology: laptop=available (max medium)   mac-studio=available (max heavy, private-only)   -- both up
+  [^^] deep-research-agent heavy   public   -> CLOUD  claude-sonnet
+        RUN_CLOUD_OVER_CAPACITY: sent to the cloud because no local node is powerful enough (needs heavy / qwen2.5:72b)
+  [ok] payroll-agent       heavy   private  -> LOCAL  mac-studio / qwen2.5:72b
+        RUN_LOCAL_SPILLOVER: spilled over to a stronger local node (laptop below heavy)
+
+==============================================================================
+Scenario 4 - fail-closed privacy deferral, then automatic drain
+==============================================================================
+  topology: laptop=available (max medium)   mac-studio=offline (max heavy, private-only)   -- studio offline
+  [||] payroll-agent       heavy   private  -> HELD   waiting at the gate
+        HELD_PRIVATE_MAC_OFFLINE: held at the gate: private, and the capable node is offline (needs heavy / qwen2.5:72b on mac-studio)
+  [ok] inbox-drafter       medium  private  -> LOCAL  laptop / qwen2.5:14b
+        RUN_LOCAL: running locally
+  queue depth: 1   (private payroll is NOT sent to the cloud)
+  ... mac-studio comes back online ...
+  topology: laptop=available (max medium)   mac-studio=available (max heavy, private-only)   -- studio back
+  drained -> [ok] payroll-agent       heavy   private  -> LOCAL  mac-studio / qwen2.5:72b
+        RUN_LOCAL_SPILLOVER: spilled over to a stronger local node (laptop below heavy)
+
+==============================================================================
+Invariants
+==============================================================================
+  cloud runner received: 2 task(s) -> triage-agent, deep-research-agent
+  private tasks sent to cloud: 0
+  exhaustive sweep: 2025 (capability x presence x tier x intensity) combinations, 251 held at the gate (126 with no capable node)
+  sweep leaks (private->cloud or placement beyond node capability): 0
+  random topology walk: 20000 transitions, 40000 tasks, 16616 to cloud, 4429 drained from the gate, private->cloud: 0
+
+ALL CHECKS PASSED  |  private tasks sent to cloud: 0

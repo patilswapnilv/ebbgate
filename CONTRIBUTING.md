@@ -4,7 +4,7 @@ Thanks for helping. Ebbgate routes AI agent tasks between your machine and the c
 
 ## Before you start
 
-- Read [`BUILD_SPEC.md`](./BUILD_SPEC.md) (scope and architecture) and [`AGENTS.md`](./AGENTS.md) (conventions; written for coding agents, and they apply to people too).
+- Read [`BUILD_SPEC.md`](./BUILD_SPEC.md) (shipped `v0.1.x` scope and architecture) and [`AGENTS.md`](./AGENTS.md) (conventions; written for coding agents, and they apply to people too). For proposed `v0.2.0` two-axis work, also read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and try [`examples/orchestra/`](./examples/orchestra/) (`node examples/orchestra/orchestra.mjs`).
 - Node.js 22 or newer and pnpm 10 (`corepack enable`).
 - For a bug, open an issue with the output of `ebbgate doctor --json` (it never prints secrets). For a security problem, follow [`SECURITY.md`](./SECURITY.md) instead.
 

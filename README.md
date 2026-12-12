@@ -9,6 +9,8 @@
 
 A presence-aware **task dispatcher** for AI agents orchestrated by [Paperclip](https://paperclip.ing): local when your machine is on, cloud when it is not, and **private work waits at the gate** until local is back.
 
+**Today (`ebbgate@0.1.x` on npm):** routing is **presence-only** — available / busy / offline. **Next (`v0.2.0`, draft):** [two-axis routing](./docs/two-axis-routing.md) adds _task intensity × node capability_ on top of presence, with a stricter fail-closed privacy gate, a hardware probe, and an orchestrator-agnostic `POST /tasks` / `ebbgate run` entry point. Preview it now with the zero-dependency [orchestra example](./examples/orchestra/) (`node examples/orchestra/orchestra.mjs`).
+
 ### Try it (no setup)
 
 ```bash
@@ -29,14 +31,16 @@ Nothing to install first: no Paperclip, no Docker, no API keys.
 
 Hosted site: **[https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/)** (source in [`docs/`](./docs/)).
 
-| Guide             | Link                                                       |
-| ----------------- | ---------------------------------------------------------- |
-| Getting started   | [`docs/getting-started.md`](./docs/getting-started.md)     |
-| Architecture      | [`docs/architecture.md`](./docs/architecture.md)           |
-| Policy            | [`docs/policy.md`](./docs/policy.md)                       |
-| Privacy guarantee | [`docs/privacy-guarantee.md`](./docs/privacy-guarantee.md) |
-| Security          | [`docs/security.md`](./docs/security.md)                   |
-| Troubleshooting   | [`docs/troubleshooting.md`](./docs/troubleshooting.md)     |
+| Guide                    | Link                                                       |
+| ------------------------ | ---------------------------------------------------------- |
+| Getting started          | [`docs/getting-started.md`](./docs/getting-started.md)     |
+| Architecture             | [`docs/architecture.md`](./docs/architecture.md)           |
+| Policy                   | [`docs/policy.md`](./docs/policy.md)                       |
+| Privacy guarantee        | [`docs/privacy-guarantee.md`](./docs/privacy-guarantee.md) |
+| Two-axis routing (v0.2)  | [`docs/two-axis-routing.md`](./docs/two-axis-routing.md)   |
+| Orchestra example (v0.2) | [`examples/orchestra/`](./examples/orchestra/)             |
+| Security                 | [`docs/security.md`](./docs/security.md)                   |
+| Troubleshooting          | [`docs/troubleshooting.md`](./docs/troubleshooting.md)     |
 
 Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo.tape` after `pnpm build`; needs [vhs](https://github.com/charmbracelet/vhs), ttyd, and ffmpeg). The same pattern covers [`docs/try-handover.tape`](./docs/try-handover.tape), [`docs/setup-doctor.tape`](./docs/setup-doctor.tape), and [`docs/explainability.tape`](./docs/explainability.tape).
 
@@ -55,6 +59,7 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 - **Free local inference when you’re on** — Ollama (or your local gateway) while the Mac is available.
 - **Agents don’t stop when you’re off** — non-private work moves to a cloud runtime; private work waits and resumes.
 - **Private work never silently goes to the cloud** — config and runtime guards; unknown agents fail closed as private.
+- **Hardware-aware placement (v0.2.0)** — a second axis for _can this node run it?_ so a light laptop does not pretend to host a 72B private job; heavy private work spills to a capable local node or waits at the gate. Spec: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
 
 Model-level fallback (per LLM call) stays with [LiteLLM](https://github.com/BerriAI/litellm). Ebbgate works one level up: per **task**. Longer write-up: [`docs/why-not-litellm-fallbacks.md`](./docs/why-not-litellm-fallbacks.md).
 
@@ -68,6 +73,8 @@ Paperclip http adapter ───────┘
 
 Ebbgate decides where a task runs; it doesn't run agents or call models. A local run goes Paperclip → Ebbgate → runner shim (`ebbgate runner`) → your agent runtime → models. See [What actually runs a task](./docs/architecture.md#what-actually-runs-a-task).
 
+### Presence matrix (ships in `v0.1.x`)
+
 | Task                | available          | busy      | offline   |
 | ------------------- | ------------------ | --------- | --------- |
 | private             | local              | local-low | **defer** |
@@ -77,6 +84,25 @@ Ebbgate decides where a task runs; it doesn't run agents or call models. A local
 | unknown agent       | treated as private |           |           |
 
 Details: [`docs/architecture.md`](./docs/architecture.md), [`docs/policy.md`](./docs/policy.md), [`docs/durable-queue.md`](./docs/durable-queue.md).
+
+### Two-axis routing (proposed for `v0.2.0`)
+
+Presence stays axis 1. Axis 2 is **task intensity** (`light | medium | heavy`) versus **node capability** (declared hardware profile / probe). Capability can only **narrow** local candidates; it never opens a cloud path for private work. Orchestrator-agnostic ingress (`POST /tasks`, `ebbgate run`) sits beside the untouched Paperclip `/run`.
+
+| Situation (over capable, tier-accepting nodes) | private                                        | internal / public |
+| ---------------------------------------------- | ---------------------------------------------- | ----------------- |
+| Capable node available                         | local (spillover if a nearer node is too weak) | local             |
+| Capable node(s) only busy                      | local-low                                      | cloud             |
+| Capable node(s) offline                        | **defer**                                      | cloud             |
+| No capable node for the intensity / model      | **defer**                                      | cloud             |
+
+Runnable proof (simulated runners, exit 0 = invariants hold):
+
+```bash
+node examples/orchestra/orchestra.mjs
+```
+
+Full design, privacy invariants I5–I9, hardware probe, and phased PR plan: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md). Example walkthrough: [`examples/orchestra/README.md`](./examples/orchestra/README.md).
 
 ## Playground handover
 
@@ -201,16 +227,17 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 
 ## Roadmap
 
-| Milestone | Status                                                                                                                          |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| M1–M5     | done                                                                                                                            |
-| v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate) |
-| v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                     |
-| v0.1.2    | Built-in `node:sqlite` deferred queue (no `better-sqlite3` / install scripts); plain `npx` on npm 12                            |
-| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                            |
-| Later     | Full Linux presence, Windows agent, menu-bar app, multi-user auth, more orchestrators                                           |
+| Milestone | Status                                                                                                                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1–M5     | done                                                                                                                                                                                      |
+| v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate)                                                           |
+| v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                                                                               |
+| v0.1.2    | Built-in `node:sqlite` deferred queue (no `better-sqlite3` / install scripts); plain `npx` on npm 12                                                                                      |
+| v0.2.0    | **Proposed:** [two-axis routing](./docs/two-axis-routing.md) (presence × intensity/capability), hardware probe, `POST /tasks` / `ebbgate run`, [orchestra example](./examples/orchestra/) |
+| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                                                                                      |
+| Later     | Full Linux presence, Windows agent, menu-bar app, multi-user auth, more orchestrators                                                                                                     |
 
-Source of truth while building: [`BUILD_SPEC.md`](./BUILD_SPEC.md).
+Source of truth for the shipped `v0.1.x` line: [`BUILD_SPEC.md`](./BUILD_SPEC.md). Design source for `v0.2.0`: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
 
 ## Contributing
 

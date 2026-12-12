@@ -2,6 +2,8 @@
 
 Policy lives in `ebbgate.yaml`. Rules are **first-match**. The last rule must be `default`.
 
+> **Shipped (`v0.1.x`):** the matrix below is presence-only. **Proposed (`v0.2.0`):** the same actions are evaluated over the _capable, tier-accepting_ node set (intensity × hardware), with new reason codes for spillover and over-capacity. Design: [Two-axis routing](./two-axis-routing.md). Preview: [`examples/orchestra/`](../examples/orchestra/).
+
 ## Matrix (defaults from the example config)
 
 | Task                | available          | busy      | offline |

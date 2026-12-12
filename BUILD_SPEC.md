@@ -3,7 +3,7 @@
 > Working name: **ebbgate**. Name decided 2026-11-16.
 > Tagline: _Agents flow to the cloud when your machine sleeps. Private work waits at the gate._
 
-This file is the source of truth for building v0.1. Read it fully before writing code. Follow the milestones in order and stop at the end of each one.
+This file is the source of truth for the shipped **`v0.1.x`** line (presence-only routing). M1–M5 are done and `ebbgate@0.1.0` is on npm. For the proposed **`v0.2.0` two-axis routing** revision (presence × task intensity / hardware capability, fail-closed gate, hardware probe, orchestrator-agnostic `POST /tasks` / `ebbgate run`), read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and the runnable preview in [`examples/orchestra/`](./examples/orchestra/). Do not implement v0.2.0 features from this file alone.
 
 ---
 
@@ -26,6 +26,8 @@ A presence-aware **task dispatcher** for AI agents orchestrated by **Paperclip**
 ### Non-goals for v0.1
 
 Windows/Linux presence agents, native menu-bar app, web dashboard, multi-user/auth beyond tokens, orchestrators other than Paperclip, model routing (that is LiteLLM's job).
+
+> **`v0.2.0` deliberately revises two of these.** Orchestrator-agnostic ingress (`POST /tasks`, `ebbgate run`) and placement hints (`x-ebbgate-model` / intensity / role — still not a model router; LiteLLM / the runner map hints) are specified in [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) open decisions D4 and D6. Until those PRs land, the v0.1 non-goals above still describe the shipped product.
 
 ---
 
@@ -54,13 +56,15 @@ ebbgate/
 ├─ plugins/
 │  └─ swiftbar/        # SwiftBar/xbar plugin script: shows state, toggles busy
 ├─ examples/
-│  └─ compose/         # docker-compose quickstart: dispatcher + LiteLLM + Paperclip demo
+│  ├─ compose/         # docker-compose quickstart: dispatcher + LiteLLM + Paperclip demo
+│  └─ orchestra/       # v0.2.0 preview: zero-dep two-axis routing demo (simulated runners)
 ├─ fixtures/
 │  └─ paperclip/       # recorded/assumed Paperclip payloads used in tests
 ├─ docs/
 │  ├─ architecture.md
 │  ├─ policy.md
 │  ├─ security.md
+│  ├─ two-axis-routing.md   # v0.2.0 technical spec (draft)
 │  └─ why-not-litellm-fallbacks.md
 ├─ ebbgate.example.yaml
 ├─ README.md
