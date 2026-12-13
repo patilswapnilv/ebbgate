@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { loadAgentRuntime, readAgentLocalFile, resolveConfigPath } from "./config.js";
 import { runDaemon } from "./daemon.js";
-import { inferNodeId, installAgent, uninstallAgent } from "./install.js";
+import { inferNodeId, installAgent, type ServiceManager, uninstallAgent } from "./install.js";
 import { busyArgToMode, writeMode } from "./mode.js";
 import { DEFAULT_RUNNER_PORT } from "./paths.js";
 import { startRunnerShim } from "./runner.js";
@@ -31,25 +31,35 @@ export async function main(argv: string[]): Promise<void> {
         ...(configPath ? { configPath } : {}),
         ...(opts.runnerHost ? { runnerHost: opts.runnerHost } : {}),
         ...(opts.envFile ? { envFile: resolve(opts.envFile) } : {}),
+        ...(opts.serviceManager ? { serviceManager: opts.serviceManager } : {}),
       });
-      console.log(`installed launch agent → ${result.plistPath}`);
-      console.log(`node=${node} dispatcher=${result.settings.dispatcherUrl}`);
-      console.log(`config=${result.settings.configPath}`);
+      if (result.kind === "systemd") {
+        console.log(`installed systemd user service → ${result.path}`);
+        console.log(`node=${node} dispatcher=${result.settings.dispatcherUrl}`);
+        console.log(`config=${result.settings.configPath}`);
+        console.log("check it: systemctl --user status ebbgate-agent.service");
+        console.log("          ebbgate status");
+      } else {
+        console.log(`installed launch agent → ${result.path}`);
+        console.log(`node=${node} dispatcher=${result.settings.dispatcherUrl}`);
+        console.log(`config=${result.settings.configPath}`);
+        console.log("check it: ebbgate doctor   (logs: /tmp/ebbgate-agent.err.log)");
+      }
       if (/[/\\]_npx[/\\]/.test(process.argv[1] ?? "")) {
         console.log(
           "note: running from the npx cache, which can be cleared. For a stable path: " +
             "npm i -g ebbgate && ebbgate agent install",
         );
       }
-      console.log("check it: ebbgate doctor   (logs: /tmp/ebbgate-agent.err.log)");
       return;
     }
     if (sub === "uninstall") {
       const result = await uninstallAgent({});
+      const label = result.kind === "systemd" ? "systemd user service" : "launch agent";
       console.log(
         result.removed
-          ? `uninstalled launch agent (removed ${result.plistPath})`
-          : "launch agent was not installed",
+          ? `uninstalled ${label} (removed ${result.path})`
+          : `${label} was not installed`,
       );
       return;
     }
@@ -125,6 +135,7 @@ function parseFlags(args: string[]): {
   config?: string;
   runnerHost?: string;
   envFile?: string;
+  serviceManager?: ServiceManager;
 } {
   const out: {
     node?: string;
@@ -133,6 +144,7 @@ function parseFlags(args: string[]): {
     config?: string;
     runnerHost?: string;
     envFile?: string;
+    serviceManager?: ServiceManager;
   } = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -155,6 +167,10 @@ function parseFlags(args: string[]): {
     } else if (a === "--config" && next) {
       out.config = next;
       i++;
+    } else if (a === "--systemd") {
+      out.serviceManager = "systemd";
+    } else if (a === "--launchd") {
+      out.serviceManager = "launchd";
     }
   }
   return out;
@@ -165,12 +181,14 @@ function helpText(): string {
 
 Usage:
   ebbgate agent install [--node <id>] [--dispatcher URL] [--gateway URL] [--config PATH]
-                        [--runner-host HOST] [--env-file PATH]
-                        (macOS launchd; on Linux use agent run or serve --with-agent)
+                        [--runner-host HOST] [--env-file PATH] [--systemd]
+                        (macOS launchd; Linux systemd user service — default on Linux,
+                         or pass --systemd)
   ebbgate agent uninstall
   ebbgate agent run [--node <id>]   presence loop (infers node from a one-node config)
   ebbgate busy on|off|auto
-  ebbgate status                    on non-macOS: collectors are mode-only
+  ebbgate status                    idle/battery via ioreg+pmset (macOS) or loginctl+upower
+                                    (Linux); mode-only fallback when collectors are missing
   ebbgate runner
 `;
 }

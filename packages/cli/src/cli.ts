@@ -126,17 +126,19 @@ Usage:
                                  run the dispatcher here (loads ./ebbgate.yaml + ./.env);
                                  --with-runner also runs the runner shim (one machine);
                                  --with-agent also runs presence in-process (any OS)
-  ebbgate doctor [--json] [--config PATH]
-                                 check the setup; exit 1 on any failure
+  ebbgate doctor [--json] [--fix] [--config PATH]
+                                 check the setup (read-only); --fix applies safe
+                                 repairs (chmod 600 on .env, create SQLite dirs);
+                                 exit 1 on any failure after optional fixes
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
                                  admission probe (exit 0 admit, non-zero refuse)
   ebbgate connect paperclip [--yes] [--company ID] [--agent ID] [--name NAME]
                                  hire/patch the http agent, test-environment, sample issue
                                  (prints manual steps if the API is not permitted)
-  ebbgate agent install [--node ID] [--dispatcher URL]
-                                 macOS launchd presence agent (uninstall|run);
-                                 on Linux: agent run or serve --with-agent (docs);
-                                 dispatcher defaults to server.publicUrl in ebbgate.yaml
+  ebbgate agent install [--node ID] [--dispatcher URL] [--systemd]
+                                 macOS launchd / Linux systemd user presence agent
+                                 (uninstall|run); dispatcher defaults to
+                                 server.publicUrl in ebbgate.yaml
   ebbgate task add "<text>" [--agent ID] [--label L]... [--dispatcher URL] [--env PATH]
                                  submit a task like Paperclip would (secret from ./.env);
                                  prints the decision and the outcome; works with \`try\`

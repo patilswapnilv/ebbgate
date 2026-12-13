@@ -348,6 +348,9 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   }
 
   mkdirSync(cwd, { recursive: true });
+  // Default EBBGATE_DB is ./data/ebbgate.db; create the parent so `doctor` (read-only)
+  // passes without requiring `--fix` right after init. Mode 0700 matches --fix.
+  mkdirSync(resolve(cwd, "data"), { recursive: true, mode: 0o700 });
   writeSecretsFile(
     secretsPath,
     renderSecretsFile({

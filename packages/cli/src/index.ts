@@ -35,10 +35,13 @@ export {
   presenceMethod,
 } from "./detect.js";
 export {
+  applySafeFixes,
   type CheckResult,
   type CheckStatus,
   type DoctorOptions,
   type DoctorReport,
+  type FixResult,
+  type FixStatus,
   formatDoctorReport,
   runDoctor,
   runDoctorCommand,

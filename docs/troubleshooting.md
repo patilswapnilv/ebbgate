@@ -2,7 +2,7 @@
 
 Exact error strings from the v0.1.0 onboarding audit (§3 timed walkthrough), plus the doctor / serve / init / runner messages you still hit on current `develop`. Each entry quotes the string as printed, then the cause and the fix. `ebbgate doctor` points here when anything fails or warns.
 
-Run `ebbgate doctor` first. It never prints secret values.
+Run `ebbgate doctor` first. It never prints secret values. For safe automatic repairs (tighten `.env` to mode `600`, create a missing SQLite parent directory), use `ebbgate doctor --fix`. Plain `doctor` stays read-only.
 
 ## npm / install
 
@@ -95,7 +95,15 @@ Doctor prints `PASS` / `WARN` / `FAIL` with a `fix:` line under each problem. Th
 
 **Cause:** `.env` is group/world-readable.
 
-**Fix:** `chmod 600 .env` (or the path doctor names).
+**Fix:** `ebbgate doctor --fix` (chmod `600`), or `chmod 600 .env` (or the path doctor names).
+
+---
+
+### `… does not exist yet` (SQLite queue parent directory)
+
+**Cause:** The parent folder for `EBBGATE_DB` (default `./data/ebbgate.db`) is missing. Plain `doctor` does not create directories.
+
+**Fix:** `ebbgate doctor --fix` (creates the parent with mode `0700`), or `mkdir -p` that path. `ebbgate init` creates `./data` for the default layout; `ebbgate serve` also creates the parent when it opens the database.
 
 ---
 
@@ -140,26 +148,43 @@ Then re-run `ebbgate doctor`.
 
 ## Presence / agent / status
 
-### `ebbgate agent install sets up a macOS launchd agent; on other systems run \`ebbgate agent run\` under your service manager`
+### `ebbgate agent install --systemd is only supported on Linux`
 
-**Cause:** `agent install` is macOS-only in v0.1.0 (audit F17 / D1).
+**Cause:** `--systemd` selects the Linux user-unit installer; macOS uses launchd instead.
 
-**Fix on Linux:**
+**Fix:** On Linux run `ebbgate agent install` or `ebbgate agent install --systemd`. On macOS omit `--systemd` (or use `ebbgate agent install` for launchd).
+
+---
+
+### `wrote …/ebbgate-agent.service but could not enable the systemd user service` / `Failed to connect to bus`
+
+**Cause:** No systemd user session (headless SSH, container, or linger disabled). The unit file is still on disk under `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`).
+
+**Fix:**
 
 ```bash
-export EBBGATE_NODE=<id from ebbgate.yaml>   # required by hand today
-ebbgate agent run
+loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now ebbgate-agent.service
 ```
 
-Full systemd install is post-release (N2).
+Or skip the service: `ebbgate agent run` / `ebbgate serve --with-agent`.
+
+---
+
+### `collectors: mode-only (loginctl unavailable…)` on Linux
+
+**Cause:** No `systemd-logind` session (or `loginctl` / `upower` missing). Presence still heartbeats; idle/battery stay at safe defaults (0 / AC).
+
+**Fix:** Run on a desktop/session with logind, install `upower` (or rely on `/sys/class/power_supply`), or drive state with `ebbgate busy on|off|auto`.
 
 ---
 
 ### `set EBBGATE_NODE or write ~/.ebbgate/node (ebbgate agent install --node <id>)`
 
-**Cause:** No node id in the environment or `~/.ebbgate/node`. On Linux the hint names `agent install`, which refuses outside macOS.
+**Cause:** No node id in the environment or `~/.ebbgate/node` when the config has several nodes (or none yet).
 
-**Fix:** `export EBBGATE_NODE=<id>` (or write that id to `~/.ebbgate/node`). On macOS, `ebbgate agent install --node <id>` does both.
+**Fix:** `export EBBGATE_NODE=<id>` (or write that id to `~/.ebbgate/node`). `ebbgate agent install --node <id>` (macOS launchd or Linux `--systemd`) does both.
 
 ---
 
@@ -258,15 +283,15 @@ ebbgate serve --with-runner --gateway "$EBBGATE_GATEWAY_URL"
 
 ## Quick map: doctor check → this page
 
-| Doctor check id   | Typical message fragment                           | Section    |
-| ----------------- | -------------------------------------------------- | ---------- |
-| `config`          | `no ebbgate.yaml` / `needs …`                      | doctor     |
-| `secrets`         | `readable by other users`                          | doctor     |
-| `dispatcher`      | `not reachable (ECONNREFUSED)`                     | doctor     |
-| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                      | doctor     |
-| `ollama`          | `not reachable` / `is not pulled`                  | doctor     |
-| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable   | doctor     |
-| `sqlite`          | `is not writable` / `not a SQLite database`        | —          |
-| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)    | npm        |
-| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                     | serve      |
-| (HTTP 502)        | `local runner unreachable` / `gateway unreachable` | local runs |
+| Doctor check id   | Typical message fragment                                           | Section                             |
+| ----------------- | ------------------------------------------------------------------ | ----------------------------------- |
+| `config`          | `no ebbgate.yaml` / `needs …`                                      | doctor                              |
+| `secrets`         | `readable by other users`                                          | doctor                              |
+| `dispatcher`      | `not reachable (ECONNREFUSED)`                                     | doctor                              |
+| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                                      | doctor                              |
+| `ollama`          | `not reachable` / `is not pulled`                                  | doctor                              |
+| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable                   | doctor                              |
+| `sqlite`          | `does not exist yet` / `is not writable` / `not a SQLite database` | doctor (`--fix` for missing parent) |
+| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)                    | npm                                 |
+| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                                     | serve                               |
+| (HTTP 502)        | `local runner unreachable` / `gateway unreachable`                 | local runs                          |
