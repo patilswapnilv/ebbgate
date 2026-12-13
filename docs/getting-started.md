@@ -46,7 +46,7 @@ node --version   # must report v24.11.0 or higher
 
 If you don't have that, download the LTS installer from [nodejs.org](https://nodejs.org) and run it, as the [Paperclip installation guide](https://docs.paperclip.ing/guides/getting-started/installation/) describes.
 
-Install Node before you install or build Ebbgate. The deferred queue uses Node's built-in `node:sqlite` (no native addon or install scripts), so plain `npx ebbgate@latest demo` works on npm 11 and npm 12+ without `allowScripts`.
+Install Node before you install or build Ebbgate. The deferred queue uses Node's built-in `node:sqlite` (no native addon or install scripts), so plain `npx -y ebbgate@0.1.2 demo` (or `@latest`) works on npm 11 and npm 12+ without `allowScripts` or `--allow-scripts` — verified post-publish on macOS npm 12 ([#50](https://github.com/patilswapnilv/ebbgate/issues/50)).
 
 A managed `paperclipai` install refuses to run on an older Node. An `npx` install on Node 22 or 23 may print a warning and continue, but Paperclip's docs are explicit: that is not support — upgrade before you rely on it.
 
@@ -186,7 +186,7 @@ The Quickstart then has you start the presence agent (`ebbgate agent install` on
 
 ## Linux presence (mode-only)
 
-v0.1.0 ships basic Linux presence without a full systemd installer (that is post-release). You can still keep a node online from Linux:
+v0.1.x ships basic Linux presence without a full systemd installer (that is post-release). You can still keep a node online from Linux:
 
 1. **One process:** from the folder with `ebbgate.yaml` and `.env`:
 

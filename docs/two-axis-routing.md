@@ -1,7 +1,7 @@
 # Ebbgate two-axis routing: technical spec
 
-- Status: **draft for review** — proposed design for **`v0.2.0`**. Shipped npm today remains **`ebbgate@0.1.x`** (presence-only routing; current line `v0.1.2`). Nothing in this document is implemented in the product packages yet.
-- Grounded against: `patilswapnilv/ebbgate` `develop` @ `1c067ae` (after PR #108 `v0.1.2` prep; `node:sqlite` from PR #107).
+- Status: **draft for review** — proposed design for **`v0.2.0`**. Shipped npm today remains **`ebbgate@0.1.2`** (`latest`; presence-only routing; built-in `node:sqlite`). Nothing in this document is implemented in the product packages yet.
+- Grounded against: `patilswapnilv/ebbgate` `develop` after PR #108 (`v0.1.2` release) and PR #109 (this spec + orchestra example); `node:sqlite` from PR #107; post-publish smoke closed in #50.
 - Author: OSS agent, for Swapnil's review. Substack Studio will quote the example for Issue #1.
 - Grounding: every path, type, key and route below was read from `develop`. Anything **new** is marked **NEW**; anything not yet verified is marked **TODO(verify)**.
 - Companion artifact: [`examples/orchestra/`](../examples/orchestra/) (runnable, zero dependencies). It implements the engine described in section 3 as a standalone mirror, so its output is the proof artifact.
@@ -425,7 +425,7 @@ Note one deliberate modelling choice in the example: `mac-studio` has `tiers: [p
 | **E**            | `docs+examples: two-axis guide and orchestra example`               | `examples/orchestra/` (this folder), `docs/two-axis-routing.md` (this page), README / VitePress wiring, privacy-guarantee notes for I5–I9, `BUILD_SPEC.md` non-goals. Parity test against real `decide()` and optional CI step land once A–C exist.                                                                                                                                                                    | Spec + runnable preview can land first; parity needs A–C.                                                   |
 | **F** (optional) | `feat(agent): report total RAM/GPU in presence, dynamic capability` | add **optional** `totalRamGb?/capability?` to the `.strict()` presence schema (coordinate agent + dispatcher versions), derive effective intensity from `freeRamGb`.                                                                                                                                                                                                                                                   | Only if D5 is decided in favour; riskiest (wire-format change).                                             |
 
-Release: A-E ship together as **`v0.2.0`** (minor: new feature, no breaking change) via changesets; `CHANGELOG.md` and the npm README are generated from changesets (`scripts/changelog-section.mjs`, `scripts/npm-readme.mjs`). Re-run `scripts/onboarding-e2e.mjs` and the clean macOS npm 12 smoke test (issue #50) on the release candidate.
+Release: A-E ship together as **`v0.2.0`** (minor: new feature, no breaking change) via changesets; `CHANGELOG.md` and the npm README are generated from changesets (`scripts/changelog-section.mjs`, `scripts/npm-readme.mjs`). Re-run `scripts/onboarding-e2e.mjs` and the clean macOS npm 12 smoke checklist (the same path closed for `v0.1.2` in issue #50) on the release candidate.
 
 Hand-off: this document and `examples/orchestra/` are in-repo for review. Product work still starts with **PR A** once the open decisions below are settled.
 
