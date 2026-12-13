@@ -40,7 +40,7 @@ npx ebbgate try
 node examples/orchestra/orchestra.mjs
 ```
 
-`ebbgate@0.1.2` is on npm (`latest`; built-in `node:sqlite`, no native install scripts — plain `npx -y ebbgate@0.1.2 demo` on npm 12; presence-only product). **v0.2.0** is the proposed [two-axis routing](./two-axis-routing.md) line (presence × intensity/capability); the [orchestra example](../examples/orchestra/) is a zero-dependency preview. The Paperclip integration is tested with Paperclip 2026.1207.0; spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+`ebbgate@0.1.3` is prepared on `develop` (built-in `node:sqlite`, no native install scripts — plain `npx -y ebbgate@0.1.3 demo` on npm 12; presence-only product; Linux/Windows presence, AgentBar events, Paperclip label/disposition handling). **v0.2.0** is the proposed [two-axis routing](./two-axis-routing.md) line (presence × intensity/capability); the [orchestra example](../examples/orchestra/) is a zero-dependency preview. The Paperclip integration is tested with Paperclip 2026.1207.0; spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 | Guide | What it covers |
 | --- | --- |
