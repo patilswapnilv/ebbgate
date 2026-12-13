@@ -64,8 +64,9 @@ const MUTANTS = [
   {
     name: "recovery keeps the agent's tier when the stored payload cannot be parsed",
     file: "packages/dispatcher/src/services/presence.ts",
-    from: '      tier = "private";\n    }',
-    to: "    }",
+    // N4 added parseFailed beside the tier override; still kill the private fallback.
+    from: '      tier = "private";\n      parseFailed = true;',
+    to: "      parseFailed = true;",
   },
   {
     name: "cloud forwards carry the dispatcher's shared secret",
