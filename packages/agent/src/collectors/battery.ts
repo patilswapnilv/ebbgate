@@ -12,7 +12,7 @@ export interface BatterySample {
   onBattery: boolean;
   /** Battery percentage 0–100 when known. */
   percent?: number;
-  source: "pmset" | "upower" | "sysfs" | "none";
+  source: "pmset" | "upower" | "sysfs" | "cim" | "none";
   /** Why battery could not be measured (for `ebbgate status`). */
   diagnostic?: string;
 }
@@ -41,6 +41,7 @@ export async function sampleBattery(opts: BatteryCollectorOptions = {}): Promise
   const platform = opts.platform ?? process.platform;
   if (platform === "darwin") return sampleDarwinBattery(opts);
   if (platform === "linux") return sampleLinuxBattery(opts);
+  if (platform === "win32") return sampleWin32Battery(opts);
   return {
     onBattery: false,
     source: "none",
@@ -59,6 +60,79 @@ async function sampleDarwinBattery(opts: BatteryCollectorOptions): Promise<Batte
   } catch {
     return { onBattery: false, source: "none", diagnostic: "pmset unavailable" };
   }
+}
+
+/**
+ * Win32 battery/AC via PowerShell Get-CimInstance Win32_Battery.
+ * Desktops with no battery → AC. Missing CIM / PowerShell → graceful fallback.
+ */
+async function sampleWin32Battery(opts: BatteryCollectorOptions): Promise<BatterySample> {
+  const exec = opts.exec ?? execFileAsync;
+  try {
+    const { stdout } = await exec(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", WIN32_BATTERY_PS],
+      { encoding: "utf8", ...COLLECTOR_EXEC_OPTIONS },
+    );
+    return parseWin32Battery(stdout);
+  } catch (err) {
+    return {
+      onBattery: false,
+      source: "none",
+      diagnostic: `Win32 battery unavailable (${formatErr(err)})`,
+    };
+  }
+}
+
+/**
+ * PowerShell that prints `onBattery=…` / optional `percent=…`.
+ * Exported for tests that assert the script shape without running PowerShell.
+ */
+export const WIN32_BATTERY_PS = [
+  "$b=@(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)",
+  "if($b.Count -eq 0){Write-Output 'onBattery=false'; exit 0}",
+  "$batt=$b[0]; $status=[int]$batt.BatteryStatus; $pct=$batt.EstimatedChargeRemaining",
+  // BatteryStatus 1=Discharging, 4=Low, 5=Critical → on battery; 2=AC, 3=Full, 6–9=Charging.
+  "$onBatt=($status -eq 1 -or $status -eq 4 -or $status -eq 5)",
+  "Write-Output ('onBattery=' + $onBatt.ToString().ToLower())",
+  "if($null -ne $pct){Write-Output ('percent=' + [int]$pct)}",
+].join("; ");
+
+/**
+ * Exported for tests: parse CIM/PowerShell key=value lines into a BatterySample.
+ * Desktops with no battery line still parse as AC (`onBattery=false`).
+ */
+export function parseWin32Battery(output: string): BatterySample {
+  const onMatch = /onBattery\s*=\s*(true|false|yes|no|1|0)/i.exec(output);
+  const pctMatch = /percent\s*=\s*(\d+(?:\.\d+)?)/i.exec(output);
+  let percent: number | undefined;
+  if (pctMatch) {
+    const n = Number(pctMatch[1]);
+    if (Number.isFinite(n) && n >= 0 && n <= 100) percent = Math.round(n);
+  }
+  if (!onMatch) {
+    // Empty / unexpected output with no battery → treat as desktop AC.
+    return {
+      onBattery: false,
+      source: "cim",
+      ...(percent !== undefined ? { percent } : {}),
+      diagnostic: "Win32 battery: no onBattery line (treating as AC)",
+    };
+  }
+  const raw = (onMatch[1] ?? "false").toLowerCase();
+  const onBattery = raw === "true" || raw === "yes" || raw === "1";
+  return {
+    onBattery,
+    ...(percent !== undefined ? { percent } : {}),
+    source: "cim",
+  };
+}
+
+function formatErr(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) {
+    return String((err as { message: unknown }).message).split("\n")[0] ?? "error";
+  }
+  return String(err);
 }
 
 async function sampleLinuxBattery(opts: BatteryCollectorOptions): Promise<BatterySample> {

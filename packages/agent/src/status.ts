@@ -23,26 +23,32 @@ export async function describeCollectors(opts: PrintStatusOptions = {}): Promise
   if (platform === "darwin") {
     return "collectors: idle, battery, ram, ollama";
   }
-  if (platform !== "linux") {
+  if (platform !== "linux" && platform !== "win32") {
     return `collectors: mode-only (idle/battery unavailable on ${platform}; presence follows \`ebbgate busy on|off|auto\`)`;
   }
 
-  const idle = await (opts.sampleIdle ?? sampleUserIdle)({ platform: "linux" });
-  const batt = await (opts.sampleBatt ?? sampleBattery)({ platform: "linux" });
+  const idle = await (opts.sampleIdle ?? sampleUserIdle)({ platform });
+  const batt = await (opts.sampleBatt ?? sampleBattery)({ platform });
 
-  const idleOk = idle.source === "loginctl";
-  const battOk = batt.source === "upower" || batt.source === "sysfs";
+  const idleOk =
+    (platform === "linux" && idle.source === "loginctl") ||
+    (platform === "win32" && idle.source === "lastinput");
+  const battOk =
+    (platform === "linux" && (batt.source === "upower" || batt.source === "sysfs")) ||
+    (platform === "win32" && batt.source === "cim");
+
+  const idleLabel = platform === "win32" ? "lastinput" : `loginctl${idle.locked ? ", locked" : ""}`;
+  const battLabel = batt.source;
 
   if (idleOk && battOk) {
-    const lock = idle.locked ? ", locked" : "";
-    return `collectors: idle (loginctl${lock}), battery (${batt.source}), ram, ollama`;
+    return `collectors: idle (${idleLabel}), battery (${battLabel}), ram, ollama`;
   }
 
   const parts: string[] = [];
   const notes: string[] = [];
-  if (idleOk) parts.push(`idle (loginctl${idle.locked ? ", locked" : ""})`);
+  if (idleOk) parts.push(`idle (${idleLabel})`);
   else notes.push(idle.diagnostic ?? "idle unavailable");
-  if (battOk) parts.push(`battery (${batt.source})`);
+  if (battOk) parts.push(`battery (${battLabel})`);
   else notes.push(batt.diagnostic ?? "battery unavailable");
   parts.push("ram", "ollama");
 

@@ -25,7 +25,7 @@ A presence-aware **task dispatcher** for AI agents orchestrated by **Paperclip**
 
 ### Non-goals for v0.1
 
-Windows/Linux presence agents, native menu-bar app, web dashboard, multi-user/auth beyond tokens, orchestrators other than Paperclip, model routing (that is LiteLLM's job).
+Native menu-bar app, web dashboard, multi-user/auth beyond tokens, orchestrators other than Paperclip, model routing (that is LiteLLM's job). (Linux/Windows presence agents shipped post-release via #56.)
 
 > **`v0.2.0` deliberately revises two of these.** Orchestrator-agnostic ingress (`POST /tasks`, `ebbgate run`) and placement hints (`x-ebbgate-model` / intensity / role — still not a model router; LiteLLM / the runner map hints) are specified in [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) open decisions D4 and D6. Until those PRs land, the v0.1 non-goals above still describe the shipped product.
 

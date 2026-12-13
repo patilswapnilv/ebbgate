@@ -63,7 +63,7 @@ function fetchMap(
 }
 
 describe("presenceMethod", () => {
-  it("describes launchd on macOS and systemd collectors on Linux", () => {
+  it("describes launchd on macOS, systemd on Linux, and schtasks on Windows", () => {
     expect(presenceMethod("darwin").summary).toMatch(/macOS.*launchd/i);
     expect(presenceMethod("darwin").machine).toBe("Mac");
     expect(presenceMethod("darwin").kind).toBe("launchd");
@@ -73,6 +73,10 @@ describe("presenceMethod", () => {
     expect(presenceMethod("linux").installStep("mini")).toMatch(/agent install --systemd/);
     expect(presenceMethod("linux").installStep("mini")).toMatch(/--node mini/);
     expect(presenceMethod("darwin").installStep("mini")).toMatch(/agent install/);
+    expect(presenceMethod("win32").kind).toBe("schtasks");
+    expect(presenceMethod("win32").summary).toMatch(/Windows.*Task Scheduler/i);
+    expect(presenceMethod("win32").installStep("mini")).toMatch(/agent install --schtasks/);
+    expect(presenceMethod("win32").installStep("mini")).toMatch(/--node mini/);
   });
 });
 

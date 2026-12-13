@@ -22,13 +22,17 @@ describe("top-level README", () => {
     expect(readme).toMatch(/mode 600/);
   });
 
-  it("documents Linux systemd presence install and collector fallback", () => {
+  it("documents Linux/Windows presence install and collector fallback", () => {
     expect(readme).toContain("serve --with-agent");
     expect(readme).toMatch(/agent install --systemd|systemd/);
-    expect(read("docs/getting-started.md")).toMatch(/Linux presence/);
+    expect(readme).toMatch(/agent install --schtasks|schtasks/);
+    expect(read("docs/getting-started.md")).toMatch(/Linux \/ Windows presence|Linux presence/);
     expect(read("docs/getting-started.md")).toContain("agent install --systemd");
+    expect(read("docs/getting-started.md")).toContain("agent install --schtasks");
     expect(read("docs/getting-started.md")).toContain("loginctl");
     expect(read("docs/getting-started.md")).toContain("upower");
+    expect(read("docs/getting-started.md")).toContain("GetLastInputInfo");
+    expect(read("docs/getting-started.md")).toContain("Win32_Battery");
     expect(read("docs/getting-started.md")).toContain("ebbgate agent run");
   });
 
@@ -159,6 +163,7 @@ describe("getting-started (D-3)", () => {
     expect(table).toMatch(/macOS \/ Linux/);
     expect(table).toMatch(/Platform/);
     expect(table).toMatch(/ebbgate try/);
-    expect(table).toMatch(/agent install --systemd/);
+    expect(table).toMatch(/--systemd/);
+    expect(table).toMatch(/--schtasks|Win32/);
   });
 });
