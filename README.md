@@ -59,7 +59,7 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 - **Free local inference when you’re on** — Ollama (or your local gateway) while the Mac is available.
 - **Agents don’t stop when you’re off** — non-private work moves to a cloud runtime; private work waits and resumes.
 - **Private work never silently goes to the cloud** — config and runtime guards; unknown agents fail closed as private.
-- **Hardware-aware placement** — optional second axis for _can this node run it?_ so a light laptop does not pretend to host a 72B private job; heavy private work spills to a capable local node or waits at the gate. Spec: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
+- **Hardware-aware placement (core, opt-in)** — `decide()` filters by intensity × capability when `routing.mode: two-axis` and the caller supplies intensity. `/run` and `POST /tasks` do not yet copy configured agent intensity into that decision (PR B), so a heavy private task can still land on a medium node until then. Spec: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
 
 Model-level fallback (per LLM call) stays with [LiteLLM](https://github.com/BerriAI/litellm). Ebbgate works one level up: per **task**. Longer write-up: [`docs/why-not-litellm-fallbacks.md`](./docs/why-not-litellm-fallbacks.md).
 
@@ -87,7 +87,7 @@ Details: [`docs/architecture.md`](./docs/architecture.md), [`docs/policy.md`](./
 
 ### Two-axis routing (`v0.2.0` — PR A shipped; B–E next)
 
-Presence stays axis 1. Axis 2 is **task intensity** (`light | medium | heavy`) versus **node capability** (declared hardware profile / probe; opt-in via `routing.mode: two-axis`). Capability can only **narrow** local candidates; it never opens a cloud path for private work. Orchestrator-agnostic ingress (`POST /tasks` shipped; `ebbgate run` upcoming) sits beside the untouched Paperclip `/run`.
+Presence stays axis 1. Axis 2 is **task intensity** (`light | medium | heavy`) versus **node capability** (declared hardware profile / probe; opt-in via `routing.mode: two-axis`). The matrix is the core engine once intensity is on the task. `/run` and `POST /tasks` still omit configured agent intensity (they default to `medium`) until PR B. Capability can only **narrow** local candidates; it never opens a cloud path for private work. Orchestrator-agnostic ingress (`POST /tasks` shipped; `ebbgate run` upcoming) sits beside Paperclip `/run`.
 
 | Situation (over capable, tier-accepting nodes) | private                                        | internal / public |
 | ---------------------------------------------- | ---------------------------------------------- | ----------------- |
