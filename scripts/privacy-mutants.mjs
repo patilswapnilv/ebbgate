@@ -77,8 +77,8 @@ const MUTANTS = [
   {
     name: "drain without a Paperclip key spends attempts (and dead-letters held tasks)",
     file: "packages/dispatcher/src/services/queue.ts",
-    from: "  if (paperclip.unavailable) {\n    // Nothing is claimed",
-    to: "  if (false) {\n    // Nothing is claimed",
+    from: "  if (paperclip.unavailable) {\n    // Wake rows need Paperclip",
+    to: "  if (false) {\n    // Wake rows need Paperclip",
   },
   // --- two-axis routing (PR A): mutants 1–5 ---
   {

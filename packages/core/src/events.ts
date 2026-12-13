@@ -19,6 +19,10 @@ export const EVENT_TYPES = [
   "task.started",
   "task.completed",
   "task.failed",
+  "task.cancelled",
+  "budget.warning",
+  "budget.exceeded",
+  "run.stop",
   "presence.changed",
   "daemon.heartbeat",
   "hardware.updated",
@@ -98,6 +102,56 @@ const taskTerminalDataSchema = taskIdsSchema
   })
   .strict();
 
+const taskCancelledDataSchema = taskIdsSchema
+  .extend({
+    tier: tierSchema.optional(),
+    /** Where the task was when cancelled. */
+    was: z.enum(["queued", "running", "unknown"]),
+    target: z.enum(["local", "cloud"]).optional(),
+    nodeId: z.string().min(1).optional(),
+    code: reasonCodeSchema.optional(),
+    text: z.string().min(1).optional(),
+  })
+  .strict();
+
+const budgetAlertDataSchema = z
+  .object({
+    /** Which cap fired: daily, monthly, provider, or agent. */
+    scope: z.enum(["daily", "monthly", "provider", "agent"]),
+    /** Soft warning vs hard cap. */
+    level: z.enum(["warning", "exceeded"]),
+    /** Cap amount in USD (config). */
+    capUsd: z.number().nonnegative(),
+    /** Spend so far in USD. */
+    spentUsd: z.number().nonnegative(),
+    /** Fraction of the cap used (0–1+). */
+    ratio: z.number().nonnegative(),
+    /** Optional provider / agent id when scope is provider or agent. */
+    key: z.string().min(1).optional(),
+  })
+  .strict();
+
+const runStopDataSchema = z
+  .object({
+    taskId: z.string().min(1),
+    agentId: z.string().min(1).optional(),
+    /** Outcome of the stop attempt. */
+    result: z.enum([
+      "cancelled_queued",
+      "signalled",
+      "already_terminal",
+      "not_found",
+      "no_process",
+      "verify_failed",
+      "aborted_forward",
+    ]),
+    /** Signals sent, in order (never includes SIGKILL in v1). */
+    signals: z.array(z.enum(["SIGINT", "SIGTERM"])).optional(),
+    /** PID that was verified and signalled, when applicable. */
+    pid: z.number().int().positive().optional(),
+  })
+  .strict();
+
 const presenceChangedDataSchema = z
   .object({
     nodeId: z.string().min(1),
@@ -165,6 +219,10 @@ export const ebbgateEventSchema = z.discriminatedUnion("type", [
   eventBase.extend({ type: z.literal("task.started"), data: taskStartedDataSchema }),
   eventBase.extend({ type: z.literal("task.completed"), data: taskTerminalDataSchema }),
   eventBase.extend({ type: z.literal("task.failed"), data: taskTerminalDataSchema }),
+  eventBase.extend({ type: z.literal("task.cancelled"), data: taskCancelledDataSchema }),
+  eventBase.extend({ type: z.literal("budget.warning"), data: budgetAlertDataSchema }),
+  eventBase.extend({ type: z.literal("budget.exceeded"), data: budgetAlertDataSchema }),
+  eventBase.extend({ type: z.literal("run.stop"), data: runStopDataSchema }),
   eventBase.extend({ type: z.literal("presence.changed"), data: presenceChangedDataSchema }),
   eventBase.extend({ type: z.literal("daemon.heartbeat"), data: daemonHeartbeatDataSchema }),
   eventBase.extend({ type: z.literal("hardware.updated"), data: hardwareUpdatedDataSchema }),
@@ -177,11 +235,17 @@ export type TaskRoutedEvent = Extract<EbbgateEventV1, { type: "task.routed" }>;
 export type TaskStartedEvent = Extract<EbbgateEventV1, { type: "task.started" }>;
 export type TaskCompletedEvent = Extract<EbbgateEventV1, { type: "task.completed" }>;
 export type TaskFailedEvent = Extract<EbbgateEventV1, { type: "task.failed" }>;
+export type TaskCancelledEvent = Extract<EbbgateEventV1, { type: "task.cancelled" }>;
+export type BudgetWarningEvent = Extract<EbbgateEventV1, { type: "budget.warning" }>;
+export type BudgetExceededEvent = Extract<EbbgateEventV1, { type: "budget.exceeded" }>;
+export type RunStopEvent = Extract<EbbgateEventV1, { type: "run.stop" }>;
 export type PresenceChangedEvent = Extract<EbbgateEventV1, { type: "presence.changed" }>;
 export type DaemonHeartbeatEvent = Extract<EbbgateEventV1, { type: "daemon.heartbeat" }>;
 export type HardwareUpdatedEvent = Extract<EbbgateEventV1, { type: "hardware.updated" }>;
 export type ProvidersUpdatedEvent = Extract<EbbgateEventV1, { type: "providers.updated" }>;
 export type RoutingDecisionData = z.infer<typeof routingDecisionDataSchema>;
+export type BudgetAlertData = z.infer<typeof budgetAlertDataSchema>;
+export type RunStopData = z.infer<typeof runStopDataSchema>;
 
 /** Parse and validate a v1 event. Throws `ZodError` on failure. */
 export function parseEbbgateEvent(raw: unknown): EbbgateEventV1 {

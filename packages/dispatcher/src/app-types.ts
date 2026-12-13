@@ -5,8 +5,10 @@ import type { Logger } from "./logger.js";
 import type { PaperclipClient } from "./paperclip/types.js";
 import type { DiscoveryService } from "./services/discovery.js";
 import type { EventBus } from "./services/events.js";
+import type { InflightRegistry } from "./services/inflight.js";
 import type { Notifier } from "./services/notifier.js";
 import type { PresenceService } from "./services/presence.js";
+import type { ProcessOps } from "./services/stop.js";
 
 export type AppVariables = {
   config: EbbgateConfig;
@@ -20,6 +22,10 @@ export type AppVariables = {
   now: () => Date;
   fetch: typeof fetch;
   demo: DemoWriter;
+  /** In-flight runner forwards; stop aborts these. */
+  inflight: InflightRegistry;
+  /** OS process ops for safe stop (injectable in tests). */
+  processOps: ProcessOps;
   /**
    * True for `ebbgate try` / `demo`, or when EG_DEMO is set. Gates
    * `POST /nodes/:id/away|back` so production dispatchers refuse simulate

@@ -160,6 +160,11 @@ export const configSchema = z
     cloud: z
       .object({
         runner: z.url(),
+        /**
+         * Optional provider id for budget accounting (`budgets.perProviderUsd`).
+         * Trusted config only — never taken from task payloads.
+         */
+        provider: z.string().min(1).max(64).optional(),
         /** Optional per-intensity model hints for cloud runners (placement only). */
         models: z
           .object({
@@ -263,6 +268,52 @@ export const configSchema = z
       .strict()
       .optional(),
     /**
+     * Spend budgets for paid / hosted runs. Soft warning emits a v1 SSE event;
+     * hard cap blocks or defers cloud/paid runs. Local free runs are not blocked
+     * unless `applyToLocal` is true. Caps are optional — omitted means unlimited.
+     */
+    budgets: z
+      .object({
+        /** Daily USD hard cap across all paid spend. */
+        dailyUsd: z.number().nonnegative().optional(),
+        /** Monthly USD hard cap across all paid spend. */
+        monthlyUsd: z.number().nonnegative().optional(),
+        /** Optional per-provider USD caps (provider id → USD). */
+        perProviderUsd: z.record(z.string().min(1), z.number().nonnegative()).optional(),
+        /** Optional per-agent USD caps (agent id → USD). */
+        perAgentUsd: z.record(z.string().min(1), z.number().nonnegative()).optional(),
+        /**
+         * Soft-warning threshold as a fraction of the applicable hard cap
+         * (default 0.8 = 80%). Emits `budget.warning` without blocking.
+         */
+        warnAt: z.number().gt(0).max(1).default(0.8),
+        /**
+         * When true, hard caps also block local runs. Default false: a cloud
+         * spend cap must not stall free local work.
+         */
+        applyToLocal: z.boolean().default(false),
+      })
+      .strict()
+      .optional(),
+    /**
+     * Operator control-plane knobs (safe stop). Optional; defaults below.
+     */
+    control: z
+      .object({
+        /**
+         * How long to wait after SIGINT before escalating to SIGTERM when
+         * stopping a verified local process. Never auto-escalates to SIGKILL.
+         */
+        stopGraceMs: z
+          .number()
+          .int()
+          .min(0)
+          .max(10 * 60 * 1000)
+          .default(5_000),
+      })
+      .strict()
+      .optional(),
+    /**
      * Durability knobs for the deferred queue. Every wake is retried with
      * exponential backoff (`retryBaseSeconds * 2^(attempt-1)`, capped at
      * `retryMaxSeconds`) and dead-lettered after `maxAttempts`. A claim not
@@ -333,6 +384,12 @@ export type EbbgateConfig = z.infer<typeof configSchema>;
 
 /** Audit retention used when `audit` is not configured. */
 export const AUDIT_DEFAULTS = { retentionDays: 30, maxRows: 100_000 } as const;
+
+/** Budget defaults when `budgets` is partially configured. */
+export const BUDGET_DEFAULTS = { warnAt: 0.8, applyToLocal: false } as const;
+
+/** Control-plane defaults when `control` is omitted. */
+export const CONTROL_DEFAULTS = { stopGraceMs: 5_000 } as const;
 export type PolicyRule = EbbgateConfig["policies"][number];
 export type MatchRule = z.infer<typeof matchRuleSchema>;
 export type DefaultRule = z.infer<typeof defaultRuleSchema>;

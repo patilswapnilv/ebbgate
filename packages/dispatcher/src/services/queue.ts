@@ -20,8 +20,8 @@ import type { Notifier } from "./notifier.js";
  * policy engine. So a private task can wait, expire or be dead-lettered, but it
  * never falls back to the cloud.
  */
-export type DeferredStatus = "pending" | "waking" | "done" | "expired" | "dead";
-export type TerminalStatus = Extract<DeferredStatus, "done" | "expired" | "dead">;
+export type DeferredStatus = "pending" | "waking" | "done" | "expired" | "dead" | "cancelled";
+export type TerminalStatus = Extract<DeferredStatus, "done" | "expired" | "dead" | "cancelled">;
 
 /** How a held deferral is resumed when a local node returns. */
 export type ResumeVia = "wake" | "replay";
@@ -238,6 +238,32 @@ function normalizeDeferredRow(row: DeferredRow): DeferredRow {
   };
 }
 
+/**
+ * Cancel a held deferral immediately (operator stop). Conditional on still
+ * `pending` or `waking`. Returns the row when cancelled, otherwise undefined.
+ */
+export function cancelDeferred(db: Db, runId: string, finishedAt: string): DeferredRow | undefined {
+  return db.transaction(() => {
+    const row = getDeferredByRunId(db, runId);
+    if (!row || (row.status !== "pending" && row.status !== "waking")) return undefined;
+    const res = db
+      .prepare(
+        `UPDATE deferred
+         SET status = 'cancelled', terminal_reason = ?, finished_at = ?,
+             lease_owner = NULL, lease_expires_at = NULL, claimed_at = NULL
+         WHERE id = ? AND status IN ('pending', 'waking')`,
+      )
+      .run("cancelled by operator stop", finishedAt, row.id);
+    if (res.changes !== 1) return undefined;
+    return {
+      ...row,
+      status: "cancelled" as const,
+      terminal_reason: "cancelled by operator stop",
+      finished_at: finishedAt,
+    };
+  })();
+}
+
 /** The held (`pending` / `waking`) deferral for an issue, if any. */
 export function getActiveDeferredByIssueId(db: Db, issueId: string): DeferredRow | undefined {
   const row = db
@@ -288,6 +314,7 @@ export function countDeferredByStatus(db: Db): Record<DeferredStatus, number> {
     done: 0,
     expired: 0,
     dead: 0,
+    cancelled: 0,
   };
   const rows = db.prepare(`SELECT status, COUNT(*) AS n FROM deferred GROUP BY status`).all() as {
     status: DeferredStatus;
@@ -608,15 +635,20 @@ export async function drainDeferred(args: {
   }
 
   if (paperclip.unavailable) {
-    // Nothing is claimed, so no attempt is spent: the tasks stay pending and are
-    // woken by the first drain after a restart with a key.
+    // Wake rows need Paperclip; replay rows do not. Keep wake rows pending
+    // (no attempt burned) and continue draining only `resume_via = replay`.
     const reason = skippedReason(paperclip.unavailable);
     const mark = db.prepare(
       `UPDATE deferred SET last_error = ?
        WHERE id = ? AND status = 'pending' AND last_error IS NOT ?`,
     );
     let marked = 0;
+    const replayOnly: DeferredRow[] = [];
     for (const row of toWake) {
+      if (row.resume_via === "replay") {
+        replayOnly.push(row);
+        continue;
+      }
       for (const id of [row.id, ...(coveredBy.get(row.id) ?? [])]) {
         marked += mark.run(reason, id, reason).changes;
       }
@@ -624,7 +656,9 @@ export async function drainDeferred(args: {
     if (marked > 0) {
       logger.warn({ tasks: marked, reason: paperclip.unavailable }, "deferred wakes skipped");
     }
-    return result;
+    toWake.length = 0;
+    toWake.push(...replayOnly);
+    if (toWake.length === 0) return result;
   }
 
   const succeed = db.transaction((row: DeferredRow, at: string) => {

@@ -254,6 +254,28 @@ describe("deriveState", () => {
   });
 });
 
+describe("budgets and control config", () => {
+  it("accepts optional budgets and control sections with defaults", () => {
+    const config = parseConfig(
+      {
+        ...baseRaw([privateLocal, defaultCloud]),
+        budgets: {
+          dailyUsd: 25,
+          monthlyUsd: 400,
+          perProviderUsd: { openai: 100 },
+          perAgentUsd: { agent_research: 50 },
+        },
+        control: {},
+      },
+      {},
+    );
+    expect(config.budgets?.dailyUsd).toBe(25);
+    expect(config.budgets?.warnAt).toBe(0.8);
+    expect(config.budgets?.applyToLocal).toBe(false);
+    expect(config.control?.stopGraceMs).toBe(5_000);
+  });
+});
+
 describe("YAML syntax errors", () => {
   it("never quote the offending source (which may hold a secret)", () => {
     const secret = "sk-live-SUPER-SECRET-0123456789";

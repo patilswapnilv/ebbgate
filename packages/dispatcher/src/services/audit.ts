@@ -232,13 +232,21 @@ export interface QueueCounts {
   waking: number;
   done: number;
   expired: number;
+  cancelled: number;
   /** Tasks still held at the gate: pending + waking. */
   held: number;
 }
 
 /** Read-only counts of the defer queue by status. */
 export function queueCounts(db: Db): QueueCounts {
-  const counts: QueueCounts = { pending: 0, waking: 0, done: 0, expired: 0, held: 0 };
+  const counts: QueueCounts = {
+    pending: 0,
+    waking: 0,
+    done: 0,
+    expired: 0,
+    cancelled: 0,
+    held: 0,
+  };
   const rows = db.prepare(`SELECT status, COUNT(*) AS n FROM deferred GROUP BY status`).all() as {
     status: string;
     n: number;
