@@ -17,7 +17,8 @@ export class TaskParseError extends Error {
   }
 }
 
-const ID_RE = /^[A-Za-z0-9._:-]{1,160}$/;
+/** Colons are reserved for dispatcher-generated replacement ids (`:replay`, `:local`). */
+const ID_RE = /^[A-Za-z0-9._-]{1,160}$/;
 const AGENT_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export interface DirectTaskInput {

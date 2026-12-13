@@ -119,6 +119,34 @@ describe("POST /tasks (direct submission)", () => {
         })
       ).status,
     ).toBe(400);
+    // Colons are reserved for dispatcher replacement ids (`:replay`).
+    expect(
+      (
+        await app.request("/tasks", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ agent: "agent_ops", task: "x", id: "batch:1" }),
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it("does not invent a Paperclip issue_id for direct tasks", async () => {
+    const { app } = build();
+    await markAvailable(app);
+    const res = await app.request("/tasks", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${CONTROL_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ agent: "agent_ops", task: "no fake issue", id: "direct-1" }),
+    });
+    expect(res.status).toBe(200);
+    const row = db.prepare(`SELECT issue_id FROM runs WHERE run_id = ?`).get("direct-1") as {
+      issue_id: string | null;
+    };
+    expect(row.issue_id).toBeNull();
   });
 
   it("defers private work when offline and never leaks bodies on GET /tasks/:id", async () => {

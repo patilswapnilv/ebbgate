@@ -180,7 +180,7 @@ describe("safe stop / cancel", () => {
     await pending;
   });
 
-  it("returns verify_failed when PID verification fails", async () => {
+  it("leaves the run running on verify_failed when nothing is in flight", async () => {
     const { ops, signals } = mockProcessOps({ verify: false });
     const { app } = createApp({
       config: scopedConfig(local.url, cloud.url),
@@ -189,37 +189,74 @@ describe("safe stop / cancel", () => {
       processOps: ops,
       demo: false,
     });
-    await markAvailable(app);
+    // Seed a local running row with a PID but no forward handle.
+    db.prepare(
+      `INSERT INTO runs (run_id, issue_id, agent_id, company_id, target, node_id, priority, status,
+         started_at, finished_at, payload_json, origin, pid, process_name)
+       VALUES (?, NULL, 'agent_ops', '', 'local', 'mini', 'normal', 'running', ?, NULL, '{}', 'ingress', ?, ?)`,
+    ).run("run-stale-pid", new Date().toISOString(), 9999, "agent");
 
-    local.hold();
-    const pending = app.request("/tasks", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${CONTROL_TOKEN}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ agent: "agent_ops", task: "x", id: "run-bad-pid" }),
-    });
-    await local.waitForHits(1);
-
-    await app.request("/runs/run-bad-pid/process", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${CONTROL_TOKEN}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ pid: 9999 }),
-    });
-
-    const stop = await app.request("/runs/run-bad-pid/stop", {
+    const stop = await app.request("/runs/run-stale-pid/stop", {
       method: "POST",
       headers: { authorization: `Bearer ${CONTROL_TOKEN}` },
     });
     const body = (await stop.json()) as { result: string };
     expect(body.result).toBe("verify_failed");
     expect(signals).toEqual([]);
+    const row = db.prepare(`SELECT status FROM runs WHERE run_id = ?`).get("run-stale-pid") as {
+      status: string;
+    };
+    expect(row.status).toBe("running");
+  });
 
-    local.release();
+  it("requires processName and rejects cloud process registration", async () => {
+    const { app } = createApp({
+      config: scopedConfig(local.url, cloud.url),
+      db,
+      paperclip: createFakePaperclip(),
+      demo: false,
+    });
+    // Force cloud: busy Mac + public agent.
+    await app.request("/presence", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${NODE_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ ...presenceBody(), mode: "busy", onBattery: true }),
+    });
+    cloud.hold();
+    const pending = app.request("/tasks", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${CONTROL_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ agent: "agent_research", task: "cloud work", id: "cloud-pid" }),
+    });
+    await cloud.waitForHits(1);
+
+    const missingName = await app.request("/runs/cloud-pid/process", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${CONTROL_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ pid: 1 }),
+    });
+    expect(missingName.status).toBe(400);
+
+    const cloudReg = await app.request("/runs/cloud-pid/process", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${CONTROL_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ pid: 1, processName: "node" }),
+    });
+    expect(cloudReg.status).toBe(409);
+
+    cloud.release();
     await pending;
   });
 

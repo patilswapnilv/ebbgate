@@ -96,6 +96,11 @@ function periodStart(now: Date, kind: "daily" | "monthly"): string {
   return `${y}-${m}-${d}T00:00:00.000Z`;
 }
 
+/**
+ * Sum spend for a window. Per run_id: prefer `actual` rows when any exist;
+ * otherwise count outstanding `estimated` rows. Prevents estimate+actual double
+ * counting when a runner settles a prior estimate.
+ */
 function sumSpend(
   db: Db,
   opts: {
@@ -118,16 +123,28 @@ function sumSpend(
     where.push("provider = ?");
     params.push(opts.provider);
   }
+  const filter = where.join(" AND ");
   const row = db
     .prepare(
-      `SELECT COALESCE(SUM(cost_micro_usd), 0) AS n FROM spend_ledger WHERE ${where.join(" AND ")}`,
+      `SELECT COALESCE(SUM(cost_micro_usd), 0) AS n FROM (
+         SELECT run_id,
+           CASE
+             WHEN MAX(CASE WHEN kind = 'actual' THEN 1 ELSE 0 END) = 1
+               THEN SUM(CASE WHEN kind = 'actual' THEN cost_micro_usd ELSE 0 END)
+             ELSE SUM(CASE WHEN kind = 'estimated' THEN cost_micro_usd ELSE 0 END)
+           END AS cost_micro_usd
+         FROM spend_ledger
+         WHERE ${filter}
+         GROUP BY run_id
+       )`,
     )
     .get(...params) as { n: number };
   return fromMicroUsd(row.n);
 }
 
+/** Cap ratio for snapshots/events. Zero caps are a hard exceed with a finite ratio. */
 function ratio(spent: number, cap: number): number {
-  if (cap <= 0) return Number.POSITIVE_INFINITY;
+  if (cap <= 0) return spent > 0 ? Math.max(1, spent) : 1;
   return spent / cap;
 }
 

@@ -70,6 +70,13 @@ export async function routeAndDispatch(
   const decidedAt = now().toISOString();
 
   let decision: Decision = input.decision ?? decide(input.task, input.nodes, config);
+  // Trusted provider id from config (never from task payloads).
+  const provider =
+    input.provider ??
+    (decision.action === "cloud" || decision.action === "defer"
+      ? config.cloud?.provider
+      : undefined);
+  const routed: RouteTaskInput = provider ? { ...input, provider } : input;
   decision = applyBudgetGate(db, config, {
     decision,
     agentId: input.task.agentId,
@@ -77,7 +84,7 @@ export async function routeAndDispatch(
     presence: presenceFromNodes(input.nodes),
     now: now(),
     events,
-    ...(input.provider ? { provider: input.provider } : {}),
+    ...(provider ? { provider } : {}),
   });
 
   recordDecision(db, {
@@ -179,7 +186,7 @@ export async function routeAndDispatch(
         abortSignal: ac.signal,
       });
       settle(db, events, logger, now, input, "cloud", result.status);
-      maybeRecordCost(db, input, result.headers, "cloud", now().toISOString());
+      maybeRecordCost(db, routed, result.headers, "cloud", now().toISOString());
       return { kind: "relay", response: relayResponse(result), decision };
     } catch (err) {
       if (ac.signal.aborted) {
@@ -251,7 +258,7 @@ export async function routeAndDispatch(
       abortSignal: ac.signal,
     });
     settle(db, events, logger, now, input, "local", result.status, nodeId);
-    maybeRecordCost(db, input, result.headers, "local", now().toISOString());
+    maybeRecordCost(db, routed, result.headers, "local", now().toISOString());
     return { kind: "relay", response: relayResponse(result), decision };
   } catch (err) {
     if (ac.signal.aborted) {

@@ -121,7 +121,17 @@ export const configSchema = z
      * Optional. Without a cloud runner nothing ever leaves your machines: every rule
      * must use local actions or `defer` (checked at load time).
      */
-    cloud: z.object({ runner: z.url() }).strict().optional(),
+    cloud: z
+      .object({
+        runner: z.url(),
+        /**
+         * Optional provider id for budget accounting (`budgets.perProviderUsd`).
+         * Trusted config only — never taken from task payloads.
+         */
+        provider: z.string().min(1).max(64).optional(),
+      })
+      .strict()
+      .optional(),
     paperclip: z
       .object({
         apiUrl: z.url(),

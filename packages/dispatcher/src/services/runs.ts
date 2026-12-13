@@ -97,7 +97,8 @@ export function insertRunning(
      ON CONFLICT(run_id) DO UPDATE SET
        target = excluded.target, node_id = excluded.node_id, priority = excluded.priority,
        status = 'running', started_at = excluded.started_at, finished_at = NULL, http_status = NULL,
-       payload_json = excluded.payload_json, dispatched_at = NULL, interrupted_reason = NULL
+       payload_json = excluded.payload_json, dispatched_at = NULL, interrupted_reason = NULL,
+       pid = NULL, process_name = NULL
      WHERE runs.status = 'failed'`,
       )
       .run(

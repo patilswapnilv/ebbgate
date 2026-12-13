@@ -94,17 +94,18 @@ export function controlRoutes(): Hono<AppEnv> {
     const processName =
       typeof o.processName === "string" && o.processName.length > 0 && o.processName.length <= 128
         ? o.processName
-        : undefined;
+        : null;
+    if (!processName) return c.json({ error: "processName required" }, 400);
     if (
       !registerRunProcess(c.get("db"), {
         runId: id,
         pid,
-        ...(processName ? { processName } : {}),
+        processName,
       })
     ) {
-      return c.json({ error: "run not running" }, 409);
+      return c.json({ error: "run not running locally" }, 409);
     }
-    return c.json({ ok: true, id, pid });
+    return c.json({ ok: true, id, pid, processName });
   });
 
   app.get("/budgets", (c) => {

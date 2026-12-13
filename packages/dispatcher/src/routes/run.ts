@@ -199,6 +199,7 @@ export function runRoutes(): Hono<AppEnv> {
     // CLI-origin tasks (`wakeReason: ebbgate_cli`) have no Paperclip issue/agent
     // to wake; drain re-dispatches the stored payload instead.
     const resumeVia = input.wakeReason === "ebbgate_cli" ? ("replay" as const) : ("wake" as const);
+    const provider = config.cloud?.provider;
 
     const result = await routeAndDispatch(
       {
@@ -220,6 +221,7 @@ export function runRoutes(): Hono<AppEnv> {
         nodes,
         decision,
         resumeVia,
+        ...(provider ? { provider } : {}),
       },
     );
 

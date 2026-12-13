@@ -18,6 +18,7 @@ import { type DemoWriter, logDemoDecision, logDemoPresence } from "../demo.js";
 import type { Logger } from "../logger.js";
 import type { PaperclipClient } from "../paperclip/types.js";
 import { annotateDeferral, postPendingAnnotations } from "./annotate.js";
+import { applyBudgetGate, presenceFromNodes } from "./budgets.js";
 import {
   type EventBus,
   emitPresenceChanged,
@@ -33,6 +34,7 @@ import {
   type DeferredRow,
   drainDeferred,
   expiryFor,
+  getDeferredByRunId,
   newLeaseOwner,
   persistDeferred,
   queuePolicyFrom,
@@ -250,12 +252,26 @@ export function createPresenceService(deps: {
     };
     const nodes = listNodeStatuses();
     const recovered = await recoveryTask(synthetic, payload);
+    // Operator stop may have cancelled the waking row during label resolution.
+    const stillHeld = getDeferredByRunId(db, row.run_id);
+    if (!stillHeld || stillHeld.status === "cancelled") {
+      throw new Error(`replay cancelled by operator stop`);
+    }
     const task = recovered.task;
     payload = recovered.storeBody;
     let decision: Decision = decide(task, nodes, config);
     if (recovered.failClosedError) {
       decision = annotateFailClosedDefer(decision, recovered.failClosedError);
     }
+    decision = applyBudgetGate(db, config, {
+      decision,
+      agentId: task.agentId,
+      tier: task.tier,
+      presence: presenceFromNodes(nodes),
+      now: now(),
+      events,
+      ...(config.cloud?.provider ? { provider: config.cloud.provider } : {}),
+    });
     if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
       logger.error({ runId: row.run_id }, "refusing cloud replay for private tier");
       decision = {
@@ -271,7 +287,7 @@ export function createPresenceService(deps: {
       };
     }
     if (decision.action === "defer") {
-      // Still no local capacity: leave the claim to fail/retry like a failed wake.
+      // Still no local capacity (or budget-held): leave the claim to fail/retry like a failed wake.
       // Label-lookup fail-closed also lands here so the drain backs off instead of cloud.
       throw new Error(`replay still deferred: ${decision.reason}`);
     }
@@ -530,6 +546,15 @@ export function createPresenceService(deps: {
     if (recovered.failClosedError) {
       decision = annotateFailClosedDefer(decision, recovered.failClosedError);
     }
+    decision = applyBudgetGate(db, config, {
+      decision,
+      agentId: task.agentId,
+      tier: task.tier,
+      presence: presenceFromNodes(nodes),
+      now: now(),
+      events,
+      ...(config.cloud?.provider ? { provider: config.cloud.provider } : {}),
+    });
     if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
       // Defense in depth, as on ingress: unreachable while decide() guards, but a
       // replayed private run must never be the one path that skips the check.
@@ -548,6 +573,11 @@ export function createPresenceService(deps: {
     }
     const decidedAt = now().toISOString();
     logDemoDecision(demo, { task, tier: task.tier, nodes, decision });
+    // Preserve CLI/direct replay mode through interruption recovery.
+    const resumeVia =
+      task.wakeReason === "ebbgate_cli" || task.wakeReason === "ebbgate_direct"
+        ? ("replay" as const)
+        : ("wake" as const);
 
     if (decision.action === "defer") {
       // The deferred row and the recovery marker commit together.
@@ -569,6 +599,7 @@ export function createPresenceService(deps: {
           reason: decision.reason,
           payload: storeBody,
           createdAt: decidedAt,
+          resumeVia,
           ...withExpiry(deferExpiry(run.agent_id, decidedAt)),
         });
         markRecovered(db, run.run_id, decidedAt);

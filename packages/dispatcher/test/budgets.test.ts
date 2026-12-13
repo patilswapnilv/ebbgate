@@ -248,6 +248,111 @@ describe("budgets & spend", () => {
     expect(body.budgets.daily.spentUsd).toBeGreaterThan(0);
   });
 
+  it("reconciles estimate then actual for the same run (no double count)", async () => {
+    const { app } = createApp({
+      config: budgetConfig(local.url, cloud.url, { dailyUsd: 2 }),
+      db,
+      paperclip: createFakePaperclip(),
+      demo: false,
+    });
+    const at = new Date().toISOString();
+    recordSpend(db, {
+      runId: "same-run",
+      agentId: "agent_ops",
+      target: "cloud",
+      kind: "estimated",
+      costUsd: 1,
+      createdAt: at,
+    });
+    recordSpend(db, {
+      runId: "same-run",
+      agentId: "agent_ops",
+      target: "cloud",
+      kind: "actual",
+      costUsd: 0.8,
+      createdAt: at,
+    });
+    const budgets = await app.request("/budgets", {
+      headers: { authorization: `Bearer ${READ_TOKEN}` },
+    });
+    const body = (await budgets.json()) as { budgets: { daily: { spentUsd: number } } };
+    expect(body.budgets.daily.spentUsd).toBeCloseTo(0.8, 5);
+  });
+
+  it("uses a finite ratio for a zero USD cap and still hard-caps cloud", async () => {
+    const events = createEventBus();
+    const seen: EbbgateEventV1[] = [];
+    events.subscribe((e) => seen.push(e));
+    const { app } = createApp({
+      config: budgetConfig(local.url, cloud.url, { dailyUsd: 0 }),
+      db,
+      paperclip: createFakePaperclip(),
+      events,
+      demo: false,
+    });
+    await markBusy(app);
+    const res = await app.request("/tasks", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${CONTROL_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ agent: "agent_ops", task: "blocked by zero cap", id: "zero-cap-1" }),
+    });
+    expect(res.status).toBe(202);
+    const exceeded = seen.find((e) => e.type === "budget.exceeded");
+    expect(exceeded).toBeDefined();
+    if (exceeded && exceeded.type === "budget.exceeded") {
+      expect(Number.isFinite(exceeded.data.ratio)).toBe(true);
+      expect(exceeded.data.ratio).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("enforces perProviderUsd when cloud.provider is configured", async () => {
+    const base = testConfig({ localRunner: local.url, cloudRunner: cloud.url });
+    const config = parseConfig({
+      ...base,
+      cloud: { runner: cloud.url, provider: "openai" },
+      budgets: { perProviderUsd: { openai: 1 }, warnAt: 0.8 },
+      api: {
+        tokens: [
+          { token: READ_TOKEN, scopes: ["read"] },
+          { token: CONTROL_TOKEN, scopes: ["control"] },
+        ],
+      },
+    });
+    const events = createEventBus();
+    const seen: EbbgateEventV1[] = [];
+    events.subscribe((e) => seen.push(e));
+    const { app } = createApp({
+      config,
+      db,
+      paperclip: createFakePaperclip(),
+      events,
+      demo: false,
+    });
+    await markBusy(app);
+    recordSpend(db, {
+      runId: "prior-openai",
+      agentId: "agent_ops",
+      provider: "openai",
+      target: "cloud",
+      kind: "actual",
+      costUsd: 1.5,
+      createdAt: new Date().toISOString(),
+    });
+    const res = await app.request("/tasks", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${CONTROL_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ agent: "agent_ops", task: "provider capped", id: "prov-1" }),
+    });
+    expect(res.status).toBe(202);
+    expect(seen.some((e) => e.type === "budget.exceeded")).toBe(true);
+  });
+
   it("keeps spend_ledger append-only", () => {
     recordSpend(db, {
       runId: "r-append",

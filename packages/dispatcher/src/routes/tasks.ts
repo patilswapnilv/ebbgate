@@ -78,17 +78,18 @@ export function tasksRoutes(): Hono<AppEnv> {
     }
 
     const tier = resolveTier(input.agent, config);
+    // Direct tasks are not Paperclip issues — never invent an issueId.
     const task: TaskContext = {
       runId: input.id,
       agentId: input.agent,
       companyId: "",
-      issueId: input.id,
       wakeReason: DIRECT_WAKE_REASON,
       tier,
       labels: input.labels,
     };
     const storeBody = directTaskPayload(input);
     const nodes = presence.listNodeStatuses();
+    const provider = config.cloud?.provider;
 
     const result = await routeAndDispatch(
       {
@@ -109,6 +110,7 @@ export function tasksRoutes(): Hono<AppEnv> {
         headers: c.req.raw.headers,
         nodes,
         resumeVia: "replay",
+        ...(provider ? { provider } : {}),
       },
     );
 

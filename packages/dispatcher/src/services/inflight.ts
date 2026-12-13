@@ -17,6 +17,8 @@ export interface InflightRegistry {
   /** Remove and return the handle, if any. */
   take(runId: string): InflightHandle | undefined;
   get(runId: string): InflightHandle | undefined;
+  /** True when a forward is registered (does not abort). */
+  has(runId: string): boolean;
   /** Abort and remove. Returns true if something was aborted. */
   abort(runId: string): boolean;
   clear(): void;
@@ -38,6 +40,9 @@ export function createInflightRegistry(): InflightRegistry {
     },
     get(runId) {
       return map.get(runId);
+    },
+    has(runId) {
+      return map.has(runId);
     },
     abort(runId) {
       const h = map.get(runId);

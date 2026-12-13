@@ -22,7 +22,7 @@ export type LabelResolution =
  * Resolve labels for routing.
  *
  * - Payload labels win (CLI `--label`, mocks): no Paperclip call.
- * - CLI wakes (`wakeReason: ebbgate_cli`) never call Paperclip for labels.
+ * - CLI / direct wakes (`ebbgate_cli`, `ebbgate_direct`) never call Paperclip for labels.
  * - Configs without `match.label` rules: no call (zero extra latency).
  * - Otherwise, when `issueId` is present and labels are empty, fetch from Paperclip.
  * - Any fetch failure returns `{ ok: false }` so the caller can fail closed.
@@ -37,7 +37,7 @@ export async function resolveLabelsForRouting(args: {
   if (args.labels.length > 0) {
     return { ok: true, labels: [...args.labels], fetched: false };
   }
-  if (args.wakeReason === "ebbgate_cli") {
+  if (args.wakeReason === "ebbgate_cli" || args.wakeReason === "ebbgate_direct") {
     return { ok: true, labels: [], fetched: false };
   }
   if (!policiesUseLabelMatch(args.policies)) {

@@ -628,15 +628,20 @@ export async function drainDeferred(args: {
   }
 
   if (paperclip.unavailable) {
-    // Nothing is claimed, so no attempt is spent: the tasks stay pending and are
-    // woken by the first drain after a restart with a key.
+    // Wake rows need Paperclip; replay rows do not. Keep wake rows pending
+    // (no attempt burned) and continue draining only `resume_via = replay`.
     const reason = skippedReason(paperclip.unavailable);
     const mark = db.prepare(
       `UPDATE deferred SET last_error = ?
        WHERE id = ? AND status = 'pending' AND last_error IS NOT ?`,
     );
     let marked = 0;
+    const replayOnly: DeferredRow[] = [];
     for (const row of toWake) {
+      if (row.resume_via === "replay") {
+        replayOnly.push(row);
+        continue;
+      }
       for (const id of [row.id, ...(coveredBy.get(row.id) ?? [])]) {
         marked += mark.run(reason, id, reason).changes;
       }
@@ -644,7 +649,9 @@ export async function drainDeferred(args: {
     if (marked > 0) {
       logger.warn({ tasks: marked, reason: paperclip.unavailable }, "deferred wakes skipped");
     }
-    return result;
+    toWake.length = 0;
+    toWake.push(...replayOnly);
+    if (toWake.length === 0) return result;
   }
 
   const succeed = db.transaction((row: DeferredRow, at: string) => {
