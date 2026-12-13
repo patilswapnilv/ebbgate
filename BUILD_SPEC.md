@@ -266,7 +266,7 @@ interface PaperclipClient {
   - mode: read `~/.ebbgate/mode` (`auto|busy|available`)
 - POST to `${dispatcher}/presence` with the node token. Exponential backoff on failure; never crash.
 - CLI: `ebbgate busy on|off|auto`, `ebbgate status`.
-- SwiftBar plugin (`plugins/swiftbar/ebbgate.30s.sh`): shows ● available / ◐ busy / ○ offline and menu items to toggle busy.
+- SwiftBar plugin (`plugins/swiftbar/ebbgate.30s.sh` via `ebbgate status --swiftbar`): shows ● available / ◐ busy / ○ offline (held badge), battery/AC + idle, waiting tasks, mode / away / back toggles, doctor + docs; `○ ebbgate stopped` when the dispatcher is down.
 - Also ship a tiny **local runner shim** (`ebbgate runner`) on port 8787 that forwards to the local OpenClaw gateway URL from config, so the dispatcher always talks to one stable endpoint per node.
 
 ---

@@ -9,6 +9,7 @@ import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
 import { runInit } from "./init.js";
 import { runServeCommand } from "./serve.js";
+import { runSwiftBarCommand } from "./swiftbar.js";
 import { runTaskCommand } from "./task.js";
 import { runTryCommand } from "./try.js";
 
@@ -110,6 +111,11 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "swiftbar") {
+    process.exitCode = await runSwiftBarCommand(argv.slice(1));
+    return;
+  }
+
   if (cmd === "help" || cmd === "--help" || cmd === "-h" || !cmd) {
     console.log(`ebbgate — presence-aware task dispatcher for Paperclip agents
 
@@ -150,8 +156,13 @@ Usage:
 
 
   ebbgate busy on|off|auto
-  ebbgate status [--json]        presence, queue, and why each waiting task waits
-                                 (secret from ./.env like serve)
+  ebbgate status [--json|--swiftbar]
+                                 presence, queue, and why each waiting task waits
+                                 (secret from ./.env like serve); --swiftbar prints a
+                                 SwiftBar / xbar menu (always exit 0)
+  ebbgate swiftbar install [--dir PATH] [--force]
+                                 link the macOS menu-bar plugin into ~/SwiftBar
+  ebbgate swiftbar uninstall [--dir PATH]
   ebbgate why <taskId> [--json]  every routing decision for a task, outcome, and why
   ebbgate decisions [--task ID] [--agent ID] [--kind route|admission] [--limit N] [--json]
                                  the decision audit log, newest first
