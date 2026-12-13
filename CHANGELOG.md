@@ -9,7 +9,7 @@ AgentBar control plane, hardware-aware discovery & multi-provider registry, opti
 ### Added
 
 - **Hardware-aware local discovery & multi-provider registry** — five hardware tiers with model fit/speed estimates; multi-provider registry (Ollama + OpenAI-compat local + hosted Anthropic/OpenAI/xAI/OpenRouter); read-scoped `GET /hardware` + `GET /providers`, `POST /discovery/refresh`, and `ebbgate probe`; fail-closed private→local-only provider enforcement with privacy-leak tests (#122).
-- **AgentBar control plane** — direct `POST /tasks` (shared privacy gate / audit / queue / SSE with `/run`); spend budgets with soft warning / hard cap (`budgets:` + `spend_ledger`); safe stop (`POST /runs/:id/stop`, SIGINT→grace→SIGTERM, never auto-SIGKILL) with append-only `control_audit` (#123).
+- **AgentBar control plane** — direct `POST /tasks` (shared privacy gate / audit / queue / SSE with `/run`); spend budgets with soft warnings and a hard cap on recorded spend, checked before dispatch (`budgets:` + `spend_ledger`); safe stop (`POST /runs/:id/stop`, SIGINT→grace→SIGTERM, never auto-SIGKILL) with append-only `control_audit` (#123).
 - **Two-axis routing (PR A)** — optional intensity / capability / tiers in the core decision engine; legacy presence-only configs keep identical behaviour; set `routing.mode: two-axis` to filter candidates by node capability before presence (#127).
 - **Init/doctor runtime smoke** — detect installed-but-stopped local runtimes (Ollama, LM Studio, LiteLLM) via PATH/app probes; optional privacy-safe 1-token smoke completions (`--skip-smoke` / `EBBGATE_SKIP_SMOKE` to opt out). `doctor --fix` still never starts services (#126).
 
