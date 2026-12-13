@@ -103,6 +103,13 @@ count, next attempt and last error class. Without a dispatcher secret, `ebbgate 
 shows the node-local view (mode, node, what the dispatcher sees if this node holds
 the admin secret).
 
+When Paperclip re-wakes a held issue as `issue_disposition_repair` (or a delayed
+`scheduled_retry` of that repair), `/run` answers `202` with a `wake` object
+(`class`, optional `attempt` / `coveringRunId`) and records an ack on the covering
+run in the decisions log. `ebbgate why <coveringRunId>` (or the aliased repair run
+id) still shows the original `HELD_*` reason — the task is waiting for the same
+local node, not failing.
+
 ## SwiftBar (macOS menu bar)
 
 The plugin (`plugins/swiftbar/ebbgate.30s.sh`) runs `ebbgate status --swiftbar`

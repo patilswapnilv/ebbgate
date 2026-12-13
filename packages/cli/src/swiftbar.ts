@@ -37,9 +37,13 @@ export function resolveSwiftBarPluginScript(fromUrl: string = import.meta.url): 
   const here = dirname(fileURLToPath(fromUrl));
   // Published layout: packages/cli/dist/cli.js → packages/cli/plugins/swiftbar/…
   const packed = join(here, "..", "plugins", "swiftbar", SWIFTBAR_PLUGIN_NAME);
-  if (existsSync(packed)) return packed;
   // Monorepo: packages/cli/src|dist → repo plugins/swiftbar/…
   const repo = join(here, "..", "..", "..", "plugins", "swiftbar", SWIFTBAR_PLUGIN_NAME);
+  // From source (vitest / tsx), prefer the repo copy even if a leftover prepack
+  // tree exists under packages/cli/plugins (pack tests create that mid-suite).
+  const fromSrc = /[/\\]src$/.test(here);
+  if (fromSrc && existsSync(repo)) return repo;
+  if (existsSync(packed)) return packed;
   if (existsSync(repo)) return repo;
   throw new SwiftBarUsageError(
     `SwiftBar plugin not found next to the CLI (looked for ${packed} and ${repo})`,

@@ -411,9 +411,21 @@ invented field set. If wakes fail auth after switching, check that TODO before
 falling back to plaintext (and rotate `EG_PAPERCLIP_SECRET` if it was ever
 stored as plaintext).
 
-What Paperclip sends: each wake is a JSON body with `runId`, `agentId`, `context` and `connectionInstructions` (a redacted real example is [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). On a wake for an assigned issue, `context.taskId` is the issue id. Paperclip does **not** send the issue's labels or the company id in the wake body; when your config has `match.label` rules, Ebbgate fetches labels from the Paperclip issue API before routing (fail closed on failure — see [`policy.md`](./policy.md)). Paperclip counts any `2xx` as success, so a deferred run shows as succeeded in Paperclip, and Paperclip may wake the same issue again later; each wake is a new run.
+What Paperclip sends: each wake is a JSON body with `runId`, `agentId`, `context` and `connectionInstructions` (a redacted real example is [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). On a wake for an assigned issue, `context.taskId` is the issue id. Paperclip does **not** send the issue's labels or the company id in the wake body; when your config has `match.label` rules, Ebbgate fetches labels from the Paperclip issue API before routing (fail closed on failure — see [`policy.md`](./policy.md)).
 
-Paperclip expects a **2xx** from `/run` when the wake was accepted, not when the work has finished. Ebbgate returns 2xx (including `202` when a task is deferred).
+### Response semantics (§4) and post-202 recovery wakes
+
+Paperclip expects a **2xx** from `/run` when the wake was **accepted**, not when the work has finished. Ebbgate returns 2xx (including `202` when a task is deferred). Paperclip 2026.1207.0 treats **any 2xx as success and ignores the body**, so a deferred run shows as `succeeded` in Paperclip even though Ebbgate is still holding it.
+
+Because that run ended without a Paperclip disposition, recovery may schedule an `issue_disposition_repair` re-wake (sometimes delayed as a heartbeat run with status `scheduled_retry`). Each such wake is a **new** `runId` for the same issue. Ebbgate classifies those wakes and handles them as follows (N5):
+
+| Situation                                                            | Behaviour                                                                                                                                                                                   |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Issue already held (`pending` / `waking`) and the node is still away | `202 { duplicate: true, wake: { class: "issue_disposition_repair", … } }`, linked to the covering deferral — no second queue row, no second comment, no label re-fetch, info-level log only |
+| Local (or allowed cloud) path is open when the repair arrives        | Supersede the held deferral and dispatch the repair run through the normal policy path                                                                                                      |
+| Private / unknown agent                                              | Still fail closed — never cloud, even for repair / scheduled-retry wakes                                                                                                                    |
+
+`ebbgate why` / `ebbgate status` keep showing the covering hold reason (`HELD_*`). The `202` body and the decisions table record that a Paperclip recovery wake was acknowledged. A held-run Paperclip plugin (roadmap) could eventually advertise an intentional wait upstream; until then, issue-level dedupe is what stops repair storms.
 
 ### Run the adapter test
 
