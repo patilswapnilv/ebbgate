@@ -428,7 +428,9 @@ function checkHeartbeat(ctx: Context, nodes?: NodeStatusLite[]): CheckResult {
     fix:
       process.platform === "darwin"
         ? `on that Mac: \`ebbgate agent install --node ${first}\`, then \`ebbgate status\``
-        : `on that machine: \`ebbgate serve --with-agent\` (or \`ebbgate agent run\`) with --node ${first} if needed; on Linux presence is mode-only`,
+        : process.platform === "linux"
+          ? `on that machine: \`ebbgate agent install --systemd --node ${first}\` (or \`ebbgate serve --with-agent\` / \`ebbgate agent run\`), then \`ebbgate status\``
+          : `on that machine: \`ebbgate serve --with-agent\` (or \`ebbgate agent run\`) with --node ${first} if needed`,
   };
 }
 

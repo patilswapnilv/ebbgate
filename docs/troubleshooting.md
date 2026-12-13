@@ -148,26 +148,43 @@ Then re-run `ebbgate doctor`.
 
 ## Presence / agent / status
 
-### `ebbgate agent install sets up a macOS launchd agent; on other systems run \`ebbgate agent run\` under your service manager`
+### `ebbgate agent install --systemd is only supported on Linux`
 
-**Cause:** `agent install` is macOS-only in v0.1.0 (audit F17 / D1).
+**Cause:** `--systemd` selects the Linux user-unit installer; macOS uses launchd instead.
 
-**Fix on Linux:**
+**Fix:** On Linux run `ebbgate agent install` or `ebbgate agent install --systemd`. On macOS omit `--systemd` (or use `ebbgate agent install` for launchd).
+
+---
+
+### `wrote …/ebbgate-agent.service but could not enable the systemd user service` / `Failed to connect to bus`
+
+**Cause:** No systemd user session (headless SSH, container, or linger disabled). The unit file is still on disk under `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`).
+
+**Fix:**
 
 ```bash
-export EBBGATE_NODE=<id from ebbgate.yaml>   # required by hand today
-ebbgate agent run
+loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now ebbgate-agent.service
 ```
 
-Full systemd install is post-release (N2).
+Or skip the service: `ebbgate agent run` / `ebbgate serve --with-agent`.
+
+---
+
+### `collectors: mode-only (loginctl unavailable…)` on Linux
+
+**Cause:** No `systemd-logind` session (or `loginctl` / `upower` missing). Presence still heartbeats; idle/battery stay at safe defaults (0 / AC).
+
+**Fix:** Run on a desktop/session with logind, install `upower` (or rely on `/sys/class/power_supply`), or drive state with `ebbgate busy on|off|auto`.
 
 ---
 
 ### `set EBBGATE_NODE or write ~/.ebbgate/node (ebbgate agent install --node <id>)`
 
-**Cause:** No node id in the environment or `~/.ebbgate/node`. On Linux the hint names `agent install`, which refuses outside macOS.
+**Cause:** No node id in the environment or `~/.ebbgate/node` when the config has several nodes (or none yet).
 
-**Fix:** `export EBBGATE_NODE=<id>` (or write that id to `~/.ebbgate/node`). On macOS, `ebbgate agent install --node <id>` does both.
+**Fix:** `export EBBGATE_NODE=<id>` (or write that id to `~/.ebbgate/node`). `ebbgate agent install --node <id>` (macOS launchd or Linux `--systemd`) does both.
 
 ---
 

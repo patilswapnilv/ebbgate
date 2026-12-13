@@ -135,10 +135,10 @@ Usage:
   ebbgate connect paperclip [--yes] [--company ID] [--agent ID] [--name NAME]
                                  hire/patch the http agent, test-environment, sample issue
                                  (prints manual steps if the API is not permitted)
-  ebbgate agent install [--node ID] [--dispatcher URL]
-                                 macOS launchd presence agent (uninstall|run);
-                                 on Linux: agent run or serve --with-agent (docs);
-                                 dispatcher defaults to server.publicUrl in ebbgate.yaml
+  ebbgate agent install [--node ID] [--dispatcher URL] [--systemd]
+                                 macOS launchd / Linux systemd user presence agent
+                                 (uninstall|run); dispatcher defaults to
+                                 server.publicUrl in ebbgate.yaml
   ebbgate task add "<text>" [--agent ID] [--label L]... [--dispatcher URL] [--env PATH]
                                  submit a task like Paperclip would (secret from ./.env);
                                  prints the decision and the outcome; works with \`try\`

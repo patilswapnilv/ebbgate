@@ -157,7 +157,7 @@ PAPERCLIP_API_KEY=<token-shown-once>
 
 Never commit `.env`. `init` sets the file to mode 600.
 
-### 4. Ebbgate — ~5–10 minutes · macOS / Linux (presence agent: **macOS**)
+### 4. Ebbgate — ~5–10 minutes · macOS / Linux
 
 Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Ebbgate **v0.1.2** is on npm (**macOS / Linux**):
 
@@ -182,11 +182,41 @@ ebbgate task add "summarise my notes"             # --agent ID, --label L (repea
 
 It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` lets you try `match.label` rules locally; real Paperclip does not send labels.
 
-The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, or `ebbgate serve --with-agent` / `ebbgate agent run` on Linux — see [Linux presence](#linux-presence-mode-only)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
+The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, `ebbgate agent install --systemd` on Linux, or `ebbgate serve --with-agent` / `ebbgate agent run` — see [Linux presence](#linux-presence)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
 
-## Linux presence (mode-only)
+## Linux presence
 
-v0.1.x ships basic Linux presence without a full systemd installer (that is post-release). You can still keep a node online from Linux:
+Linux nodes report real idle/lock and battery/AC when the host provides them, and install a systemd user service the same way macOS uses launchd.
+
+### Collectors
+
+| Signal       | Source                                                             | Fallback                                 |
+| ------------ | ------------------------------------------------------------------ | ---------------------------------------- |
+| Idle / lock  | `loginctl` (`LockedHint`, `IdleHint`, `IdleSinceHint` / monotonic) | mode-only                                |
+| Battery / AC | `upower` (DisplayDevice), else `/sys/class/power_supply`           | treat as AC / mode-only note in `status` |
+| RAM / Ollama | `os.freemem()` (+ optional probes) / Ollama HTTP                   | empty lists / 0                          |
+
+Desktops without a battery stay AC-powered. Headless containers without `systemd-logind` never crash: presence keeps heartbeating and `ebbgate status` prints `collectors: mode-only (…)` with the diagnostic. Use `ebbgate busy on|off|auto` when you need to force available vs busy.
+
+### Install
+
+```bash
+npm i -g ebbgate   # stable path (avoid relying on the npx cache under systemd)
+ebbgate agent install --systemd \
+  [--node <id>] [--dispatcher URL] [--gateway URL] [--config PATH] \
+  [--runner-host HOST] [--env-file PATH]
+```
+
+On Linux, `ebbgate agent install` defaults to systemd (you can still pass `--systemd` explicitly). It writes `~/.config/systemd/user/ebbgate-agent.service` (honours `XDG_CONFIG_HOME`), records the same resolved settings as macOS launchd (config path, env-file **path** only — never secret values), then runs:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now ebbgate-agent.service
+```
+
+`ebbgate agent uninstall` stops/disables the unit, removes the file, and reloads the user daemon.
+
+If `systemctl --user` cannot reach a session bus (common on headless hosts), the unit file is still written and the error points at `loginctl enable-linger $USER`. Or skip the service and run presence in-process:
 
 1. **One process:** from the folder with `ebbgate.yaml` and `.env`:
 
@@ -197,33 +227,9 @@ v0.1.x ships basic Linux presence without a full systemd installer (that is post
 
    A one-node config (the `init` default) needs no `--node`. With several nodes, pass `--node <id>`.
 
-2. **Separate presence process:** `ebbgate agent run` infers the node from a one-node config (or uses `EBBGATE_NODE` / `--node` via the install-time env). Point it at the dispatcher with `EBBGATE_DISPATCHER_URL` (default `http://127.0.0.1:8790`).
+2. **Separate presence process:** `ebbgate agent run` infers the node from a one-node config (or uses `EBBGATE_NODE` / `--node`). Point it at the dispatcher with `EBBGATE_DISPATCHER_URL` (default `http://127.0.0.1:8790`).
 
-3. **Under systemd (manual):** there is no `agent install --systemd` yet. Drop a user unit that runs the same command, for example `~/.config/systemd/user/ebbgate-agent.service`:
-
-   ```ini
-   [Unit]
-   Description=Ebbgate presence agent
-   After=network-online.target
-
-   [Service]
-   Type=simple
-   WorkingDirectory=%h/ebbgate-site
-   Environment=EBBGATE_CONFIG=%h/ebbgate-site/ebbgate.yaml
-   Environment=EBBGATE_ENV_FILE=%h/ebbgate-site/.env
-   # Optional when ebbgate.yaml has several nodes:
-   # Environment=EBBGATE_NODE=mini
-   ExecStart=/usr/bin/env ebbgate agent run
-   Restart=on-failure
-   RestartSec=5
-
-   [Install]
-   WantedBy=default.target
-   ```
-
-   Then: `systemctl --user daemon-reload && systemctl --user enable --now ebbgate-agent.service`. Use a stable `ebbgate` on `PATH` (`npm i -g ebbgate`, or the absolute path to `packages/cli/dist/cli.js`).
-
-**Mode-only:** idle and battery collectors are macOS-only. On Linux, `ebbgate status` prints `collectors: mode-only`. Heartbeats still mark the node online; use `ebbgate busy on|off|auto` to force busy or available. Full Linux collectors and a systemd installer are tracked as post-release N2.
+Windows presence remains open on [#56](https://github.com/patilswapnilv/ebbgate/issues/56).
 
 ## Point Paperclip HTTP adapter at Ebbgate
 
@@ -412,7 +418,7 @@ Numbers marked **measured** come from the onboarding audit. Everything else is s
 | Ollama model download                               | **untimed**                             | macOS / Linux | Usually the longest step; bandwidth-bound (~2 GB for `llama3.2`). Called out because the audit did not time it                         |
 | Paperclip onboard (`npx paperclipai onboard --yes`) | **~1–2 min (71 s measured)**            | macOS / Linux | Plus company wizard and minting a board token (interactive; not separately timed). **Token expires in 30 days** — rotate before then   |
 | Ebbgate (`init`, `doctor`, `serve`, adapter)        | ~5–10 minutes (not timed)               | macOS / Linux | `npx ebbgate …` (no clone). Includes **allowlist**, hire, and **Test Environment** verification                                        |
-| Presence agent (`ebbgate agent install`)            | ~1 minute (not timed)                   | **macOS**     | launchd. On Linux use `ebbgate agent run` under your own service manager                                                               |
+| Presence agent (`ebbgate agent install`)            | ~1 minute (not timed)                   | macOS / Linux | launchd on macOS; `ebbgate agent install --systemd` on Linux (loginctl/upower; mode-only fallback)                                     |
 | **Total from a clean machine**                      | dominated by the **untimed** model pull | macOS / Linux | Paperclip is no longer the unknown (~1–2 min). Without a model download, the rest is tens of minutes, not "about an hour" of guesswork |
 | Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min, init+doctor ≤5 min                    |
 | Demo only (`ebbgate demo`)                          | **~7 s measured**                       | macOS / Linux | No Paperclip, Ollama, or keys; onboarding CI asserts demo ≤60s; `npx ebbgate demo`                                                     |
