@@ -84,19 +84,19 @@ const MUTANTS = [
   {
     name: "over-capacity branch returns cloud before guard()",
     file: "packages/core/src/policy.ts",
-    from: '    if (offline === "cloud") {\n      const model = cloudModel(task, config);\n      return guard(task, overCapacityState, {\n        action: "cloud",',
-    to: '    if (offline === "cloud") {\n      const model = cloudModel(task, config);\n      return {\n        action: "cloud" as const,\n        reason: "mutant over-capacity cloud",\n        rule: ref,\n        why: reasonFor("RUN_CLOUD_OVER_CAPACITY", {\n          tier: task.tier,\n          presence: overCapacityState,\n          rule: ref,\n        }),\n      };\n      return guard(task, overCapacityState, {\n        action: "cloud",',
+    from: '    if (offline === "cloud") {\n      const model = cloudModel(task, config);\n      return guard(task, overCapacityState, providers, {\n        action: "cloud",',
+    to: '    if (offline === "cloud") {\n      const model = cloudModel(task, config);\n      return {\n        action: "cloud" as const,\n        reason: "mutant over-capacity cloud",\n        rule: ref,\n        why: reasonFor("RUN_CLOUD_OVER_CAPACITY", {\n          tier: task.tier,\n          presence: overCapacityState,\n          rule: ref,\n        }),\n      };\n      return guard(task, overCapacityState, providers, {\n        action: "cloud",',
   },
   {
     name: "guard() removed from over-capacity defer path (forced cloud)",
     file: "packages/core/src/policy.ts",
     from:
-      '    return guard(task, overCapacityState, {\n      action: "defer",\n      notify,\n      reason: `' +
+      '    return guard(task, overCapacityState, providers, {\n      action: "defer",\n      notify,\n      reason: `' +
       "${" +
       "describe} -> defer (no capable node, needs ${" +
       "need})`,",
     to:
-      '    return {\n      action: "cloud" as const,\n      reason: "mutant over-capacity forced cloud",\n      rule: ref,\n      why: reasonFor("RUN_CLOUD_OVER_CAPACITY", {\n        tier: task.tier,\n        presence: overCapacityState,\n        rule: ref,\n      }),\n    };\n    return guard(task, overCapacityState, {\n      action: "defer",\n      notify,\n      reason: `' +
+      '    return {\n      action: "cloud" as const,\n      reason: "mutant over-capacity forced cloud",\n      rule: ref,\n      why: reasonFor("RUN_CLOUD_OVER_CAPACITY", {\n        tier: task.tier,\n        presence: overCapacityState,\n        rule: ref,\n      }),\n    };\n    return guard(task, overCapacityState, providers, {\n      action: "defer",\n      notify,\n      reason: `' +
       "${" +
       "describe} -> defer (no capable node, needs ${" +
       "need})`,",
@@ -125,6 +125,18 @@ const MUTANTS = [
     file: "packages/core/src/config.ts",
     from: "    ...validateAgentModels(result.data),",
     to: "",
+  },
+  {
+    name: "hosted providers may serve private tasks",
+    file: "packages/core/src/providers.ts",
+    from: '  if (tier === "private" && provider.location !== "local") return false;',
+    to: '  if (false && tier === "private" && provider.location !== "local") return false;',
+  },
+  {
+    name: "provider registry gate removed from decide() guard",
+    file: "packages/core/src/policy.ts",
+    from: '  if (decision.action === "local" || decision.action === "cloud") {\n    const check = assertRouteProvidersAllowed(task.tier, decision.action, providers);',
+    to: '  if (false && (decision.action === "local" || decision.action === "cloud")) {\n    const check = assertRouteProvidersAllowed(task.tier, decision.action, providers);',
   },
 ];
 

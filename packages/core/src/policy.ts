@@ -1,5 +1,10 @@
 import { acceptsTier, fits, isIntensity, isTwoAxisMode, raiseIntensity } from "./capability.js";
 import { type EbbgateConfig, isDefaultRule, type PolicyRule } from "./config.js";
+import {
+  assertRouteProvidersAllowed,
+  type ResolvedProvider,
+  resolveProviders,
+} from "./providers.js";
 import { type DecisionReason, describeRule, reasonFor } from "./reasons.js";
 import type {
   Decision,
@@ -158,7 +163,7 @@ function cloudReason(tier: Tier, state: PresenceState, rule: RuleRef): DecisionR
 }
 
 type DecideConfig = Pick<EbbgateConfig, "nodes" | "policies"> &
-  Partial<Pick<EbbgateConfig, "routing" | "cloud">>;
+  Partial<Pick<EbbgateConfig, "routing" | "cloud" | "providers" | "local">>;
 
 function taskIntensity(task: TaskContext): Intensity {
   return isIntensity(task.intensity) ? task.intensity : "medium";
@@ -178,6 +183,8 @@ function cloudModel(task: TaskContext, config: DecideConfig): string | undefined
  *
  * Invariant: a `private` task is never sent to the cloud. Config validation
  * already rejects such rules; this function enforces it again at runtime.
+ * When a provider registry is configured, private work may only use local
+ * providers (fail closed / defer — never hosted).
  *
  * With `routing.mode: two-axis`, capability filters the candidate set before
  * presence is evaluated. Otherwise (default / omitted) behaviour matches the
@@ -204,13 +211,14 @@ export function decide(
         }),
       )
     : tierOk;
+  const providers = resolveProviders(config);
 
   const index = config.policies.findIndex((r) => ruleMatches(r, task));
   const rule = config.policies[index];
 
   if (!rule) {
     const state = overallState(capable.length > 0 ? capable : known);
-    return guard(task, state, {
+    return guard(task, state, providers, {
       action: "defer",
       notify: true,
       reason: "no policy rule matched; deferring as a safe fallback",
@@ -234,7 +242,7 @@ export function decide(
     const describe = `rule ${ref === "default" ? "default" : `#${ref}`}, tier=${task.tier}, intensity=${intensity}, nodes=none-capable`;
     if (offline === "cloud") {
       const model = cloudModel(task, config);
-      return guard(task, overCapacityState, {
+      return guard(task, overCapacityState, providers, {
         action: "cloud",
         ...(model !== undefined ? { model } : {}),
         reason: `${describe} -> cloud (over capacity, needs ${need})`,
@@ -248,7 +256,7 @@ export function decide(
         }),
       });
     }
-    return guard(task, overCapacityState, {
+    return guard(task, overCapacityState, providers, {
       action: "defer",
       notify,
       reason: `${describe} -> defer (no capable node, needs ${need})`,
@@ -304,7 +312,7 @@ export function decide(
                 ...ctx,
                 detail: priority === "low" ? `${node}, low priority` : node,
               });
-      return guard(task, state, {
+      return guard(task, state, providers, {
         action: "local",
         node,
         priority,
@@ -323,12 +331,13 @@ export function decide(
       ref,
       `${describe} -> ${action}, no node free`,
       config,
+      providers,
     );
   }
 
   if (action === "cloud") {
     const model = isTwoAxisMode(config.routing) ? cloudModel(task, config) : undefined;
-    return guard(task, state, {
+    return guard(task, state, providers, {
       action: "cloud",
       ...(model !== undefined ? { model } : {}),
       reason: `${describe} -> cloud`,
@@ -337,7 +346,7 @@ export function decide(
     });
   }
 
-  return guard(task, state, {
+  return guard(task, state, providers, {
     action: "defer",
     notify,
     reason: `${describe} -> defer`,
@@ -354,10 +363,11 @@ function toOffline(
   rule: RuleRef,
   why: string,
   config: DecideConfig,
+  providers: readonly ResolvedProvider[],
 ): Decision {
   if (action === "cloud") {
     const model = isTwoAxisMode(config.routing) ? cloudModel(task, config) : undefined;
-    return guard(task, state, {
+    return guard(task, state, providers, {
       action: "cloud",
       ...(model !== undefined ? { model } : {}),
       reason: `${why} -> cloud`,
@@ -365,7 +375,7 @@ function toOffline(
       why: cloudReason(task.tier, state, rule),
     });
   }
-  return guard(task, state, {
+  return guard(task, state, providers, {
     action: "defer",
     notify,
     reason: `${why} -> defer`,
@@ -375,10 +385,16 @@ function toOffline(
 }
 
 /**
- * Defense in depth: never let a private task reach the cloud. Fails closed: a
- * task whose tier is not a recognised cloud-eligible tier is treated as private.
+ * Defense in depth: never let a private task reach the cloud or a hosted LLM
+ * provider. Fails closed: a task whose tier is not a recognised cloud-eligible
+ * tier is treated as private.
  */
-function guard(task: TaskContext, state: PresenceState, decision: Decision): Decision {
+function guard(
+  task: TaskContext,
+  state: PresenceState,
+  providers: readonly ResolvedProvider[],
+  decision: Decision,
+): Decision {
   if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
     return {
       action: "defer",
@@ -394,5 +410,25 @@ function guard(task: TaskContext, state: PresenceState, decision: Decision): Dec
       }),
     };
   }
+
+  if (decision.action === "local" || decision.action === "cloud") {
+    const check = assertRouteProvidersAllowed(task.tier, decision.action, providers);
+    if (!check.ok) {
+      return {
+        action: "defer",
+        notify: true,
+        reason: `${decision.reason}; blocked: ${check.code}`,
+        rule: decision.rule,
+        why: reasonFor(check.code, {
+          tier: task.tier,
+          presence: state,
+          rule: decision.rule,
+          detail: describeRule(decision.rule),
+          ...(task.intensity !== undefined ? { intensity: task.intensity } : {}),
+        }),
+      };
+    }
+  }
+
   return decision;
 }

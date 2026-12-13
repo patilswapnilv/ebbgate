@@ -8,6 +8,7 @@ import { runDemoCommand } from "./demo.js";
 import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
 import { runInit } from "./init.js";
+import { runProbeCommand } from "./probe.js";
 import { runServeCommand } from "./serve.js";
 import { runSwiftBarCommand } from "./swiftbar.js";
 import { runTaskCommand } from "./task.js";
@@ -55,6 +56,11 @@ async function main(argv: string[]): Promise<void> {
 
   if (cmd === "doctor") {
     process.exitCode = await runDoctorCommand(argv.slice(1));
+    return;
+  }
+
+  if (cmd === "probe") {
+    process.exitCode = await runProbeCommand(argv.slice(1));
     return;
   }
 
@@ -141,6 +147,8 @@ Usage:
                                  distinguishes installed-but-stopped runtimes; 1-token
                                  smokes (opt out with --skip-smoke / EBBGATE_SKIP_SMOKE);
                                  exit 1 on any failure after optional fixes
+  ebbgate probe [--json|--yaml] [--include-slow]
+                                 hardware tier + local model fit/speed (AgentBar)
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
                                  experimental admission probe for paperclip#17402
                                  (exit 0 admit, non-zero refuse; see admit --help)

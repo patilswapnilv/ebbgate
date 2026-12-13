@@ -24,6 +24,9 @@ export const REASON_CODES = {
   HELD_PRIVATE_MAC_BUSY: "held because it's private and your Mac is busy",
   HELD_PRIVATE_CLOUD_BLOCKED: "held because private tasks never run in the cloud",
   HELD_PRIVATE_NO_CAPABLE_NODE: "held because it's private and no local node is powerful enough",
+  HELD_PRIVATE_HOSTED_BLOCKED: "held because private tasks never use hosted LLM providers",
+  HELD_PRIVATE_NO_LOCAL_PROVIDER:
+    "held because it's private and no local LLM provider is available",
   HELD_MAC_OFFLINE: "held until your Mac is back, because the policy says to wait",
   HELD_MAC_BUSY: "held until your Mac is free, because the policy says to wait",
   HELD_POLICY: "held because the policy says to wait",

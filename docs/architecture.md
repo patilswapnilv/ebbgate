@@ -85,7 +85,7 @@ The deferred queue is durable: claims are leases reclaimed after a crash, every 
 
 ## Explainability
 
-`decide()` and `decideAdmission()` return a structured reason (`why`: stable code + short sentence, tier, presence, rule). The dispatcher audits every decision and serves `GET /status` (why each waiting task waits), `GET /decisions`, and a live privacy-safe SSE stream at `GET /events` (`schemaVersion: "1"`, also exported from `@ebbgate/core`). See [`explainability.md`](./explainability.md) and [`security.md`](./security.md).
+`decide()` and `decideAdmission()` return a structured reason (`why`: stable code + short sentence, tier, presence, rule). The dispatcher audits every decision and serves `GET /status` (why each waiting task waits), `GET /decisions`, a live privacy-safe SSE stream at `GET /events` (`schemaVersion: "1"`, also exported from `@ebbgate/core`), plus AgentBar discovery at `GET /hardware` and `GET /providers` (redacted; never API keys). See [`explainability.md`](./explainability.md) and [`security.md`](./security.md).
 
 ## Demo mode
 
