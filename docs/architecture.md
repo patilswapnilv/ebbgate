@@ -41,7 +41,7 @@ A cloud run skips the runner shim: the dispatcher forwards the body straight to 
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@ebbgate/core`            | Pure types, zod config, `decide()` / `deriveState()` / `resolveTier()`. No I/O.                                                                                    |
 | `@ebbgate/dispatcher`      | Hono HTTP server, SQLite, Paperclip client, notifier.                                                                                                              |
-| `@ebbgate/agent`           | Presence daemon (`agent run` / `serve --with-agent`), macOS collectors + launchd install, mode-only on Linux, `busy` CLI, local runner shim.                       |
+| `@ebbgate/agent`           | Presence daemon (`agent run` / `serve --with-agent`), macOS collectors + launchd, Linux loginctl/upower + systemd install, `busy` CLI, local runner shim.          |
 | `ebbgate` (`packages/cli`) | Published npm package and `ebbgate` bin: `try` playground, `demo`, `init` wizard, delegates node commands to the agent. Bundles the private `@ebbgate/*` packages. |
 
 ## Decision path
@@ -64,9 +64,13 @@ The dispatcher sends a runner exactly these headers, and the local runner shim (
 
 ## Presence
 
-Each node runs `@ebbgate/agent`, which POSTs a `PresenceReport` every 30s (`ebbgate agent run`, `ebbgate agent install` on macOS, or `ebbgate serve --with-agent`). The dispatcher derives `available` | `busy` | `offline` (`mode=busy` or `onBattery` → busy; no report past `offlineAfterSeconds` → offline).
+Each node runs `@ebbgate/agent`, which POSTs a `PresenceReport` every 30s (`ebbgate agent run`, `ebbgate agent install` on macOS / `ebbgate agent install --systemd` on Linux, or `ebbgate serve --with-agent`). The dispatcher derives `available` | `busy` | `offline` (`mode=busy` or `onBattery` → busy; no report past `offlineAfterSeconds` → offline).
 
-On Linux and Windows, collectors for idle and battery are not available yet (post-release N2). Presence is **mode-only**: reports still keep the node online, and `ebbgate busy on|off|auto` drives available vs busy. `ebbgate status` says `mode-only` on non-macOS. See [Linux presence](./getting-started.md#linux-presence-mode-only).
+- **macOS:** idle via `ioreg`, battery via `pmset`, install via launchd.
+- **Linux:** idle/lock via `loginctl`, battery/AC via `upower` (or `/sys/class/power_supply`), install via a systemd user unit. Headless / container hosts without logind or power data fall back to **mode-only** (`ebbgate status` says so); heartbeats still mark the node online and `ebbgate busy on|off|auto` drives available vs busy.
+- **Windows:** presence agent still open ([#56](https://github.com/patilswapnilv/ebbgate/issues/56)).
+
+See [Linux presence](./getting-started.md#linux-presence).
 
 Transitions:
 

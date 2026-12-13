@@ -27,7 +27,7 @@ export async function detectServices(
 
 export { DEFAULTS as DETECT_DEFAULTS };
 
-export type PresenceKind = "launchd" | "mode-only" | "unsupported";
+export type PresenceKind = "launchd" | "systemd" | "mode-only" | "unsupported";
 
 export interface PresenceMethod {
   kind: PresenceKind;
@@ -39,7 +39,7 @@ export interface PresenceMethod {
   installStep: (nodeId: string) => string;
 }
 
-/** How presence works on this OS (D1: Linux is mode-only in v0.1). */
+/** How presence works on this OS (macOS launchd; Linux systemd + loginctl/upower). */
 export function presenceMethod(platform: NodeJS.Platform): PresenceMethod {
   if (platform === "darwin") {
     return {
@@ -52,16 +52,17 @@ export function presenceMethod(platform: NodeJS.Platform): PresenceMethod {
   }
   if (platform === "linux") {
     return {
-      kind: "mode-only",
-      summary: "Linux mode-only (`ebbgate agent run` / `serve --with-agent`)",
+      kind: "systemd",
+      summary:
+        "Linux systemd user service (loginctl/upower collectors; mode-only fallback when missing)",
       machine: "machine",
       installStep: (nodeId) =>
-        `EBBGATE_NODE=${nodeId} ebbgate agent run --node ${nodeId}   mode-only presence (or serve --with-agent)`,
+        `ebbgate agent install --systemd --node ${nodeId}   presence agent (systemd user service)`,
     };
   }
   return {
     kind: "unsupported",
-    summary: `${platform}: no presence agent yet; run \`ebbgate agent run\` in mode-only`,
+    summary: `${platform}: no presence agent yet; run \`ebbgate agent run\` in mode-only (Windows: see #56)`,
     machine: "machine",
     installStep: (nodeId) =>
       `EBBGATE_NODE=${nodeId} ebbgate agent run --node ${nodeId}   mode-only presence (limited on this OS)`,

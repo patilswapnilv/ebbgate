@@ -63,13 +63,15 @@ function fetchMap(
 }
 
 describe("presenceMethod", () => {
-  it("describes launchd collectors on macOS and mode-only on Linux", () => {
+  it("describes launchd on macOS and systemd collectors on Linux", () => {
     expect(presenceMethod("darwin").summary).toMatch(/macOS.*launchd/i);
     expect(presenceMethod("darwin").machine).toBe("Mac");
-    expect(presenceMethod("linux").summary).toMatch(/Linux.*mode-only/i);
+    expect(presenceMethod("darwin").kind).toBe("launchd");
+    expect(presenceMethod("linux").summary).toMatch(/Linux.*systemd/i);
+    expect(presenceMethod("linux").kind).toBe("systemd");
     expect(presenceMethod("linux").machine).toBe("machine");
-    expect(presenceMethod("linux").installStep("mini")).toMatch(/EBBGATE_NODE=mini/);
-    expect(presenceMethod("linux").installStep("mini")).toMatch(/agent run --node mini/);
+    expect(presenceMethod("linux").installStep("mini")).toMatch(/agent install --systemd/);
+    expect(presenceMethod("linux").installStep("mini")).toMatch(/--node mini/);
     expect(presenceMethod("darwin").installStep("mini")).toMatch(/agent install/);
   });
 });
@@ -114,7 +116,7 @@ describe("detectEnvironment", () => {
     expect(d.paperclip.version).toBe("2026.1207.0");
     expect(d.paperclip.deploymentMode).toBe("local_trusted");
     expect(d.paperclip.key).toBe("valid");
-    expect(d.presence.kind).toBe("mode-only");
+    expect(d.presence.kind).toBe("systemd");
 
     const text = formatDetectionSummary(d);
     expect(text).toContain("Ollama");
@@ -122,7 +124,7 @@ describe("detectEnvironment", () => {
     expect(text).toContain("2026.1207.0");
     expect(text).toContain("local_trusted");
     expect(text).toMatch(/API key.*valid/i);
-    expect(text).toMatch(/mode-only/i);
+    expect(text).toMatch(/systemd/i);
   });
 
   it("marks a missing or rejected Paperclip key without printing it", async () => {
@@ -232,7 +234,7 @@ describe("ebbgate init (smart, platform-aware)", () => {
       platform: "linux",
     });
 
-    expect(result.summary).toMatch(/agent run|serve --with-agent/i);
+    expect(result.summary).toMatch(/agent install --systemd/);
     expect(result.summary).not.toMatch(/this Mac \(launchd\)/);
     expect(result.summary).toMatch(/serve --with-runner/);
     expect(result.summary).toMatch(/gateway|OpenClaw|18789/i);

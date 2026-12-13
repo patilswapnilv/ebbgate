@@ -22,11 +22,13 @@ describe("top-level README", () => {
     expect(readme).toMatch(/mode 600/);
   });
 
-  it("documents Linux mode-only presence and serve --with-agent", () => {
+  it("documents Linux systemd presence install and collector fallback", () => {
     expect(readme).toContain("serve --with-agent");
-    expect(readme).toMatch(/mode-only/);
-    expect(read("docs/getting-started.md")).toMatch(/Linux presence \(mode-only\)/);
-    expect(read("docs/getting-started.md")).toContain("systemd");
+    expect(readme).toMatch(/agent install --systemd|systemd/);
+    expect(read("docs/getting-started.md")).toMatch(/Linux presence/);
+    expect(read("docs/getting-started.md")).toContain("agent install --systemd");
+    expect(read("docs/getting-started.md")).toContain("loginctl");
+    expect(read("docs/getting-started.md")).toContain("upower");
     expect(read("docs/getting-started.md")).toContain("ebbgate agent run");
   });
 
@@ -155,8 +157,8 @@ describe("getting-started (D-3)", () => {
   it("marks steps macOS and Linux in the time table", () => {
     const table = gettingStarted.slice(gettingStarted.indexOf("## Time, at a glance"));
     expect(table).toMatch(/macOS \/ Linux/);
-    expect(table).toMatch(/\*\*macOS\*\*/);
     expect(table).toMatch(/Platform/);
     expect(table).toMatch(/ebbgate try/);
+    expect(table).toMatch(/agent install --systemd/);
   });
 });

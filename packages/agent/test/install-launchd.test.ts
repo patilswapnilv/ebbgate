@@ -101,11 +101,20 @@ describe("ebbgate agent install / uninstall (launchd, injected)", () => {
     ]);
   });
 
-  it("refuses on a non-macOS platform before writing anything", async () => {
+  it("refuses --launchd on Linux before writing anything", async () => {
     const lc = fakeLaunchctl();
-    await expect(install(lc.run, { platform: "linux" })).rejects.toThrow(/macOS launchd/);
+    await expect(install(lc.run, { platform: "linux", serviceManager: "launchd" })).rejects.toThrow(
+      /only supported on macOS/,
+    );
     expect(existsSync(plistPath)).toBe(false);
     expect(existsSync(home)).toBe(false);
+    expect(lc.calls).toEqual([]);
+  });
+
+  it("refuses unsupported platforms (Windows) before writing anything", async () => {
+    const lc = fakeLaunchctl();
+    await expect(install(lc.run, { platform: "win32" })).rejects.toThrow(/#56|issues\/56/);
+    expect(existsSync(plistPath)).toBe(false);
     expect(lc.calls).toEqual([]);
   });
 
@@ -113,7 +122,7 @@ describe("ebbgate agent install / uninstall (launchd, injected)", () => {
     await install(fakeLaunchctl().run);
     const lc = fakeLaunchctl();
     const result = await uninstallAgent({ plistPath, exec: lc.run, uid: 501 });
-    expect(result).toEqual({ plistPath, removed: true });
+    expect(result).toEqual({ plistPath, path: plistPath, removed: true, kind: "launchd" });
     expect(existsSync(plistPath)).toBe(false);
     expect(lc.calls).toEqual([`launchctl bootout gui/501/${LAUNCH_AGENT_LABEL}`]);
 

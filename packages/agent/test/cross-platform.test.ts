@@ -85,7 +85,7 @@ describe("cross-platform node inference (O6)", () => {
   });
 });
 
-describe("status mode-only collectors (O6)", () => {
+describe("status collectors (Linux / macOS)", () => {
   let dir: string;
 
   beforeEach(() => {
@@ -96,13 +96,49 @@ describe("status mode-only collectors (O6)", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('says "mode-only" on non-macOS', async () => {
+  it("reports loginctl/upower collectors when Linux probes succeed", async () => {
     const out = await printStatus(
       { PATH: "/usr/bin", EBBGATE_CONFIG: join(dir, "ebbgate.yaml"), HOME: dir },
       (async () => new Response("{}")) as typeof fetch,
-      { platform: "linux" },
+      {
+        platform: "linux",
+        sampleIdle: async () => ({
+          seconds: 12,
+          locked: false,
+          source: "loginctl",
+        }),
+        sampleBatt: async () => ({
+          onBattery: false,
+          percent: 100,
+          source: "upower",
+        }),
+      },
+    );
+    expect(out).toMatch(/collectors: idle \(loginctl\), battery \(upower\), ram, ollama/);
+    expect(out).not.toMatch(/mode-only/);
+  });
+
+  it("says mode-only on Linux when collectors are unavailable", async () => {
+    const out = await printStatus(
+      { PATH: "/usr/bin", EBBGATE_CONFIG: join(dir, "ebbgate.yaml"), HOME: dir },
+      (async () => new Response("{}")) as typeof fetch,
+      {
+        platform: "linux",
+        sampleIdle: async () => ({
+          seconds: 0,
+          locked: false,
+          source: "none",
+          diagnostic: "loginctl unavailable (spawn ENOENT)",
+        }),
+        sampleBatt: async () => ({
+          onBattery: false,
+          source: "none",
+          diagnostic: "upower and /sys/class/power_supply unavailable",
+        }),
+      },
     );
     expect(out).toMatch(/mode-only/);
+    expect(out).toMatch(/loginctl unavailable/);
   });
 
   it("does not say mode-only on macOS", async () => {
@@ -112,5 +148,6 @@ describe("status mode-only collectors (O6)", () => {
       { platform: "darwin" },
     );
     expect(out).not.toMatch(/mode-only/);
+    expect(out).toMatch(/collectors: idle, battery, ram, ollama/);
   });
 });
