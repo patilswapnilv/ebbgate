@@ -1,0 +1,108 @@
+{
+  "$comment": "PROPOSED two-axis config (JSON for zero-dependency; the real file is ebbgate.yaml with the same keys). New keys vs ebbgate develop: routing, nodes.<id>.capability, nodes.<id>.tiers, cloud.models, agents.<id>.intensity/role/models.",
+  "routing": {
+    "mode": "two-axis"
+  },
+  "nodes": {
+    "laptop": {
+      "prefer": true,
+      "capability": {
+        "ramGb": 32,
+        "memory": "unified",
+        "gpu": "Apple M3 Pro",
+        "modelBudgetGb": 21,
+        "maxIntensity": "medium",
+        "runtimes": ["ollama"],
+        "models": ["qwen2.5:7b", "qwen2.5:14b"]
+      }
+    },
+    "mac-studio": {
+      "tiers": ["private"],
+      "capability": {
+        "ramGb": 128,
+        "memory": "unified",
+        "gpu": "Apple M2 Ultra",
+        "modelBudgetGb": 96,
+        "maxIntensity": "heavy",
+        "runtimes": ["ollama"],
+        "models": ["qwen2.5:7b", "qwen2.5:14b", "qwen2.5:72b"]
+      }
+    }
+  },
+  "cloud": {
+    "models": {
+      "light": "gpt-4o-mini",
+      "medium": "gpt-4o",
+      "heavy": "claude-sonnet"
+    }
+  },
+  "agents": {
+    "triage-agent": {
+      "tier": "public",
+      "intensity": "light",
+      "role": "triage",
+      "models": {
+        "local": "qwen2.5:7b",
+        "cloud": "gpt-4o-mini"
+      }
+    },
+    "deep-research-agent": {
+      "tier": "public",
+      "intensity": "heavy",
+      "role": "research",
+      "models": {
+        "local": "qwen2.5:72b",
+        "cloud": "claude-sonnet"
+      }
+    },
+    "payroll-agent": {
+      "tier": "private",
+      "intensity": "heavy",
+      "role": "finance",
+      "models": {
+        "local": "qwen2.5:72b"
+      }
+    },
+    "inbox-drafter": {
+      "tier": "private",
+      "intensity": "medium",
+      "role": "drafting",
+      "models": {
+        "local": "qwen2.5:14b"
+      }
+    }
+  },
+  "policies": [
+    {
+      "match": {
+        "tier": "private"
+      },
+      "available": "local",
+      "busy": "local-low",
+      "offline": "defer"
+    },
+    {
+      "match": {
+        "tier": "internal"
+      },
+      "available": "local",
+      "busy": "cloud",
+      "offline": "cloud"
+    },
+    {
+      "match": {
+        "tier": "public"
+      },
+      "available": "local",
+      "busy": "cloud",
+      "offline": "cloud"
+    },
+    {
+      "default": {
+        "available": "defer",
+        "busy": "defer",
+        "offline": "defer"
+      }
+    }
+  ]
+}

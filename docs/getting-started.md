@@ -6,6 +6,8 @@ This is the from-zero path: a machine with none of the stack installed, through 
 
 If you only want to see what Ebbgate does, skip this page and run the playground or the demo. Neither needs Paperclip, OpenClaw, a config file, or API keys. `npx ebbgate demo` finishes in **about 7 seconds** (measured; the README's old "60 seconds" line was a pacing budget, not wall-clock). CI asserts a completed `ebbgate try` task in **under five minutes**. Hosted docs: [https://patilswapnilv.github.io/ebbgate/](https://patilswapnilv.github.io/ebbgate/).
 
+This page is the **`v0.1.x` (presence-only)** install path. For the proposed **`v0.2.0` two-axis** design (intensity × capability), see [Two-axis routing](./two-axis-routing.md); from a clone you can preview it with `node examples/orchestra/orchestra.mjs` (simulated runners, no Paperclip).
+
 ```bash
 # playground: real dispatcher on loopback; submit a task with the printed next command
 npx ebbgate try
@@ -44,7 +46,7 @@ node --version   # must report v24.11.0 or higher
 
 If you don't have that, download the LTS installer from [nodejs.org](https://nodejs.org) and run it, as the [Paperclip installation guide](https://docs.paperclip.ing/guides/getting-started/installation/) describes.
 
-Install Node before you install or build Ebbgate. The deferred queue uses Node's built-in `node:sqlite` (no native addon or install scripts), so plain `npx ebbgate@latest demo` works on npm 11 and npm 12+ without `allowScripts`.
+Install Node before you install or build Ebbgate. The deferred queue uses Node's built-in `node:sqlite` (no native addon or install scripts), so plain `npx -y ebbgate@0.1.2 demo` (or `@latest`) works on npm 11 and npm 12+ without `allowScripts` or `--allow-scripts` — verified post-publish on macOS npm 12 ([#50](https://github.com/patilswapnilv/ebbgate/issues/50)).
 
 A managed `paperclipai` install refuses to run on an older Node. An `npx` install on Node 22 or 23 may print a warning and continue, but Paperclip's docs are explicit: that is not support — upgrade before you rely on it.
 
@@ -184,7 +186,7 @@ The Quickstart then has you start the presence agent (`ebbgate agent install` on
 
 ## Linux presence (mode-only)
 
-v0.1.0 ships basic Linux presence without a full systemd installer (that is post-release). You can still keep a node online from Linux:
+v0.1.x ships basic Linux presence without a full systemd installer (that is post-release). You can still keep a node online from Linux:
 
 1. **One process:** from the folder with `ebbgate.yaml` and `.env`:
 

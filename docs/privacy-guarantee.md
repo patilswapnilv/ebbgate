@@ -19,6 +19,10 @@ Let `cloud.runner` be the URL in your `ebbgate.yaml` and let `tier(agent)` be th
 
 What "private work" may do instead: run on one of your own nodes, or wait in the SQLite defer queue until one is available. Waiting is always allowed. Leaking is not.
 
+### Proposed additions for `v0.2.0` (two-axis routing)
+
+The shipped suite above covers **I1–I4** from `BUILD_SPEC.md` §1. The [two-axis routing technical spec](./two-axis-routing.md) adds **I5–I9** once product PRs A–C land: capability may only narrow local candidates; every `decide()` branch (including over-capacity) returns through `guard()`; capability-held private tasks are not dead-lettered by unrelated presence flips; intensity / role / models / tier resolve from config (a payload hint may only raise intensity); a private agent cannot name a cloud model. Until then, the zero-dependency [orchestra example](../examples/orchestra/) mirrors those invariants with simulated runners (`private tasks sent to cloud: 0`).
+
 ## Defences, in layers
 
 | Layer             | Where                                                                          | What it does                                                                                                                                                                                    |

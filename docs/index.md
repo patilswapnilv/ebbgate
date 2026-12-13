@@ -4,14 +4,14 @@ layout: home
 hero:
   name: Ebbgate
   text: Agents flow to the cloud when your machine sleeps
-  tagline: Private work waits at the gate. A presence-aware task dispatcher for Paperclip agents — free local inference when you are on, cloud when you are off, and a tested guarantee that private work never leaves your machines.
+  tagline: Private work waits at the gate. A presence-aware task dispatcher for Paperclip agents — free local inference when you are on, cloud when you are off, and a tested guarantee that private work never leaves your machines. v0.2.0 adds hardware-aware intensity × capability routing on top.
   actions:
     - theme: brand
       text: Get started
       link: /getting-started
     - theme: alt
-      text: Read the docs
-      link: /architecture
+      text: Two-axis routing
+      link: /two-axis-routing
     - theme: alt
       text: GitHub
       link: https://github.com/patilswapnilv/ebbgate
@@ -23,26 +23,30 @@ features:
     details: Non-private tasks move to a cloud runtime when the node is offline. Agents keep moving without waiting for you to wake the laptop.
   - title: Private never leaves
     details: Config and runtime guards, plus an adversarial privacy suite. Unknown agents fail closed as private; deferred work waits on disk until a local node returns.
-  - title: Explain every hold
-    details: Stable reason codes such as HELD_PRIVATE_MAC_OFFLINE, an append-only audit log, and ebbgate status / why so you can see exactly why a task is waiting.
+  - title: Capable when it matters (v0.2)
+    details: Two-axis routing matches task intensity to node hardware so a light laptop never pretends to host a heavy private job — spillover locally, or hold at the gate. Draft spec and runnable orchestra preview are in-repo.
 ---
 
 ## Quick links
 
 ```bash
-# zero-setup story (~7 s measured once built)
+# zero-setup story (~7 s measured once built) — ships in v0.1.x
 npx ebbgate demo
 
 # playground with a real loopback dispatcher
 npx ebbgate try
+
+# v0.2.0 preview: two-axis routing with simulated runners (from a clone)
+node examples/orchestra/orchestra.mjs
 ```
 
-`ebbgate@0.1.2` is on npm (built-in `node:sqlite`, no native install scripts). The Paperclip integration is tested with Paperclip 2026.1207.0; spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+`ebbgate@0.1.2` is on npm (`latest`; built-in `node:sqlite`, no native install scripts — plain `npx -y ebbgate@0.1.2 demo` on npm 12; presence-only product). **v0.2.0** is the proposed [two-axis routing](./two-axis-routing.md) line (presence × intensity/capability); the [orchestra example](../examples/orchestra/) is a zero-dependency preview. The Paperclip integration is tested with Paperclip 2026.1207.0; spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 | Guide | What it covers |
 | --- | --- |
-| [Getting started](./getting-started.md) | From-zero install through Paperclip and a green `doctor` |
+| [Getting started](./getting-started.md) | From-zero install through Paperclip and a green `doctor` (`v0.1.x`) |
 | [Architecture](./architecture.md) | Presence → dispatcher → local / cloud / defer |
 | [Privacy guarantee](./privacy-guarantee.md) | The tested promise and threat model |
+| [Two-axis routing](./two-axis-routing.md) | Proposed `v0.2.0` design: intensity × capability, probe, `POST /tasks` |
 | [Explainability](./explainability.md) | Reason codes, `status`, `why`, SwiftBar |
 | [Troubleshooting](./troubleshooting.md) | Exact error string → cause → fix |

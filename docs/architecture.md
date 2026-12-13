@@ -2,6 +2,8 @@
 
 Ebbgate sits between [Paperclip](https://paperclip.ing) and your agent runtimes. Paperclip owns orchestration (issues, heartbeats, adapters). Ebbgate owns **where** a heartbeat run executes: local Mac, cloud runtime, or a deferred queue until a local node returns.
 
+> **Shipped today (`v0.1.x`):** decisions are **presence-only** (`available | busy | offline`). **Proposed (`v0.2.0`):** a second axis — task intensity versus node capability — plus an orchestrator-agnostic `POST /tasks` entry point. See [Two-axis routing](./two-axis-routing.md) and the runnable [`examples/orchestra/`](../examples/orchestra/) preview.
+
 ```
   Paperclip ──POST /run──► Dispatcher ──decide()──► local runner (:8787)
        ▲                        │                     └─► OpenClaw / local gateway
