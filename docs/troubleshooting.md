@@ -140,9 +140,9 @@ Then re-run `ebbgate doctor`.
 
 ### Ollama: `… not reachable (…); local runs need a local model`
 
-**Cause:** Nothing answers at `local.ollamaUrl` / `EBBGATE_OLLAMA_URL` (default `http://127.0.0.1:11434`).
+**Cause:** Nothing answers at `local.ollamaUrl` / `EBBGATE_OLLAMA_URL` (default `http://127.0.0.1:11434`). Doctor distinguishes **installed but not running** (binary/`Ollama.app` found) from **not installed**.
 
-**Fix:** Follow doctor’s platform hint, or `ebbgate init --force` (secrets are kept). Presence and LiteLLM aliases use Ollama; the dispatch path itself does not call it.
+**Fix:** If installed: start Ollama (`ollama serve`, or the app / `brew services start ollama` on macOS). If not installed: follow doctor’s platform hint, or `ebbgate init --force` (secrets are kept). `doctor --fix` never starts services (unsafe); it prints the start command instead. Presence and LiteLLM aliases use Ollama; the dispatch path itself does not call it (except the optional 1-token smoke in `init` / `doctor`, opt out with `--skip-smoke`).
 
 ---
 
@@ -313,15 +313,18 @@ ebbgate serve --with-runner --gateway "$EBBGATE_GATEWAY_URL"
 
 ## Quick map: doctor check → this page
 
-| Doctor check id   | Typical message fragment                                           | Section                             |
-| ----------------- | ------------------------------------------------------------------ | ----------------------------------- |
-| `config`          | `no ebbgate.yaml` / `needs …`                                      | doctor                              |
-| `secrets`         | `readable by other users`                                          | doctor                              |
-| `dispatcher`      | `not reachable (ECONNREFUSED)`                                     | doctor                              |
-| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                                      | doctor                              |
-| `ollama`          | `not reachable` / `is not pulled`                                  | doctor                              |
-| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable                   | doctor                              |
-| `sqlite`          | `does not exist yet` / `is not writable` / `not a SQLite database` | doctor (`--fix` for missing parent) |
-| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)                    | npm                                 |
-| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                                     | serve                               |
-| (HTTP 502)        | `local runner unreachable` / `gateway unreachable`                 | local runs                          |
+| Doctor check id   | Typical message fragment                                            | Section                             |
+| ----------------- | ------------------------------------------------------------------- | ----------------------------------- |
+| `config`          | `no ebbgate.yaml` / `needs …`                                       | doctor                              |
+| `secrets`         | `readable by other users`                                           | doctor                              |
+| `dispatcher`      | `not reachable (ECONNREFUSED)`                                      | doctor                              |
+| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                                       | doctor                              |
+| `ollama`          | `not reachable` / `installed but not running` / `is not pulled`     | doctor                              |
+| `lmstudio`        | `installed but not running`                                         | doctor                              |
+| `litellm`         | `installed but not running`                                         | doctor                              |
+| `smoke-*`         | `1-token` / `rejected credentials` / `timed out` / `Skipping smoke` | doctor (`--skip-smoke` to opt out)  |
+| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable                    | doctor                              |
+| `sqlite`          | `does not exist yet` / `is not writable` / `not a SQLite database`  | doctor (`--fix` for missing parent) |
+| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)                     | npm                                 |
+| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                                      | serve                               |
+| (HTTP 502)        | `local runner unreachable` / `gateway unreachable`                  | local runs                          |
