@@ -62,7 +62,8 @@ audit: # optional
 
 ## HTTP
 
-Both endpoints need `Authorization: Bearer <paperclip.sharedSecret>` (the v0.1 admin credential).
+Read endpoints accept a Bearer token with `read` scope, or the legacy
+`paperclip.sharedSecret` (full access). See [`security.md`](./security.md).
 
 - `GET /status` — `presence` (overall + per node), `queue` counts (`pending`, `waking`,
   `done`, `expired`, `held`), `waiting` (oldest first, up to 100, each with `code`,
@@ -73,6 +74,10 @@ Both endpoints need `Authorization: Bearer <paperclip.sharedSecret>` (the v0.1 a
   newest first. With `taskId`, also `waiting` (the task's queue entry, or `null`) and
   `outcome` (`{ status, httpStatus }` for a finished run, or `null`).
   A run id matches its derived ids (`<run>:redecide`, `<run>:local`, `<run>:cloud`).
+- `GET /events` — live Server-Sent Events stream of the same decision surface
+  (plus task lifecycle, presence changes and daemon heartbeats). Each `data:` line
+  is a JSON `EbbgateEventV1` (`schemaVersion: "1"`). Reconnect with `Last-Event-ID`
+  or `?cursor=<id>`.
 
 ## CLI
 

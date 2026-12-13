@@ -195,13 +195,16 @@ Node selection when `local`: prefer nodes marked `prefer: true` that are `availa
 
 ### Endpoints
 
-| Method | Path              | Auth                                        | Purpose                                                                  |
-| ------ | ----------------- | ------------------------------------------- | ------------------------------------------------------------------------ |
-| POST   | `/run`            | HMAC or bearer shared secret from Paperclip | Paperclip `http` adapter target. Resolve tier → decide → forward / defer |
-| POST   | `/presence`       | per-node bearer token                       | Presence heartbeat from a node                                           |
-| POST   | `/nodes/:id/mode` | per-node token                              | Set busy/available/auto                                                  |
-| GET    | `/status`         | admin token                                 | Nodes, queue depth, in-flight runs, last decisions                       |
-| GET    | `/healthz`        | none                                        | Liveness                                                                 |
+| Method | Path              | Auth                                      | Purpose                                                                  |
+| ------ | ----------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
+| POST   | `/run`            | `control` scope (or legacy shared secret) | Paperclip `http` adapter target. Resolve tier → decide → forward / defer |
+| POST   | `/presence`       | per-node bearer token                     | Presence heartbeat from a node                                           |
+| POST   | `/nodes/:id/mode` | per-node token                            | Set busy/available/auto                                                  |
+| GET    | `/status`         | `read` scope (or legacy shared secret)    | Nodes, queue depth, in-flight runs, last decisions                       |
+| GET    | `/decisions`      | `read` scope (or legacy shared secret)    | Decision audit log                                                       |
+| GET    | `/events`         | `read` scope (or legacy shared secret)    | Live SSE of privacy-safe v1 operational events                           |
+| POST   | `/admit`          | `control` scope (or legacy shared secret) | Admission check (no run)                                                 |
+| GET    | `/healthz`        | none                                      | Liveness                                                                 |
 
 ### /run flow
 

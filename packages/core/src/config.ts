@@ -48,6 +48,25 @@ const ruleSchema = z.union([matchRuleSchema, defaultRuleSchema]);
 
 const secretSchema = z.string().min(16, "secrets and tokens must be at least 16 characters");
 
+/** API token scopes for the dispatcher HTTP surface. `control` implies `read`. */
+export const API_SCOPES = ["read", "control"] as const;
+export type ApiScope = (typeof API_SCOPES)[number];
+
+const apiScopeSchema = z.enum(API_SCOPES);
+
+const apiTokenSchema = z
+  .object({
+    /** Opaque bearer token (≥16 chars). Prefer `${ENV}` interpolation. */
+    token: secretSchema,
+    /**
+     * Scopes this token grants. `read` covers status, decisions and the live
+     * event stream; `control` is required for mutating / dispatch endpoints.
+     * Listing `control` alone is enough — it implies `read`.
+     */
+    scopes: z.array(apiScopeSchema).min(1),
+  })
+  .strict();
+
 export const configSchema = z
   .object({
     server: z
@@ -75,6 +94,17 @@ export const configSchema = z
           .default(1024 * 1024),
       })
       .strict(),
+    /**
+     * Optional scoped API tokens for local subscribers (status, decisions, SSE)
+     * and operators. When omitted, `paperclip.sharedSecret` remains the sole
+     * admin credential and grants full `read` + `control` (backwards compatible).
+     */
+    api: z
+      .object({
+        tokens: z.array(apiTokenSchema).default([]),
+      })
+      .strict()
+      .optional(),
     nodes: z
       .record(
         nodeIdSchema,
