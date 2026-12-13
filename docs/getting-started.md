@@ -48,7 +48,7 @@ node --version   # must report v24.11.0 or higher
 
 If you don't have that, download the LTS installer from [nodejs.org](https://nodejs.org) and run it, as the [Paperclip installation guide](https://docs.paperclip.ing/guides/getting-started/installation/) describes.
 
-Install Node before you install or build Ebbgate. The deferred queue uses Node's built-in `node:sqlite` (no native addon or install scripts), so plain `npx -y ebbgate@0.1.2 demo` (or `@latest`) works on npm 11 and npm 12+ without `allowScripts` or `--allow-scripts` — verified post-publish on macOS npm 12 ([#50](https://github.com/patilswapnilv/ebbgate/issues/50)).
+Install Node before you install or build Ebbgate. The deferred queue uses Node's built-in `node:sqlite` (no native addon or install scripts), so plain `npx -y ebbgate@0.1.3 demo` (or `@latest`) works on npm 11 and npm 12+ without `allowScripts` or `--allow-scripts` — verified post-publish for `0.1.2` on macOS npm 12 ([#50](https://github.com/patilswapnilv/ebbgate/issues/50)).
 
 A managed `paperclipai` install refuses to run on an older Node. An `npx` install on Node 22 or 23 may print a warning and continue, but Paperclip's docs are explicit: that is not support — upgrade before you rely on it.
 
@@ -161,7 +161,7 @@ Never commit `.env`. `init` sets the file to mode 600.
 
 ### 4. Ebbgate — ~5–10 minutes · macOS / Linux
 
-Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Ebbgate **v0.1.2** is on npm (**macOS / Linux**):
+Once Node, Ollama, and Paperclip are ready, follow the **Quickstart** in the [README](../README.md). Ebbgate **v0.1.3** is on npm (**macOS / Linux / Windows** presence):
 
 ```bash
 mkdir -p ~/ebbgate-site && cd ~/ebbgate-site

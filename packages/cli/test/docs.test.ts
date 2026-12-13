@@ -68,7 +68,7 @@ describe("top-level README", () => {
     expect(readme).toMatch(/\| Piece/);
     expect(readme).toMatch(/Presence agent/);
     expect(readme).toMatch(/SwiftBar/);
-    expect(readme).toMatch(/\*\*Status: v0\.1\.2 is on npm\.\*\*/);
+    expect(readme).toMatch(/\*\*Status: v0\.1\.3 is on npm\.\*\*/);
     expect(readme).toContain("https://img.shields.io/npm/v/ebbgate.svg");
     expect(readme).toContain("https://patilswapnilv.github.io/ebbgate/");
     expect(readme).toContain("npx ebbgate demo");
