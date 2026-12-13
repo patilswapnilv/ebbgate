@@ -131,7 +131,8 @@ Usage:
                                  repairs (chmod 600 on .env, create SQLite dirs);
                                  exit 1 on any failure after optional fixes
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
-                                 admission probe (exit 0 admit, non-zero refuse)
+                                 experimental admission probe for paperclip#17402
+                                 (exit 0 admit, non-zero refuse; see admit --help)
   ebbgate connect paperclip [--yes] [--company ID] [--agent ID] [--name NAME]
                                  hire/patch the http agent, test-environment, sample issue
                                  (prints manual steps if the API is not permitted)

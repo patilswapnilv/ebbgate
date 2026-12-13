@@ -407,7 +407,7 @@ A newly hired or re-configured agent starts out `paused` and is verified before 
 - **`Endpoint probe returned HTTP 404`**: the URL does not end in `/run`, or the dispatcher predates this probe support.
 - **Any other probe failure**: check that `ebbgate serve` is running and that the exact origin is in `PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST` (see above); the probe is subject to the same private-address rule as real requests.
 
-Admission-based environment overflow (`ebbgate admit`, proposed in [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402)) is a separate, still-unmerged path. See [`paperclip-admission.md`](./paperclip-admission.md).
+Admission-based environment overflow (`ebbgate admit`, **experimental**, proposed in [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402)) is a separate, still-unmerged path. See [`paperclip-admission.md`](./paperclip-admission.md).
 
 ## Check the setup
 
