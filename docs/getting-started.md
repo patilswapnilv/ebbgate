@@ -393,12 +393,13 @@ From the folder with `ebbgate.yaml` and `.env`:
 ```bash
 npx ebbgate init --yes    # once, if you have not already
 npx ebbgate doctor
+# safe repairs only: npx ebbgate doctor --fix
 # or, from a checkout: pnpm ebbgate doctor
 ```
 
 ![ebbgate init then ebbgate doctor with all checks passed](./setup-doctor.gif)
 
-Work through FAIL lines until they are gone. `doctor` checks Node, the config, `.env` permissions, the dispatcher, presence, Ollama, the queue, and Paperclip reachability. It never prints a secret. Each printed error string (and the other onboarding failures) has a cause and fix in [`troubleshooting.md`](./troubleshooting.md).
+Work through FAIL lines until they are gone. `doctor` is read-only by default: it checks Node, the config, `.env` permissions, the dispatcher, presence, Ollama, the queue, and Paperclip reachability. `doctor --fix` applies only safe, idempotent repairs (tighten `.env` to mode `600`; create a missing SQLite parent directory) and re-checks so the exit code reflects the post-fix state. It never prints a secret. Each printed error string (and the other onboarding failures) has a cause and fix in [`troubleshooting.md`](./troubleshooting.md).
 
 ## Time, at a glance
 

@@ -1,4 +1,13 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,6 +15,7 @@ import {
   type CheckResult,
   checkNode,
   type DoctorReport,
+  type FixResult,
   formatDoctorReport,
   runDoctor,
   runDoctorCommand,
@@ -178,7 +188,8 @@ describe("ebbgate doctor", () => {
     chmodSync(join(dir, ".env"), 0o644);
     const s = byId(await doctor(), "secrets");
     expect(s.status).toBe("fail");
-    expect(s.fix).toBe(`chmod 600 ${join(dir, ".env")}`);
+    expect(s.fix).toMatch(/doctor --fix|chmod 600/);
+    expect(s.fix).toContain(join(dir, ".env"));
   });
 
   it("fails when the dispatcher is down, and skips the heartbeat", async () => {
@@ -320,11 +331,16 @@ describe("ebbgate doctor", () => {
   });
 
   it("checks that the SQLite path is writable and really a database", async () => {
-    mkdirSync(join(dir, "data"));
     writeFileSync(join(dir, "data", "ebbgate.db"), "not a database at all");
     const bad = byId(await doctor(), "sqlite");
     expect(bad.status).toBe("fail");
     expect(bad.message).toMatch(/not a SQLite database/);
+
+    const missing = join(dir, "no-such-queue-dir");
+    const missingReport = await doctor(undefined, { EBBGATE_DB: join(missing, "q.db") });
+    expect(byId(missingReport, "sqlite").status).toBe("fail");
+    expect(byId(missingReport, "sqlite").message).toMatch(/does not exist yet/);
+    expect(existsSync(missing)).toBe(false);
 
     const ro = join(dir, "ro");
     mkdirSync(ro, { mode: 0o500 });
@@ -358,6 +374,7 @@ describe("ebbgate doctor", () => {
     expect(code).toBe(0);
     const parsed = JSON.parse(out[0] ?? "") as DoctorReport;
     expect(parsed.ok).toBe(true);
+    expect(parsed.fixes).toBeUndefined();
     expect(parsed.checks).toHaveLength(12);
     expect(parsed.checks.map((c) => c.id)).toEqual([
       "node",
@@ -373,5 +390,122 @@ describe("ebbgate doctor", () => {
       "sqlite",
       "paperclip",
     ]);
+  });
+
+  it("without --fix stays read-only: does not chmod or create dirs", async () => {
+    chmodSync(join(dir, ".env"), 0o644);
+    const missingParent = join(dir, "queue-parent");
+    const dbPath = join(missingParent, "q.db");
+    expect(existsSync(missingParent)).toBe(false);
+
+    const beforeMode = statSync(join(dir, ".env")).mode & 0o777;
+    const report = await runDoctor({
+      cwd: dir,
+      env: { EBBGATE_DB: dbPath },
+      fetch: fakeNet({}, () => secret).fetchFn,
+      now: () => NOW,
+      nodeVersion: "22.12.0",
+    });
+
+    expect(byId(report, "secrets").status).toBe("fail");
+    expect(byId(report, "sqlite").status).toBe("fail");
+    expect(report.fixes).toBeUndefined();
+    expect(statSync(join(dir, ".env")).mode & 0o777).toBe(beforeMode);
+    expect(existsSync(missingParent)).toBe(false);
+  });
+
+  it("doctor --fix repairs loose .env perms and missing SQLite parents", async () => {
+    // Skip chmod assertions on Windows where mode bits are not enforced the same way.
+    if (process.platform === "win32") return;
+
+    chmodSync(join(dir, ".env"), 0o644);
+    const missingParent = join(dir, "queue-parent");
+    const dbPath = join(missingParent, "q.db");
+    rmSync(missingParent, { recursive: true, force: true });
+
+    const out: string[] = [];
+    const code = await runDoctorCommand(["--fix", "--json"], {
+      cwd: dir,
+      env: { EBBGATE_DB: dbPath },
+      fetch: fakeNet({}, () => secret).fetchFn,
+      now: () => NOW,
+      nodeVersion: "22.12.0",
+      write: (s) => out.push(s),
+    });
+
+    expect(code).toBe(0);
+    const parsed = JSON.parse(out[0] ?? "") as DoctorReport;
+    expect(parsed.ok).toBe(true);
+    expect(byId(parsed, "secrets").status).toBe("pass");
+    expect(byId(parsed, "sqlite").status).toBe("pass");
+    expect(statSync(join(dir, ".env")).mode & 0o777).toBe(0o600);
+    expect(existsSync(missingParent)).toBe(true);
+
+    const byFix = (id: string): FixResult => {
+      const f = parsed.fixes?.find((x) => x.id === id);
+      if (!f) throw new Error(`no fix ${id}`);
+      return f;
+    };
+    expect(byFix("secrets").status).toBe("fixed");
+    expect(byFix("secrets").message).toMatch(/644 → 600|tightened/);
+    expect(byFix("sqlite").status).toBe("fixed");
+    expect(byFix("sqlite").message).toContain(missingParent);
+  });
+
+  it("re-running doctor --fix is a clean no-op", async () => {
+    if (process.platform === "win32") return;
+
+    chmodSync(join(dir, ".env"), 0o644);
+    const first = await runDoctor({
+      cwd: dir,
+      env: {},
+      fetch: fakeNet({}, () => secret).fetchFn,
+      now: () => NOW,
+      nodeVersion: "22.12.0",
+      fix: true,
+    });
+    expect(first.fixes?.some((f) => f.id === "secrets" && f.status === "fixed")).toBe(true);
+    expect(byId(first, "secrets").status).toBe("pass");
+
+    const second = await runDoctor({
+      cwd: dir,
+      env: {},
+      fetch: fakeNet({}, () => secret).fetchFn,
+      now: () => NOW,
+      nodeVersion: "22.12.0",
+      fix: true,
+    });
+    expect(second.ok).toBe(true);
+    expect(second.fixes).toEqual([]);
+    expect(formatDoctorReport(second)).toContain("No automatic fixes needed.");
+  });
+
+  it("leaves unfixable issues untouched and reports them as skipped", async () => {
+    if (process.platform === "win32") {
+      // Still assert skip entries for network fails without relying on chmod.
+    } else {
+      chmodSync(join(dir, ".env"), 0o644);
+    }
+
+    const report = await runDoctor({
+      cwd: dir,
+      env: {},
+      fetch: fakeNet({ "127.0.0.1:8790/healthz": down }).fetchFn,
+      now: () => NOW,
+      nodeVersion: "22.12.0",
+      fix: true,
+    });
+
+    expect(report.ok).toBe(false);
+    expect(byId(report, "dispatcher").status).toBe("fail");
+    const skipped = report.fixes?.find((f) => f.id === "dispatcher");
+    expect(skipped?.status).toBe("skipped");
+    expect(skipped?.message).toMatch(/not auto-fixable/);
+    expect(skipped?.message).toMatch(/ebbgate serve/);
+
+    if (process.platform !== "win32") {
+      expect(report.fixes?.find((f) => f.id === "secrets")?.status).toBe("fixed");
+      expect(byId(report, "secrets").status).toBe("pass");
+    }
   });
 });
