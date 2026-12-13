@@ -126,8 +126,10 @@ Usage:
                                  run the dispatcher here (loads ./ebbgate.yaml + ./.env);
                                  --with-runner also runs the runner shim (one machine);
                                  --with-agent also runs presence in-process (any OS)
-  ebbgate doctor [--json] [--config PATH]
-                                 check the setup; exit 1 on any failure
+  ebbgate doctor [--json] [--fix] [--config PATH]
+                                 check the setup (read-only); --fix applies safe
+                                 repairs (chmod 600 on .env, create SQLite dirs);
+                                 exit 1 on any failure after optional fixes
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
                                  admission probe (exit 0 admit, non-zero refuse)
   ebbgate connect paperclip [--yes] [--company ID] [--agent ID] [--name NAME]

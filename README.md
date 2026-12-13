@@ -137,7 +137,7 @@ npx ebbgate init && npx ebbgate doctor
 
 ![ebbgate init then ebbgate doctor with all checks passed](./docs/setup-doctor.gif)
 
-`init` asks a few questions (or takes secure defaults with `--yes`) and writes `ebbgate.yaml`, a `.env` with **mode 600** (secrets never printed in full), plus templates. `doctor` prints one line per check with a fix; work through FAIL lines until green. Fail and warn lines end with a pointer to [`docs/troubleshooting.md`](./docs/troubleshooting.md).
+`init` asks a few questions (or takes secure defaults with `--yes`) and writes `ebbgate.yaml`, a `.env` with **mode 600** (secrets never printed in full), plus templates. `doctor` is read-only by default and prints one line per check with a fix; work through FAIL lines until green. Safe automatic repairs (`chmod 600` on a loose `.env`, create a missing SQLite parent dir): `npx ebbgate doctor --fix`. Fail and warn lines end with a pointer to [`docs/troubleshooting.md`](./docs/troubleshooting.md).
 
 1. **Start the dispatcher**, in the folder with `ebbgate.yaml`:
 

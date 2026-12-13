@@ -2,7 +2,7 @@
 
 Exact error strings from the v0.1.0 onboarding audit (§3 timed walkthrough), plus the doctor / serve / init / runner messages you still hit on current `develop`. Each entry quotes the string as printed, then the cause and the fix. `ebbgate doctor` points here when anything fails or warns.
 
-Run `ebbgate doctor` first. It never prints secret values.
+Run `ebbgate doctor` first. It never prints secret values. For safe automatic repairs (tighten `.env` to mode `600`, create a missing SQLite parent directory), use `ebbgate doctor --fix`. Plain `doctor` stays read-only.
 
 ## npm / install
 
@@ -95,7 +95,15 @@ Doctor prints `PASS` / `WARN` / `FAIL` with a `fix:` line under each problem. Th
 
 **Cause:** `.env` is group/world-readable.
 
-**Fix:** `chmod 600 .env` (or the path doctor names).
+**Fix:** `ebbgate doctor --fix` (chmod `600`), or `chmod 600 .env` (or the path doctor names).
+
+---
+
+### `… does not exist yet` (SQLite queue parent directory)
+
+**Cause:** The parent folder for `EBBGATE_DB` (default `./data/ebbgate.db`) is missing. Plain `doctor` does not create directories.
+
+**Fix:** `ebbgate doctor --fix` (creates the parent with mode `0700`), or `mkdir -p` that path. `ebbgate init` creates `./data` for the default layout; `ebbgate serve` also creates the parent when it opens the database.
 
 ---
 
@@ -258,15 +266,15 @@ ebbgate serve --with-runner --gateway "$EBBGATE_GATEWAY_URL"
 
 ## Quick map: doctor check → this page
 
-| Doctor check id   | Typical message fragment                           | Section    |
-| ----------------- | -------------------------------------------------- | ---------- |
-| `config`          | `no ebbgate.yaml` / `needs …`                      | doctor     |
-| `secrets`         | `readable by other users`                          | doctor     |
-| `dispatcher`      | `not reachable (ECONNREFUSED)`                     | doctor     |
-| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                      | doctor     |
-| `ollama`          | `not reachable` / `is not pulled`                  | doctor     |
-| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable   | doctor     |
-| `sqlite`          | `is not writable` / `not a SQLite database`        | —          |
-| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)    | npm        |
-| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                     | serve      |
-| (HTTP 502)        | `local runner unreachable` / `gateway unreachable` | local runs |
+| Doctor check id   | Typical message fragment                                           | Section                             |
+| ----------------- | ------------------------------------------------------------------ | ----------------------------------- |
+| `config`          | `no ebbgate.yaml` / `needs …`                                      | doctor                              |
+| `secrets`         | `readable by other users`                                          | doctor                              |
+| `dispatcher`      | `not reachable (ECONNREFUSED)`                                     | doctor                              |
+| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                                      | doctor                              |
+| `ollama`          | `not reachable` / `is not pulled`                                  | doctor                              |
+| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable                   | doctor                              |
+| `sqlite`          | `does not exist yet` / `is not writable` / `not a SQLite database` | doctor (`--fix` for missing parent) |
+| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)                    | npm                                 |
+| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                                     | serve                               |
+| (HTTP 502)        | `local runner unreachable` / `gateway unreachable`                 | local runs                          |

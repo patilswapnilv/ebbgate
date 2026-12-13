@@ -57,7 +57,8 @@ describe("ebbgate init (interactive, Enter on every prompt)", () => {
     const interactive = await runInit({ cwd: interactiveDir, fetch: offline, env: {} });
     const yes = await runInit({ cwd: yesDir, yes: true, fetch: offline, env: {} });
 
-    expect(readdirSync(interactiveDir).sort()).toEqual([...INIT_FILES].sort());
+    // `data/` is the default SQLite parent (not in INIT_FILES: serve may create it too).
+    expect(readdirSync(interactiveDir).sort()).toEqual([...INIT_FILES, "data"].sort());
     expect(readdirSync(interactiveDir).sort()).toEqual(readdirSync(yesDir).sort());
     for (const file of ["ebbgate.yaml", ".env.example", "litellm.config.yaml"]) {
       expect(readFileSync(join(interactiveDir, file), "utf8")).toBe(
