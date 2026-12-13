@@ -1,5 +1,6 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { providersRecordSchema, validateProviderPrivacy } from "./providers.js";
 import { TIERS } from "./types.js";
 
 /* ------------------------------------------------------------------ */
@@ -209,6 +210,8 @@ export const configSchema = z
     /**
      * Optional. The local model setup written by `ebbgate init`. Informational for
      * the dispatcher; `ebbgate doctor` uses it to check Ollama and the model.
+     * When `providers` omits an Ollama entry, `local.ollamaUrl` still synthesizes
+     * a local `ollama` provider (backwards compatible).
      */
     local: z
       .object({
@@ -217,6 +220,24 @@ export const configSchema = z
           .string()
           .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/, "invalid model name")
           .optional(),
+      })
+      .strict()
+      .optional(),
+    /**
+     * Optional multi-provider registry (local runtimes + hosted LLM APIs).
+     * Secrets in `apiKey` never leave the process via /status, /decisions,
+     * /events or logs. Cursor / GitHub Copilot are agents, not providers.
+     */
+    providers: providersRecordSchema.optional(),
+    /**
+     * Discovery defaults for local model listing (AgentBar / GET /providers).
+     * Slow models (<10 tok/s) are hidden unless `includeSlowModels` is true.
+     */
+    discovery: z
+      .object({
+        includeSlowModels: z.boolean().default(false),
+        /** Probe timeout for local OpenAI-compatible / Ollama discovery (ms). */
+        probeTimeoutMs: z.number().int().min(200).max(30_000).default(2_000),
       })
       .strict()
       .optional(),
@@ -433,6 +454,13 @@ function validateNoCloudRunner(policies: readonly PolicyRule[]): ConfigIssue[] {
  */
 export const OPTIONAL_ENV_PATHS: ReadonlySet<string> = new Set(["paperclip.apiKey"]);
 
+/** True when a missing `${VAR}` may be left unset instead of failing the load. */
+export function isOptionalEnvPath(path: string): boolean {
+  if (OPTIONAL_ENV_PATHS.has(path)) return true;
+  // providers.<id>.apiKey — hosted keys may be absent in degraded / local-only setups.
+  return /^providers\.[^.]+\.apiKey$/.test(path);
+}
+
 function unsetPath(value: unknown, path: string): void {
   const keys = path.split(".");
   const last = keys.pop();
@@ -453,7 +481,7 @@ export function parseConfig(
 ): EbbgateConfig {
   const missing: ConfigIssue[] = [];
   const interpolated = interpolateEnv(raw, env, [], missing);
-  const required = missing.filter((i) => !OPTIONAL_ENV_PATHS.has(i.path));
+  const required = missing.filter((i) => !isOptionalEnvPath(i.path));
   if (required.length > 0) throw new ConfigError(required);
   for (const i of missing) unsetPath(interpolated, i.path);
 
@@ -471,6 +499,7 @@ export function parseConfig(
     ...validateStructure(result.data),
     ...validatePrivacy(result.data.policies),
     ...validateRunnerSeparation(result.data),
+    ...validateProviderPrivacy(result.data.providers),
   ];
   if (issues.length > 0) throw new ConfigError(issues);
 

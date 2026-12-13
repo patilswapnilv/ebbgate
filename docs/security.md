@@ -24,6 +24,9 @@ Private / deferred work is **not** forwarded. The cloud runner never receives th
 | `GET /status`                            | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
 | `GET /decisions` (audit log)             | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
 | `GET /events` (live SSE)                 | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `GET /hardware`                          | Bearer with `read` scope (hardware profile + local model fits)   |
+| `GET /providers`                         | Bearer with `read` scope (redacted provider registry)            |
+| `POST /discovery/refresh`                | Bearer with `read` scope (re-probe local runtimes; no secrets)   |
 | `POST /presence`, `POST /nodes/:id/mode` | Bearer = that node’s `token`                                     |
 | `GET /healthz`                           | none                                                             |
 
@@ -45,13 +48,28 @@ api:
 `paperclip.sharedSecret` remains the Paperclip wake credential and still grants
 full `read` + `control` when no scoped token matches (backwards compatible).
 
+### Hardware + providers (AgentBar)
+
+`GET /hardware` and `GET /providers` expose the host compute profile (five tiers
+`t1`–`t5` by model budget up to the 96–128 GB class), discovered local models
+with fit / predicted tok/s, and the configured provider registry. Hosted provider
+`apiKey` values are never returned (`hasApiKey: true|false` only). Private tasks
+may only use `location: local` providers; if none are available the dispatcher
+defers (fail closed) rather than sending work to a hosted API.
+
+`ebbgate probe [--json|--yaml] [--include-slow]` prints the same profile on the
+CLI. Models predicted under 10 tok/s are hidden unless `--include-slow` /
+`discovery.includeSlowModels` / `?includeSlow=1`.
+
 ### Live event stream (`GET /events`)
 
 Server-Sent Events of privacy-safe v1 operational events (`schemaVersion: "1"`),
 exported from `@ebbgate/core` as `ebbgateEventSchema` / `parseEbbgateEvent`.
-Payloads carry ids, tiers, routing decisions, presence and timestamps only —
-never wake bodies, prompts or secrets. Reconnect with `Last-Event-ID` or
-`?cursor=<id>`; the daemon also sends SSE comment keepalives.
+Payloads carry ids, tiers, routing decisions, presence, hardware/provider
+summaries and timestamps only — never wake bodies, prompts or secrets (including
+provider API keys). Reconnect with `Last-Event-ID` or `?cursor=<id>`; the daemon
+also sends SSE comment keepalives. New event types: `hardware.updated`,
+`providers.updated`.
 
 Paperclip outbound webhooks today use a shared-secret bearer (no HMAC body signature). See `TODO(verify-paperclip)` markers in the dispatcher.
 

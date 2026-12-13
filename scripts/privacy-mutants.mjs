@@ -80,6 +80,18 @@ const MUTANTS = [
     from: "  if (paperclip.unavailable) {\n    // Nothing is claimed",
     to: "  if (false) {\n    // Nothing is claimed",
   },
+  {
+    name: "hosted providers may serve private tasks",
+    file: "packages/core/src/providers.ts",
+    from: '  if (tier === "private" && provider.location !== "local") return false;',
+    to: '  if (false && tier === "private" && provider.location !== "local") return false;',
+  },
+  {
+    name: "provider registry gate removed from decide() guard",
+    file: "packages/core/src/policy.ts",
+    from: '  if (decision.action === "local" || decision.action === "cloud") {\n    const check = assertRouteProvidersAllowed(task.tier, decision.action, providers);',
+    to: '  if (false && (decision.action === "local" || decision.action === "cloud")) {\n    const check = assertRouteProvidersAllowed(task.tier, decision.action, providers);',
+  },
 ];
 
 const originals = new Map();

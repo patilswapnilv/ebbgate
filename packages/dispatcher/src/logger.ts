@@ -18,6 +18,8 @@ const REDACT_PATHS = [
   "*.sharedSecret",
   "*.botToken",
   "*.telegram.botToken",
+  "providers.*.apiKey",
+  "*.providers.*.apiKey",
 ];
 
 /**

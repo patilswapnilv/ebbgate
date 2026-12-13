@@ -88,6 +88,45 @@ describe("v1 event schema", () => {
         ts: "2026-12-13T10:00:00.000Z",
         data: { status: "ok", nodes: 1, queueDepth: 0, inFlight: 0 },
       }),
+      parseEbbgateEvent({
+        schemaVersion: "1",
+        id: "8",
+        type: "hardware.updated",
+        ts: "2026-12-13T10:00:00.000Z",
+        data: {
+          tier: "t3",
+          accelerator: "metal",
+          memory: "unified",
+          ramGb: 36,
+          vramGb: 0,
+          modelBudgetGb: 24.1,
+          localModelsVisible: 2,
+        },
+      }),
+      parseEbbgateEvent({
+        schemaVersion: "1",
+        id: "9",
+        type: "providers.updated",
+        ts: "2026-12-13T10:00:00.000Z",
+        data: {
+          providers: [
+            {
+              id: "ollama",
+              kind: "ollama",
+              location: "local",
+              modelCount: 2,
+              hasApiKey: false,
+            },
+            {
+              id: "anthropic",
+              kind: "anthropic",
+              location: "hosted",
+              modelCount: 0,
+              hasApiKey: true,
+            },
+          ],
+        },
+      }),
     ];
     expect(samples.map((e) => e.type).sort()).toEqual([...EVENT_TYPES].sort());
   });

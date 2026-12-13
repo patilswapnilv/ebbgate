@@ -1,4 +1,9 @@
 import { type EbbgateConfig, isDefaultRule, type PolicyRule } from "./config.js";
+import {
+  assertRouteProvidersAllowed,
+  type ResolvedProvider,
+  resolveProviders,
+} from "./providers.js";
 import { type DecisionReason, describeRule, reasonFor } from "./reasons.js";
 import type {
   Decision,
@@ -115,21 +120,24 @@ function cloudReason(tier: Tier, state: PresenceState, rule: RuleRef): DecisionR
  *
  * Invariant: a `private` task is never sent to the cloud. Config validation
  * already rejects such rules; this function enforces it again at runtime.
+ * When a provider registry is configured, private work may only use local
+ * providers (fail closed / defer — never hosted).
  *
  * Every decision carries `why`: a stable reason code and a short sentence.
  */
 export function decide(
   task: TaskContext,
   nodes: readonly NodeStatus[],
-  config: Pick<EbbgateConfig, "nodes" | "policies">,
+  config: Pick<EbbgateConfig, "nodes" | "policies" | "providers" | "local">,
 ): Decision {
   const known = nodes.filter((n) => Object.hasOwn(config.nodes, n.node));
   const index = config.policies.findIndex((r) => ruleMatches(r, task));
   const rule = config.policies[index];
   const state = overallState(known);
+  const providers = resolveProviders(config);
 
   if (!rule) {
-    return guard(task, state, {
+    return guard(task, state, providers, {
       action: "defer",
       notify: true,
       reason: "no policy rule matched; deferring as a safe fallback",
@@ -155,7 +163,7 @@ export function decide(
       const priority = action === "local" ? "normal" : "low";
       const nodeBusy = known.find((n) => n.node === node)?.state === "busy";
       const ctx = { tier: task.tier, presence: state, rule: ref };
-      return guard(task, state, {
+      return guard(task, state, providers, {
         action: "local",
         node,
         priority,
@@ -178,11 +186,12 @@ export function decide(
       notify,
       ref,
       `${describe} -> ${action}, no node free`,
+      providers,
     );
   }
 
   if (action === "cloud") {
-    return guard(task, state, {
+    return guard(task, state, providers, {
       action: "cloud",
       reason: `${describe} -> cloud`,
       rule: ref,
@@ -190,7 +199,7 @@ export function decide(
     });
   }
 
-  return guard(task, state, {
+  return guard(task, state, providers, {
     action: "defer",
     notify,
     reason: `${describe} -> defer`,
@@ -206,15 +215,16 @@ function toOffline(
   notify: boolean,
   rule: RuleRef,
   why: string,
+  providers: readonly ResolvedProvider[],
 ): Decision {
   if (action === "cloud")
-    return guard(task, state, {
+    return guard(task, state, providers, {
       action: "cloud",
       reason: `${why} -> cloud`,
       rule,
       why: cloudReason(task.tier, state, rule),
     });
-  return guard(task, state, {
+  return guard(task, state, providers, {
     action: "defer",
     notify,
     reason: `${why} -> defer`,
@@ -224,10 +234,16 @@ function toOffline(
 }
 
 /**
- * Defense in depth: never let a private task reach the cloud. Fails closed: a
- * task whose tier is not a recognised cloud-eligible tier is treated as private.
+ * Defense in depth: never let a private task reach the cloud or a hosted LLM
+ * provider. Fails closed: a task whose tier is not a recognised cloud-eligible
+ * tier is treated as private.
  */
-function guard(task: TaskContext, state: PresenceState, decision: Decision): Decision {
+function guard(
+  task: TaskContext,
+  state: PresenceState,
+  providers: readonly ResolvedProvider[],
+  decision: Decision,
+): Decision {
   if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
     return {
       action: "defer",
@@ -242,5 +258,24 @@ function guard(task: TaskContext, state: PresenceState, decision: Decision): Dec
       }),
     };
   }
+
+  if (decision.action === "local" || decision.action === "cloud") {
+    const check = assertRouteProvidersAllowed(task.tier, decision.action, providers);
+    if (!check.ok) {
+      return {
+        action: "defer",
+        notify: true,
+        reason: `${decision.reason}; blocked: ${check.code}`,
+        rule: decision.rule,
+        why: reasonFor(check.code, {
+          tier: task.tier,
+          presence: state,
+          rule: decision.rule,
+          detail: describeRule(decision.rule),
+        }),
+      };
+    }
+  }
+
   return decision;
 }

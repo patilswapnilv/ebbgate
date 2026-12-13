@@ -75,9 +75,13 @@ Read endpoints accept a Bearer token with `read` scope, or the legacy
   `outcome` (`{ status, httpStatus }` for a finished run, or `null`).
   A run id matches its derived ids (`<run>:redecide`, `<run>:local`, `<run>:cloud`).
 - `GET /events` — live Server-Sent Events stream of the same decision surface
-  (plus task lifecycle, presence changes and daemon heartbeats). Each `data:` line
-  is a JSON `EbbgateEventV1` (`schemaVersion: "1"`). Reconnect with `Last-Event-ID`
-  or `?cursor=<id>`.
+  (plus task lifecycle, presence changes, daemon heartbeats, and
+  `hardware.updated` / `providers.updated`). Each `data:` line is a JSON
+  `EbbgateEventV1` (`schemaVersion: "1"`). Reconnect with `Last-Event-ID` or
+  `?cursor=<id>`.
+- `GET /hardware` / `GET /providers` — host compute profile (tiers `t1`–`t5`),
+  local model fit/speed estimates, and the redacted provider registry (never
+  API keys). `POST /discovery/refresh` re-probes local runtimes.
 
 ## CLI
 
@@ -90,6 +94,7 @@ The dispatcher comes from `--dispatcher` or `EBBGATE_DISPATCHER_URL` (default
 ebbgate status            # presence, queue counts, why each waiting task waits
 ebbgate status --json
 ebbgate status --swiftbar # SwiftBar / xbar menu document (always exit 0)
+ebbgate probe [--json]    # hardware tier + local model fit/speed (AgentBar)
 ebbgate why <taskId>      # exit 0 found, 1 no decisions recorded, 2 error
 ebbgate why <taskId> --json
 ebbgate decisions --agent agent_inbox --kind route --limit 20 [--json]
