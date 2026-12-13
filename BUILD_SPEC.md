@@ -195,21 +195,21 @@ Node selection when `local`: prefer nodes marked `prefer: true` that are `availa
 
 ### Endpoints
 
-| Method | Path                       | Auth                                      | Purpose                                                                  |
-| ------ | -------------------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
-| POST   | `/run`                     | `control` scope (or legacy shared secret) | Paperclip `http` adapter target. Resolve tier → decide → forward / defer |
-| POST   | `/tasks`                   | `control` scope                           | Direct (non-Paperclip) task submission; same privacy gate and queue      |
-| GET    | `/tasks`, `/tasks/:id`     | `read` scope                              | Task list / inspection (ids and status only; never private bodies)       |
-| POST   | `/runs/:id/stop`           | `control` scope                           | Safe stop: cancel queued or SIGINT→SIGTERM a verified local PID          |
-| POST   | `/presence`                | per-node bearer token                     | Presence heartbeat from a node                                           |
-| POST   | `/nodes/:id/mode`          | per-node token                            | Set busy/available/auto                                                  |
-| GET    | `/status`                  | `read` scope (or legacy shared secret)    | Nodes, queue depth, budgets, in-flight runs, last decisions              |
-| GET    | `/decisions`               | `read` scope (or legacy shared secret)    | Decision audit log                                                       |
-| GET    | `/audit`                   | `read` scope                              | Control-plane stop/cancel audit (append-only)                            |
-| GET    | `/budgets`, `/spend`       | `read` scope                              | Spend ledger summary (USD counters; no bodies)                           |
-| GET    | `/events`                  | `read` scope (or legacy shared secret)    | Live SSE of privacy-safe v1 operational events                           |
-| POST   | `/admit`                   | `control` scope (or legacy shared secret) | Admission check (no run)                                                 |
-| GET    | `/healthz`                 | none                                      | Liveness                                                                 |
+| Method | Path                   | Auth                                      | Purpose                                                                  |
+| ------ | ---------------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
+| POST   | `/run`                 | `control` scope (or legacy shared secret) | Paperclip `http` adapter target. Resolve tier → decide → forward / defer |
+| POST   | `/tasks`               | `control` scope                           | Direct (non-Paperclip) task submission; same privacy gate and queue      |
+| GET    | `/tasks`, `/tasks/:id` | `read` scope                              | Task list / inspection (ids and status only; never private bodies)       |
+| POST   | `/runs/:id/stop`       | `control` scope                           | Safe stop: cancel queued or SIGINT→SIGTERM a verified local PID          |
+| POST   | `/presence`            | per-node bearer token                     | Presence heartbeat from a node                                           |
+| POST   | `/nodes/:id/mode`      | per-node token                            | Set busy/available/auto                                                  |
+| GET    | `/status`              | `read` scope (or legacy shared secret)    | Nodes, queue depth, budgets, in-flight runs, last decisions              |
+| GET    | `/decisions`           | `read` scope (or legacy shared secret)    | Decision audit log                                                       |
+| GET    | `/audit`               | `read` scope                              | Control-plane stop/cancel audit (append-only)                            |
+| GET    | `/budgets`, `/spend`   | `read` scope                              | Spend ledger summary (USD counters; no bodies)                           |
+| GET    | `/events`              | `read` scope (or legacy shared secret)    | Live SSE of privacy-safe v1 operational events                           |
+| POST   | `/admit`               | `control` scope (or legacy shared secret) | Admission check (no run)                                                 |
+| GET    | `/healthz`             | none                                      | Liveness                                                                 |
 
 ### /run flow
 
