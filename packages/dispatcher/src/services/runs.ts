@@ -2,7 +2,7 @@ import type { Decision, Tier } from "@ebbgate/core";
 import type { Db } from "../db/index.js";
 import { auditRoute, baseTaskId } from "./audit.js";
 
-export type RunStatus = "running" | "interrupted" | "completed" | "failed";
+export type RunStatus = "running" | "interrupted" | "completed" | "failed" | "cancelled";
 export type RunTarget = "local" | "cloud";
 
 export interface RunRow {
@@ -23,6 +23,10 @@ export interface RunRow {
   interrupted_reason: InterruptReason | null;
   /** Runner HTTP status when the run finished; null if interrupted or never dispatched. */
   http_status: number | null;
+  /** Verified OS PID for safe stop (local runs); null when unknown. */
+  pid: number | null;
+  /** Short process name used with PID verification; never a payload. */
+  process_name: string | null;
 }
 
 /** `ingress`: a Paperclip request is waiting on it. `replacement`: created by recovery. */
@@ -144,6 +148,21 @@ export function finishRun(
        WHERE run_id = ? AND status = 'running'`,
     )
     .run(status, finishedAt, httpStatus ?? null, runId);
+  return res.changes === 1;
+}
+
+/**
+ * Mark a running run as `cancelled` (operator stop). Conditional on still
+ * `running` so a late runner response cannot overwrite a cancel, and a cancel
+ * cannot overwrite a finished run.
+ */
+export function cancelRun(db: Db, runId: string, finishedAt: string): boolean {
+  const res = db
+    .prepare(
+      `UPDATE runs SET status = 'cancelled', finished_at = ?
+       WHERE run_id = ? AND status = 'running'`,
+    )
+    .run(finishedAt, runId);
   return res.changes === 1;
 }
 

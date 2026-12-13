@@ -29,6 +29,9 @@ Codes are stable: match on them in scripts and alerts. The sentence may be rewor
 | `HELD_MAC_BUSY`               | held until your Mac is free, because the policy says to wait             |
 | `HELD_POLICY`                 | held because the policy says to wait                                     |
 | `HELD_NO_RULE`                | held because no policy rule matched (safe fallback)                      |
+| `HELD_LABEL_LOOKUP_FAILED`    | held because issue label lookup failed (fail closed)                     |
+| `HELD_BUDGET_EXCEEDED`        | held because a spend budget hard cap was reached (paid/cloud runs)       |
+| `CANCELLED_BY_CONTROL`        | cancelled by an operator stop request                                    |
 | `HELD_UNKNOWN`                | (status only) deferred before the audit log existed; stored reason shown |
 | `ADMIT_NODE` / `ADMIT_REMOTE` | admission granted on this node / remotely                                |
 | `REFUSE_UNKNOWN_NODE`         | admission probe named a node that isn't configured                       |
@@ -75,9 +78,15 @@ Read endpoints accept a Bearer token with `read` scope, or the legacy
   `outcome` (`{ status, httpStatus }` for a finished run, or `null`).
   A run id matches its derived ids (`<run>:redecide`, `<run>:local`, `<run>:cloud`).
 - `GET /events` — live Server-Sent Events stream of the same decision surface
-  (plus task lifecycle, presence changes and daemon heartbeats). Each `data:` line
-  is a JSON `EbbgateEventV1` (`schemaVersion: "1"`). Reconnect with `Last-Event-ID`
-  or `?cursor=<id>`.
+  (plus task lifecycle, presence changes, daemon heartbeats, budget alerts and
+  stop/cancel). Each `data:` line is a JSON `EbbgateEventV1` (`schemaVersion: "1"`).
+  Reconnect with `Last-Event-ID` or `?cursor=<id>`. Extra event types:
+  `task.cancelled`, `budget.warning`, `budget.exceeded`, `run.stop`.
+- `GET /budgets` / `GET /spend` — spend ledger summary (USD counters; no bodies).
+- `GET /audit` — append-only control-plane audit (stop/cancel requests and outcomes).
+- `POST /tasks` — direct (non-Paperclip) task submission; same privacy gate and queue.
+- `POST /runs/:id/stop` (or `POST /tasks/:id/cancel`) — SIGINT-first safe stop
+  (`control` scope); never auto-SIGKILL in v1.
 
 ## CLI
 

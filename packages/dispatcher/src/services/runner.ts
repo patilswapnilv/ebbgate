@@ -19,6 +19,11 @@ export interface ForwardOptions {
    * in-flight payloads from `/status`). Default true, for local runners.
    */
   forwardAuthorization?: boolean;
+  /**
+   * Optional operator-cancel signal (AbortController from the inflight
+   * registry). Combined with the timeout via AbortSignal.any when available.
+   */
+  abortSignal?: AbortSignal;
 }
 
 /** Forward the original Paperclip payload to a local or cloud runner. */
@@ -38,7 +43,12 @@ export async function forwardToRunner(
 
   // One signal covers the request and the body read: a runner that sends headers
   // and then stalls makes arrayBuffer() reject instead of hanging forever.
-  const signal = AbortSignal.timeout(opts.timeoutMs);
+  // When an operator stop AbortController is provided, either signal aborts.
+  const timeout = AbortSignal.timeout(opts.timeoutMs);
+  const signal =
+    opts.abortSignal && typeof AbortSignal.any === "function"
+      ? AbortSignal.any([timeout, opts.abortSignal])
+      : (opts.abortSignal ?? timeout);
   const res = await fetchFn(runnerUrl, {
     method: "POST",
     headers: out,

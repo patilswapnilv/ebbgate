@@ -32,10 +32,25 @@ paperclip:
 # paperclip.sharedSecret remains the sole admin credential (backwards compatible).
 # api:
 #   tokens:
-#     - token: "${EG_READ_TOKEN}"      # GET /status, /decisions, /events
+#     - token: "${EG_READ_TOKEN}"      # GET /status, /decisions, /events, /budgets, /spend, /audit
 #       scopes: [read]
-#     - token: "${EG_CONTROL_TOKEN}"   # also POST /run, /admit (implies read)
+#     - token: "${EG_CONTROL_TOKEN}"   # also POST /run, /tasks, /admit, stop (implies read)
 #       scopes: [control]
+
+# Optional spend budgets for paid/hosted runs. Soft warning emits budget.warning
+# on the SSE stream; hard cap defers cloud runs (local free work is not blocked
+# unless applyToLocal is true).
+# budgets:
+#   dailyUsd: 25
+#   monthlyUsd: 400
+#   warnAt: 0.8
+#   applyToLocal: false
+#   perProviderUsd: { openai: 100 }
+#   perAgentUsd: { agent_research: 50 }
+
+# Safe stop: SIGINT, wait stopGraceMs, then SIGTERM. Never auto-SIGKILL in v1.
+# control:
+#   stopGraceMs: 5000
 
 # Optional. The local model `ebbgate init` set up. The dispatcher does not route on it;
 # `ebbgate doctor` checks that Ollama answers at ollamaUrl and has this model pulled.

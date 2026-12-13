@@ -26,6 +26,10 @@ export const REASON_CODES = {
   HELD_NO_RULE: "held because no policy rule matched (safe fallback)",
   HELD_LABEL_LOOKUP_FAILED:
     "held because issue label lookup failed (fail closed for match.label rules)",
+  // Routing: budget gate (paid / hosted runs only unless applyToLocal)
+  HELD_BUDGET_EXCEEDED: "held because the spend budget hard cap was reached",
+  // Control plane
+  CANCELLED_BY_CONTROL: "cancelled by an operator stop request",
   // Admission (Paperclip admissionCommand)
   ADMIT_NODE: "admitted: the policy runs this task on this node",
   ADMIT_REMOTE: "admitted: the policy allows this task to run remotely",

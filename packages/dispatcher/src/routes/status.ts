@@ -11,6 +11,7 @@ import {
   presenceSummary,
   queueCounts,
 } from "../services/audit.js";
+import { budgetSnapshot } from "../services/budgets.js";
 import { countPendingDeferred, resolveCoveringRunId } from "../services/queue.js";
 import { getRunOutcome, listInFlightRuns, listRecentDecisions } from "../services/runs.js";
 
@@ -38,6 +39,8 @@ export function statusRoutes(): Hono<AppEnv> {
       waiting: waiting.slice(0, STATUS_WAITING_LIMIT),
       heldByReason: byReason,
       topReason: byReason[0] ?? null,
+      // Spend / budget summary (privacy-safe counters only).
+      budgets: budgetSnapshot(db, c.get("config"), c.get("now")()),
       // v0.1 fields, kept for existing clients.
       nodes,
       queueDepth: countPendingDeferred(db),

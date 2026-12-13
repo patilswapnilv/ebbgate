@@ -17,15 +17,20 @@ Private / deferred work is **not** forwarded. The cloud runner never receives th
 
 ## Auth surfaces
 
-| Endpoint                                 | Auth                                                             |
-| ---------------------------------------- | ---------------------------------------------------------------- |
-| `POST /run`                              | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
-| `POST /admit` (no run, `ebbgate admit`)  | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
-| `GET /status`                            | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
-| `GET /decisions` (audit log)             | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
-| `GET /events` (live SSE)                 | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
-| `POST /presence`, `POST /nodes/:id/mode` | Bearer = that node’s `token`                                     |
-| `GET /healthz`                           | none                                                             |
+| Endpoint                                   | Auth                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------- |
+| `POST /run`                                | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
+| `POST /tasks` (direct / non-Paperclip)     | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
+| `POST /runs/:id/stop`, `/tasks/:id/cancel` | Bearer with `control` scope                                      |
+| `POST /admit` (no run, `ebbgate admit`)    | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
+| `GET /status`                              | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `GET /tasks`, `GET /tasks/:id`             | Bearer with `read` scope (never returns private bodies)          |
+| `GET /decisions` (decision audit)          | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `GET /audit` (stop / control audit)        | Bearer with `read` scope                                         |
+| `GET /budgets`, `GET /spend`               | Bearer with `read` scope                                         |
+| `GET /events` (live SSE)                   | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `POST /presence`, `POST /nodes/:id/mode`   | Bearer = that node’s `token`                                     |
+| `GET /healthz`                             | none                                                             |
 
 ### Scoped API tokens
 
@@ -37,9 +42,9 @@ Optional `api.tokens` entries grant `read` and/or `control`. `control` implies
 api:
   tokens:
     - token: "${EG_READ_TOKEN}"
-      scopes: [read] # /status, /decisions, /events
+      scopes: [read] # /status, /decisions, /events, /tasks, /budgets, /spend, /audit
     - token: "${EG_CONTROL_TOKEN}"
-      scopes: [control] # also /run, /admit
+      scopes: [control] # also /run, /tasks, /admit, stop/cancel
 ```
 
 `paperclip.sharedSecret` remains the Paperclip wake credential and still grants

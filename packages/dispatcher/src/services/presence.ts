@@ -245,6 +245,8 @@ export function createPresenceService(deps: {
       dispatched_at: null,
       interrupted_reason: "node_offline",
       http_status: null,
+      pid: null,
+      process_name: null,
     };
     const nodes = listNodeStatuses();
     const recovered = await recoveryTask(synthetic, payload);
