@@ -3,7 +3,7 @@
 > Working name: **ebbgate**. Name decided 2026-11-16.
 > Tagline: _Agents flow to the cloud when your machine sleeps. Private work waits at the gate._
 
-This file is the source of truth for the shipped **`v0.1.x`** line (presence-only routing). M1–M5 are done and `ebbgate@0.1.0` is on npm. For the proposed **`v0.2.0` two-axis routing** revision (presence × task intensity / hardware capability, fail-closed gate, hardware probe, orchestrator-agnostic `POST /tasks` / `ebbgate run`), read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and the runnable preview in [`examples/orchestra/`](./examples/orchestra/). Do not implement v0.2.0 features from this file alone.
+This file is the source of truth for the shipped **`v0.1.x`** line (presence-only routing). M1–M5 are done and **`ebbgate@0.1.2`** is on npm (`latest`; built-in `node:sqlite`, no native install scripts). For the proposed **`v0.2.0` two-axis routing** revision (presence × task intensity / hardware capability, fail-closed gate, hardware probe, orchestrator-agnostic `POST /tasks` / `ebbgate run`), read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and the runnable preview in [`examples/orchestra/`](./examples/orchestra/). Do not implement v0.2.0 features from this file alone.
 
 ---
 

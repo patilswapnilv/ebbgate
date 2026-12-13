@@ -4,13 +4,21 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [0.1.2] - 2026-12-12
 
-Built-in SQLite: the deferred queue uses Node's `node:sqlite`, so plain `npx ebbgate` works on npm 12 without install scripts or ABI rebuilds.
+Built-in SQLite: the deferred queue uses Node's `node:sqlite`, so plain `npx ebbgate` works on npm 12 without install scripts or ABI rebuilds. Published as `latest` on npm with SLSA v1 provenance.
 
 ### Changed
 
 - **Replace `better-sqlite3` with Node's built-in `node:sqlite`** — thin sync facade over `DatabaseSync` in `packages/dispatcher/src/db/` (prepare / exec / close, pragma, nested transactions, WAL + `synchronous=FULL` + `busy_timeout`); drop the native addon and its types from dispatcher + CLI; no install scripts or Node ABI rebuilds for `npx` on npm 11 and npm 12+ (#58, #107).
 - **Node 22 ExperimentalWarning** for `node:sqlite` is suppressed at load so CLI stderr stays clean on Node 22 and 24.
 - **Docs / engines** — getting started and troubleshooting describe the built-in path; engines stay `^22.16.0 || >=24` (the versions that ship `node:sqlite`).
+
+### Verified
+
+Post-publish smoke on macOS (`arm64`, Darwin 25.6.0), Node `v24.17.0`, npm `12.1.0` — plain `npx`, no `--allow-scripts` (#50):
+
+- Cold `npx -y ebbgate@0.1.2 demo` (fresh npm cache): exit `0` in **10.01s**, zero native build errors or warnings.
+- `npx -y ebbgate@0.1.2 try --echo` + `task add`: exit `0` in **3.03s** (`RUN_LOCAL`, HTTP 200 completed).
+- Fresh `npm install ebbgate@0.1.2` + `npm audit signatures`: 21 packages in **336ms**, 21 verified registry signatures, 6 verified attestations (including SLSA v1 provenance on `ebbgate@0.1.2`).
 
 ## [0.1.1] - 2026-12-12
 

@@ -4,8 +4,8 @@ Thanks for helping. Ebbgate routes AI agent tasks between your machine and the c
 
 ## Before you start
 
-- Read [`BUILD_SPEC.md`](./BUILD_SPEC.md) (shipped `v0.1.x` scope and architecture) and [`AGENTS.md`](./AGENTS.md) (conventions; written for coding agents, and they apply to people too). For proposed `v0.2.0` two-axis work, also read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and try [`examples/orchestra/`](./examples/orchestra/) (`node examples/orchestra/orchestra.mjs`).
-- Node.js 22 or newer and pnpm 10 (`corepack enable`).
+- Read [`BUILD_SPEC.md`](./BUILD_SPEC.md) (shipped `v0.1.x` scope and architecture; current npm line is `ebbgate@0.1.2`) and [`AGENTS.md`](./AGENTS.md) (conventions; written for coding agents, and they apply to people too). For proposed `v0.2.0` two-axis work, also read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and try [`examples/orchestra/`](./examples/orchestra/) (`node examples/orchestra/orchestra.mjs`).
+- Node.js `^22.16.0 || >=24` and pnpm 10 (`corepack enable`). Day-to-day use is plain `npx ebbgate …` (built-in `node:sqlite`; no `--allow-scripts`).
 - For a bug, open an issue with the output of `ebbgate doctor --json` (it never prints secrets). For a security problem, follow [`SECURITY.md`](./SECURITY.md) instead.
 
 ## Workflow
