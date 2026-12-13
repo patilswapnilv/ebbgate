@@ -297,6 +297,12 @@ ebbgate serve --with-runner --gateway "$EBBGATE_GATEWAY_URL"
 
 ## Queue / drain
 
+### Paperclip shows a deferred run as succeeded, then sends `issue_disposition_repair`
+
+**Cause:** Paperclip 2026.1207.0 treats any `/run` 2xx as success and ignores the body. Ebbgate's deferred `202` therefore looks like a finished run with no disposition, so recovery schedules `issue_disposition_repair` (sometimes after a `scheduled_retry` delay).
+
+**Fix:** None required on the Paperclip board for a normal hold. Ebbgate links those recovery wakes to the covering deferral (`202 { duplicate: true, wake: { class: "issue_disposition_repair", … } }`) while the node is away, and dispatches them when a local path is open. Check `ebbgate status` / `ebbgate why <runId>` for the `HELD_*` reason. See [response semantics](./getting-started.md#response-semantics-4-and-post-202-recovery-wakes).
+
 ### `wakeAgent failed; will retry` (log)
 
 **Cause:** Drain tried to wake Paperclip (node back online) and the API call failed — often no/invalid key, or Paperclip down. `status` can still show a stale hold reason (`HELD_PRIVATE_MAC_OFFLINE`) while wakes fail (audit F9).

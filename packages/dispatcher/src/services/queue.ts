@@ -240,7 +240,7 @@ function normalizeDeferredRow(row: DeferredRow): DeferredRow {
 
 /** The held (`pending` / `waking`) deferral for an issue, if any. */
 export function getActiveDeferredByIssueId(db: Db, issueId: string): DeferredRow | undefined {
-  return db
+  const row = db
     .prepare(
       `SELECT * FROM deferred
        WHERE issue_id = ? AND status IN ('pending', 'waking')
@@ -248,6 +248,29 @@ export function getActiveDeferredByIssueId(db: Db, issueId: string): DeferredRow
        LIMIT 1`,
     )
     .get(issueId) as DeferredRow | undefined;
+  return row ? normalizeDeferredRow(row) : undefined;
+}
+
+/**
+ * Close a held deferral because a fresh Paperclip recovery wake (disposition
+ * repair / scheduled retry) is about to dispatch while a local node is available.
+ * Prevents the drain from also waking the same issue after the repair runs.
+ */
+export function supersedeActiveDeferral(
+  db: Db,
+  active: DeferredRow,
+  args: { byRunId: string; wakeClass: string; at: string },
+): boolean {
+  const reason = `superseded by paperclip ${args.wakeClass} run ${args.byRunId}`;
+  return (
+    db
+      .prepare(
+        `UPDATE deferred SET status = 'done', terminal_reason = ?, finished_at = ?,
+           lease_owner = NULL, lease_expires_at = NULL, claimed_at = NULL, last_error = NULL
+         WHERE id = ? AND status IN ('pending', 'waking')`,
+      )
+      .run(reason, args.at, active.id).changes === 1
+  );
 }
 
 export function countPendingDeferred(db: Db): number {

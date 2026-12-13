@@ -50,7 +50,7 @@ A cloud run skips the runner shim: the dispatcher forwards the body straight to 
 2. The dispatcher parses the body into a task context. **Tier comes from `ebbgate.yaml` agents**, never from the payload. Unknown agents are `private`.
 3. `decide(task, nodes, config)` returns `local` | `cloud` | `defer`.
 4. Local/cloud: forward the original body to the chosen runner and track the run in SQLite.
-5. Defer: **persist first**, then optionally comment/label on the issue, then return `202` so Paperclip does not count a failure.
+5. Defer: **persist first**, then optionally comment/label on the issue, then return `202` so Paperclip does not count a failure. Paperclip 2026.1207.0 still records that run as succeeded and may later POST `issue_disposition_repair` (or a delayed `scheduled_retry` of the same) for the issue; `/run` classifies those wakes, dedupes them onto the covering deferral while held, and dispatches them when a local path is open — see [response semantics](./getting-started.md#response-semantics-4-and-post-202-recovery-wakes) and [`durable-queue.md`](./durable-queue.md).
 
 ### Headers on a forward
 

@@ -33,6 +33,11 @@ describe("real Paperclip http adapter body (2026.1207.0)", () => {
       companyId: "",
       issueId: realWake.context.taskId,
       wakeReason: "issue_disposition_repair",
+      retryReason: "issue_disposition_repair",
+      source: "issue.deliberate_wait_disposition_repair",
+      retryOfRunId: realWake.context.retryOfRunId,
+      dispositionRepairAttempt: 1,
+      dispositionRepairMaxAttempts: 2,
       labels: [],
     });
   });
@@ -64,7 +69,10 @@ describe("real Paperclip http adapter body (2026.1207.0)", () => {
         body: JSON.stringify(realWake),
       });
       expect(res.status).toBe(202);
-      expect(await res.json()).toMatchObject({ action: "defer" });
+      expect(await res.json()).toMatchObject({
+        action: "defer",
+        wake: { class: "issue_disposition_repair", attempt: 1, maxAttempts: 2 },
+      });
       expect(
         db.prepare("SELECT issue_id, tier FROM deferred WHERE run_id = ?").get(realWake.runId),
       ).toEqual({ issue_id: realWake.context.taskId, tier: "private" });

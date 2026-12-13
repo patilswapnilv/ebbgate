@@ -4,8 +4,20 @@ import type { AppEnv } from "../app-types.js";
 import { bearerMatches } from "../auth.js";
 import { logDemoDecision } from "../demo.js";
 import { ParseError } from "../paperclip/parse.js";
+import {
+  classifyPaperclipWake,
+  type WakeClassification,
+  wakeResponseMeta,
+} from "../paperclip/wake-class.js";
 import { annotateDeferral } from "../services/annotate.js";
-import { expiryFor, getDeferredByRunId, persistDeferred } from "../services/queue.js";
+import {
+  expiryFor,
+  getActiveDeferredByIssueId,
+  getDeferredByRunId,
+  linkRunAlias,
+  persistDeferred,
+  supersedeActiveDeferral,
+} from "../services/queue.js";
 import { relayResponse } from "../services/relay.js";
 import { annotateFailClosedDefer, applyResolvedLabels } from "../services/resolve-labels.js";
 import { forwardToRunner, idempotencyKeyFor } from "../services/runner.js";
@@ -71,6 +83,7 @@ export function runRoutes(): Hono<AppEnv> {
       return c.json({ error: message }, 400);
     }
 
+    const wake = classifyPaperclipWake(input);
     const tier = resolveTier(input.agentId, config);
     const task: TaskContext = {
       runId: input.runId,
@@ -88,7 +101,15 @@ export function runRoutes(): Hono<AppEnv> {
     if (queued) {
       if (queued.status === "pending" || queued.status === "waking") {
         return c.json(
-          { status: "accepted", action: "defer", reason: queued.reason, duplicate: true },
+          {
+            status: "accepted",
+            action: "defer",
+            reason: queued.reason,
+            duplicate: true,
+            ...(wake.class !== "other" || wake.isRecovery
+              ? { wake: wakeResponseMeta(wake, { coveringRunId: queued.run_id }) }
+              : {}),
+          },
           202,
         );
       }
@@ -100,6 +121,77 @@ export function runRoutes(): Hono<AppEnv> {
     const existing = getRun(db, task.runId);
     if (existing && existing.status !== "failed") {
       return c.json({ error: "duplicate run", status: existing.status }, 409);
+    }
+
+    // Paperclip post-202 recovery: disposition_repair / scheduled_retry for an
+    // issue that is already held. While still unplaceable, ack as duplicate
+    // without label fetches, annotations or a second deferral row (no storm).
+    // When a local (or cloud) path is open, supersede the held row and dispatch.
+    if (wake.isRecovery && task.issueId) {
+      const active = getActiveDeferredByIssueId(db, task.issueId);
+      if (active) {
+        const nodes = presence.listNodeStatuses();
+        const probe = decide(task, nodes, config);
+        const decidedAt = now().toISOString();
+
+        if (probe.action === "defer") {
+          linkRunAlias(db, task.runId, active.run_id, decidedAt);
+          recordDecision(db, {
+            runId: active.run_id,
+            agentId: task.agentId,
+            issueId: task.issueId,
+            tier,
+            decision: {
+              action: "defer",
+              reason: `paperclip ${wake.class} wake ${task.runId} acknowledged while held (covering ${active.run_id})`,
+              notify: false,
+              rule: probe.rule,
+              why: probe.why,
+            },
+            decidedAt,
+          });
+          // Info only — never error. Ids and wake class; no payload/secrets (I4).
+          logger.info(
+            {
+              runId: task.runId,
+              issueId: task.issueId,
+              coveringRunId: active.run_id,
+              wake: wakeResponseMeta(wake),
+            },
+            "paperclip recovery wake while held; acknowledging as duplicate",
+          );
+          return c.json(
+            {
+              status: "accepted",
+              action: "defer",
+              reason: active.reason,
+              duplicate: true,
+              wake: wakeResponseMeta(wake, { coveringRunId: active.run_id }),
+            },
+            202,
+          );
+        }
+
+        if (
+          supersedeActiveDeferral(db, active, {
+            byRunId: task.runId,
+            wakeClass: wake.class,
+            at: decidedAt,
+          })
+        ) {
+          logger.info(
+            {
+              runId: task.runId,
+              issueId: task.issueId,
+              coveringRunId: active.run_id,
+              wake: wakeResponseMeta(wake),
+              next: probe.action,
+            },
+            "paperclip recovery wake while a local path is open; superseding held deferral",
+          );
+        }
+        // Fall through to normal label resolve + decide + dispatch.
+      }
     }
 
     // Invariant: private / unknown never go to cloud (enforced again in decide()).
@@ -158,7 +250,13 @@ export function runRoutes(): Hono<AppEnv> {
       if (!persisted.created) {
         // A concurrent re-submit won the insert; it owns the annotations.
         return c.json(
-          { status: "accepted", action: "defer", reason: persisted.row.reason, duplicate: true },
+          {
+            status: "accepted",
+            action: "defer",
+            reason: persisted.row.reason,
+            duplicate: true,
+            ...wakeBlock(wake, persisted.row.run_id),
+          },
           202,
         );
       }
@@ -179,8 +277,17 @@ export function runRoutes(): Hono<AppEnv> {
       }
 
       // Paperclip 2026.1207.0 treats any 2xx as success and ignores the body, so a
-      // deferred run is recorded as `succeeded`; it may later re-wake the issue.
-      return c.json({ status: "accepted", action: "defer", reason: decision.reason }, 202);
+      // deferred run is recorded as `succeeded`; it may later re-wake the issue
+      // as issue_disposition_repair (possibly after a scheduled_retry delay).
+      return c.json(
+        {
+          status: "accepted",
+          action: "defer",
+          reason: decision.reason,
+          ...wakeBlock(wake),
+        },
+        202,
+      );
     }
 
     if (decision.action === "cloud") {
@@ -260,4 +367,15 @@ export function runRoutes(): Hono<AppEnv> {
   });
 
   return app;
+}
+
+/** Attach a wake block when the wake is classified (recovery or CLI). */
+function wakeBlock(
+  wake: WakeClassification,
+  coveringRunId?: string,
+): { wake?: ReturnType<typeof wakeResponseMeta> } {
+  if (!wake.isRecovery && wake.class === "other") return {};
+  return {
+    wake: wakeResponseMeta(wake, coveringRunId ? { coveringRunId } : undefined),
+  };
 }
