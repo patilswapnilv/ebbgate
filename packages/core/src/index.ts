@@ -6,6 +6,18 @@ export {
   decideAdmission,
 } from "./admission.js";
 export {
+  acceptsTier,
+  type CapabilityLike,
+  fits,
+  INTENSITY_RANK,
+  intensityAtLeast,
+  intensityFromBudget,
+  isIntensity,
+  isTwoAxisMode,
+  raiseIntensity,
+  type TaskCapabilityNeed,
+} from "./capability.js";
+export {
   API_SCOPES,
   type ApiScope,
   AUDIT_DEFAULTS,
@@ -22,6 +34,8 @@ export {
   OPTIONAL_ENV_PATHS,
   type PolicyRule,
   parseConfig,
+  validateAgentModels,
+  validateCapability,
   validatePrivacy,
   validateRunnerSeparation,
 } from "./config.js";
@@ -72,7 +86,16 @@ export {
   type ProbeExecResult,
   probeHardware,
 } from "./hardware-probe.js";
-export { decide, deriveState, mayRunInCloud, overallState, resolveTier } from "./policy.js";
+export {
+  applyIntensityHint,
+  decide,
+  deriveState,
+  mayRunInCloud,
+  overallState,
+  resolveAgentMeta,
+  resolveIntensity,
+  resolveTier,
+} from "./policy.js";
 export {
   PRESENCE_LIMITS,
   type PresenceReportResult,

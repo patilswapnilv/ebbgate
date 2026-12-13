@@ -99,6 +99,92 @@ describe("decideAdmission (example config)", () => {
   });
 });
 
+describe("decideAdmission (two-axis capability)", () => {
+  function twoAxisConfig(): EbbgateConfig {
+    return parseConfig({
+      server: { publicUrl: "http://cloud:8790" },
+      routing: { mode: "two-axis" },
+      nodes: {
+        laptop: {
+          runner: "http://laptop:8787",
+          token: "laptop-token-012345",
+          prefer: true,
+          capability: { maxIntensity: "medium", models: ["m-medium"] },
+        },
+        studio: {
+          runner: "http://studio:8787",
+          token: "studio-token-012345",
+          tiers: ["private"],
+          capability: { maxIntensity: "heavy", models: ["m-heavy"] },
+        },
+      },
+      cloud: { runner: "http://cloud:18789" },
+      paperclip: { apiUrl: "http://p:3100", apiKey: "k", sharedSecret: "s".repeat(32) },
+      agents: {
+        payroll: { tier: "private", intensity: "heavy", models: { local: "m-heavy" } },
+        draft: { tier: "private", intensity: "medium", models: { local: "m-medium" } },
+        research: {
+          tier: "public",
+          intensity: "heavy",
+          models: { local: "m-heavy", cloud: "c-heavy" },
+        },
+      },
+      policies: [
+        { match: { tier: "private" }, available: "local", busy: "local-low", offline: "defer" },
+        { match: { tier: "public" }, available: "local", busy: "cloud", offline: "cloud" },
+        { default: { available: "defer", busy: "defer", offline: "defer" } },
+      ],
+    });
+  }
+
+  it("refuses a heavy private task on a medium laptop, admits it on the studio", () => {
+    const config = twoAxisConfig();
+    const nodes = [node("laptop", "available"), node("studio", "available")];
+    expect(
+      decideAdmission(
+        { agentId: "payroll", labels: [], target: { kind: "node", node: "laptop" } },
+        nodes,
+        config,
+      ).admit,
+    ).toBe(false);
+    expect(
+      decideAdmission(
+        { agentId: "payroll", labels: [], target: { kind: "node", node: "studio" } },
+        nodes,
+        config,
+      ).admit,
+    ).toBe(true);
+    expect(
+      decideAdmission({ agentId: "payroll", labels: [], target: { kind: "remote" } }, nodes, config)
+        .admit,
+    ).toBe(false);
+  });
+
+  it("admits a medium private task on the laptop when it is capable", () => {
+    const config = twoAxisConfig();
+    const nodes = [node("laptop", "available"), node("studio", "offline")];
+    expect(
+      decideAdmission(
+        { agentId: "draft", labels: [], target: { kind: "node", node: "laptop" } },
+        nodes,
+        config,
+      ).admit,
+    ).toBe(true);
+  });
+
+  it("admits heavy public remotely when no local node accepts it (studio reserved)", () => {
+    const config = twoAxisConfig();
+    const nodes = [node("laptop", "available"), node("studio", "available")];
+    expect(
+      decideAdmission(
+        { agentId: "research", labels: [], target: { kind: "remote" } },
+        nodes,
+        config,
+      ).admit,
+    ).toBe(true);
+  });
+});
+
 /* Property test: random valid configs and presence. */
 function prng(seed: number) {
   let a = seed >>> 0;

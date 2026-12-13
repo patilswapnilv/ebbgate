@@ -32,7 +32,7 @@ better_sqlite3.node was compiled against a different Node.js version using NODE_
 
 **Cause:** Older `ebbgate` releases depended on the native `better-sqlite3` addon. npm 12 blocks install scripts by default (so the addon never builds), and switching Node majors could leave a stale ABI in the `npx` cache (audit F11 / B6). Current Ebbgate uses Node's built-in `node:sqlite` instead — no install scripts, no rebuild.
 
-**Fix:** Upgrade to **`ebbgate@0.1.2` or newer** (`npx -y ebbgate@0.1.2 …` / `@latest`), which uses built-in `node:sqlite` and needs no install scripts. Prefer one Node major (Paperclip needs 24.11+) for Ebbgate and Paperclip together. If you are still on a pre-migration build and see `NODE_MODULE_VERSION`, clear the npx cache (`rm -rf "$(npm config get cache)/_npx"`) only after upgrading; rebuilds of `better-sqlite3` are no longer part of the supported path.
+**Fix:** Upgrade to **`ebbgate@0.1.2` or newer** (`npx -y ebbgate@0.1.3 …` / `@latest`), which uses built-in `node:sqlite` and needs no install scripts. Prefer one Node major (Paperclip needs 24.11+) for Ebbgate and Paperclip together. If you are still on a pre-migration build and see `NODE_MODULE_VERSION`, clear the npx cache (`rm -rf "$(npm config get cache)/_npx"`) only after upgrading; rebuilds of `better-sqlite3` are no longer part of the supported path.
 
 ---
 
@@ -140,9 +140,9 @@ Then re-run `ebbgate doctor`.
 
 ### Ollama: `… not reachable (…); local runs need a local model`
 
-**Cause:** Nothing answers at `local.ollamaUrl` / `EBBGATE_OLLAMA_URL` (default `http://127.0.0.1:11434`).
+**Cause:** Nothing answers at `local.ollamaUrl` / `EBBGATE_OLLAMA_URL` (default `http://127.0.0.1:11434`). Doctor distinguishes **installed but not running** (binary/`Ollama.app` found) from **not installed**.
 
-**Fix:** Follow doctor’s platform hint, or `ebbgate init --force` (secrets are kept). Presence and LiteLLM aliases use Ollama; the dispatch path itself does not call it.
+**Fix:** If installed: start Ollama (`ollama serve`, or the app / `brew services start ollama` on macOS). If not installed: follow doctor’s platform hint, or `ebbgate init --force` (secrets are kept). `doctor --fix` never starts services (unsafe); it prints the start command instead. Presence and LiteLLM aliases use Ollama; the dispatch path itself does not call it (except the optional 1-token smoke in `init` / `doctor`, opt out with `--skip-smoke`).
 
 ---
 
@@ -313,15 +313,18 @@ ebbgate serve --with-runner --gateway "$EBBGATE_GATEWAY_URL"
 
 ## Quick map: doctor check → this page
 
-| Doctor check id   | Typical message fragment                                           | Section                             |
-| ----------------- | ------------------------------------------------------------------ | ----------------------------------- |
-| `config`          | `no ebbgate.yaml` / `needs …`                                      | doctor                              |
-| `secrets`         | `readable by other users`                                          | doctor                              |
-| `dispatcher`      | `not reachable (ECONNREFUSED)`                                     | doctor                              |
-| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                                      | doctor                              |
-| `ollama`          | `not reachable` / `is not pulled`                                  | doctor                              |
-| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable                   | doctor                              |
-| `sqlite`          | `does not exist yet` / `is not writable` / `not a SQLite database` | doctor (`--fix` for missing parent) |
-| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)                    | npm                                 |
-| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                                     | serve                               |
-| (HTTP 502)        | `local runner unreachable` / `gateway unreachable`                 | local runs                          |
+| Doctor check id   | Typical message fragment                                            | Section                             |
+| ----------------- | ------------------------------------------------------------------- | ----------------------------------- |
+| `config`          | `no ebbgate.yaml` / `needs …`                                       | doctor                              |
+| `secrets`         | `readable by other users`                                           | doctor                              |
+| `dispatcher`      | `not reachable (ECONNREFUSED)`                                      | doctor                              |
+| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                                       | doctor                              |
+| `ollama`          | `not reachable` / `installed but not running` / `is not pulled`     | doctor                              |
+| `lmstudio`        | `installed but not running`                                         | doctor                              |
+| `litellm`         | `installed but not running`                                         | doctor                              |
+| `smoke-*`         | `1-token` / `rejected credentials` / `timed out` / `Skipping smoke` | doctor (`--skip-smoke` to opt out)  |
+| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable                    | doctor                              |
+| `sqlite`          | `does not exist yet` / `is not writable` / `not a SQLite database`  | doctor (`--fix` for missing parent) |
+| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)                     | npm                                 |
+| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                                      | serve                               |
+| (HTTP 502)        | `local runner unreachable` / `gateway unreachable`                  | local runs                          |
