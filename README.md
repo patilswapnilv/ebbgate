@@ -165,12 +165,16 @@ npx ebbgate init && npx ebbgate doctor
 
 ### Other setups: Docker Compose, more machines
 
+Pinned Paperclip **2026.1207.0** + seeded demo company (M4). Guide: [`docs/compose-m4.md`](./docs/compose-m4.md).
+
 ```bash
 git clone https://github.com/patilswapnilv/ebbgate.git && cd ebbgate
 cp examples/compose/.env.example examples/compose/.env
-# edit .env — every secret must be ≥16 characters
+# edit .env — every secret must be ≥16 characters; BETTER_AUTH_SECRET=$(openssl rand -hex 32)
 
 docker compose -f examples/compose/docker-compose.yml up --build
+docker compose -f examples/compose/docker-compose.yml --profile seed run --rm seed
+node examples/compose/accept.mjs
 ```
 
 On each Mac, after `pnpm install && pnpm build`, give the node its own token, and only that:

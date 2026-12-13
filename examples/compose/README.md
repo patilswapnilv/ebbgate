@@ -1,18 +1,22 @@
-# Ebbgate Compose quickstart
+# Ebbgate Compose quickstart (M4)
 
-Bring up the dispatcher + LiteLLM in Docker, then run the presence agent on your Mac.
+Bring up the dispatcher, LiteLLM, and a **pinned Paperclip** image with a seeded demo company.
+
+**Paperclip image:** `ghcr.io/paperclipai/paperclip:2026.1207.0` (digest-pinned in `docker-compose.yml`; same release verified in [`docs/getting-started.md`](../../docs/getting-started.md)).
+
+Full walkthrough: [`docs/compose-m4.md`](../../docs/compose-m4.md).
 
 ## Prerequisites
 
 - Docker Desktop (or Engine + Compose v2)
-- Node 22.16+ or 24+ / pnpm 10 (for the local agent + runner)
-- Optional: [Ollama](https://ollama.com) on the host (`:11434`), Paperclip on the host (`:3100`)
+- Node 22.16+ or 24+ / pnpm 10 (for the local agent + runner, and for `accept.mjs`)
 
 ## 1. Configure secrets
 
 ```bash
 cp examples/compose/.env.example examples/compose/.env
 # edit .env — every *TOKEN / *SECRET must be ≥16 characters
+# BETTER_AUTH_SECRET: openssl rand -hex 32
 ```
 
 ## 2. Start the stack
@@ -24,11 +28,29 @@ docker compose -f examples/compose/docker-compose.yml up --build
 ```
 
 - Dispatcher: http://127.0.0.1:8790/healthz
+- Paperclip: http://127.0.0.1:3100 (`local_trusted`)
 - LiteLLM: http://127.0.0.1:4000 (this machine only; requests need `Authorization: Bearer $LITELLM_MASTER_KEY`)
 
-Paperclip is not started by default (image/tag still `TODO(verify-paperclip)`). Run your own Paperclip on the host and point agents at `http://127.0.0.1:8790/run`.
+## 3. Seed the demo company
 
-## 3. Local node (Mac)
+Idempotent (`seed.mjs`): creates (or reuses) company **Ebbgate Demo**, secret `ebbgate-dispatcher-authorization`, and http agent **Ebbgate Worker** with `Authorization` as a `secret_ref`.
+
+```bash
+docker compose -f examples/compose/docker-compose.yml --profile seed run --rm seed
+# or: node examples/compose/seed.mjs   # when Paperclip is reachable with board access
+```
+
+Writes `examples/compose/seed-state.json` (gitignored). Re-run safely after recreating volumes.
+
+## 4. M4 acceptance smoke
+
+```bash
+node examples/compose/accept.mjs
+```
+
+Expects: dispatcher health, seeded company visible, `POST /run` → `202` defer while no local node is present.
+
+## 5. Local node (Mac)
 
 A node needs exactly one secret: its own token. Put it in a node-only env file that only you can read. The agent never needs the dispatcher's Paperclip key or notifier tokens.
 
@@ -37,8 +59,6 @@ mkdir -p ~/.ebbgate
 grep '^EG_NODE_MINI_TOKEN=' examples/compose/.env > ~/.ebbgate/.env
 chmod 600 ~/.ebbgate/.env
 ```
-
-Both the launchd daemon and `ebbgate runner` read this file, so they work from a fresh shell and after a reboot. Values in your shell environment take precedence over it. `agent install` stores only the file's path in the launchd job, never the token, and refuses to install if the token can't be found there.
 
 ```bash
 # from the repo root
@@ -60,19 +80,17 @@ Check presence:
 curl -s -H "Authorization: Bearer $EG_PAPERCLIP_SECRET" http://127.0.0.1:8790/status | jq .
 ```
 
-## 4. Wire Paperclip
+## Wire Paperclip (manual)
 
-For each agent that should go through Ebbgate, prefer a Paperclip `secret_ref`
-for `Authorization` (Paperclip echoes `adapterConfig.headers` on agent GET, so
-a plaintext Bearer token would be visible to anyone who can read the agent).
-See [`docs/getting-started.md`](../../docs/getting-started.md) and
-[`fixtures/paperclip/http-adapter-config-secret-ref.json`](../../fixtures/paperclip/http-adapter-config-secret-ref.json).
+Prefer the seed script above. For each additional agent, use a Paperclip `secret_ref` for `Authorization` (agent GET echoes `adapterConfig.headers`). See [`docs/getting-started.md`](../../docs/getting-started.md) and [`fixtures/paperclip/http-adapter-config-secret-ref.json`](../../fixtures/paperclip/http-adapter-config-secret-ref.json).
 
-| Field                   | Value                                                               |
-| ----------------------- | ------------------------------------------------------------------- |
-| `adapterType`           | `http`                                                              |
-| `url`                   | `http://127.0.0.1:8790/run`                                         |
-| `headers.Authorization` | `{ "type": "secret_ref", "secretId": "<id>", "version": "latest" }` |
+| Field                   | Value                                                                    |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `adapterType`           | `http`                                                                   |
+| `url`                   | `http://dispatcher:8790/run` (in Compose) or `http://127.0.0.1:8790/run` |
+| `headers.Authorization` | `{ "type": "secret_ref", "secretId": "<id>", "version": "latest" }`      |
+
+Allowlist origins are set via `PAPERCLIP_HTTP_ADAPTER_PRIVATE_ENDPOINT_ALLOWLIST` in `.env` (default: `http://dispatcher:8790,http://127.0.0.1:8790`).
 
 ## Fresh machine via init
 

@@ -80,7 +80,12 @@ describe("LiteLLM config is local-first and authenticated", () => {
 });
 
 describe("compose quickstart", () => {
-  type Service = { ports?: string[]; extra_hosts?: string[]; environment?: Record<string, string> };
+  type Service = {
+    ports?: string[];
+    extra_hosts?: string[];
+    environment?: Record<string, string>;
+    image?: string;
+  };
   const compose = parse(readFileSync(repo("examples/compose/docker-compose.yml"), "utf8")) as {
     services: Record<string, Service>;
   };
@@ -99,10 +104,22 @@ describe("compose quickstart", () => {
     expect(env).toMatch(/^LITELLM_MASTER_KEY=sk-/m);
   });
 
+  it("pins Paperclip to the verified 2026.1207.0 image (not :latest)", () => {
+    const image = compose.services.paperclip?.image ?? "";
+    expect(image).toContain("ghcr.io/paperclipai/paperclip:2026.1207.0");
+    expect(image).toContain("@sha256:");
+    expect(image).not.toMatch(/:latest(?:@|$)/);
+    expect(compose.services.paperclip?.environment?.PAPERCLIP_DEPLOYMENT_MODE).toBe(
+      "local_trusted",
+    );
+  });
+
   it("documents commands that work from a clean checkout", () => {
     const readme = readFileSync(repo("examples/compose/README.md"), "utf8");
     expect(readme).not.toContain("--filter @ebbgate/cli exec");
     expect(readme).toContain("pnpm ebbgate agent install");
+    expect(readme).toContain("--profile seed");
+    expect(readme).toContain("accept.mjs");
     const pkg = JSON.parse(readFileSync(repo("package.json"), "utf8")) as {
       scripts: Record<string, string>;
     };
