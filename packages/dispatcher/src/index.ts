@@ -14,7 +14,13 @@ export {
   runDemo,
 } from "./demo-scenario.js";
 export { isEntrypoint } from "./main.js";
-export { createHttpPaperclipClient } from "./paperclip/client.js";
+export {
+  createHttpPaperclipClient,
+  extractIssueLabelNames,
+  normalizeLabelNames,
+  PAPERCLIP_LABEL_FETCH_TIMEOUT_MS,
+  PAPERCLIP_TIMEOUT_MS,
+} from "./paperclip/client.js";
 export { ParseError, parseRun } from "./paperclip/parse.js";
 export type { PaperclipClient, TaskContextInput } from "./paperclip/types.js";
 export { listen } from "./serve.js";

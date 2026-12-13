@@ -18,6 +18,14 @@ import { type DemoWriter, logDemoDecision, logDemoPresence } from "../demo.js";
 import type { Logger } from "../logger.js";
 import type { PaperclipClient } from "../paperclip/types.js";
 import { annotateDeferral, postPendingAnnotations } from "./annotate.js";
+import {
+  type EventBus,
+  emitPresenceChanged,
+  emitTaskQueued,
+  emitTaskRouted,
+  emitTaskStarted,
+  emitTaskTerminal,
+} from "./events.js";
 import type { Notifier } from "./notifier.js";
 import {
   clearSkippedReasons,
@@ -32,6 +40,7 @@ import {
   releaseOwnClaims,
   releaseStaleClaims,
 } from "./queue.js";
+import { annotateFailClosedDefer, applyResolvedLabels } from "./resolve-labels.js";
 import { forwardToRunner, idempotencyKeyFor } from "./runner.js";
 import {
   claimInterruptedRuns,
@@ -116,12 +125,13 @@ export function createPresenceService(deps: {
   config: EbbgateConfig;
   paperclip: PaperclipClient;
   notifier: Notifier;
+  events: EventBus;
   logger: Logger;
   now: () => Date;
   fetch?: typeof fetch;
   demo?: DemoWriter;
 }): PresenceService {
-  const { db, config, paperclip, notifier, logger, now } = deps;
+  const { db, config, paperclip, notifier, events, logger, now } = deps;
   const fetchFn = deps.fetch ?? fetch;
   const demo = deps.demo ?? (() => {});
   const owner = newLeaseOwner();
@@ -236,9 +246,14 @@ export function createPresenceService(deps: {
       interrupted_reason: "node_offline",
       http_status: null,
     };
-    const task = recoveryTask(synthetic, payload);
     const nodes = listNodeStatuses();
+    const recovered = await recoveryTask(synthetic, payload);
+    const task = recovered.task;
+    payload = recovered.storeBody;
     let decision: Decision = decide(task, nodes, config);
+    if (recovered.failClosedError) {
+      decision = annotateFailClosedDefer(decision, recovered.failClosedError);
+    }
     if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
       logger.error({ runId: row.run_id }, "refusing cloud replay for private tier");
       decision = {
@@ -255,6 +270,7 @@ export function createPresenceService(deps: {
     }
     if (decision.action === "defer") {
       // Still no local capacity: leave the claim to fail/retry like a failed wake.
+      // Label-lookup fail-closed also lands here so the drain backs off instead of cloud.
       throw new Error(`replay still deferred: ${decision.reason}`);
     }
     const decidedAt = now().toISOString();
@@ -275,6 +291,13 @@ export function createPresenceService(deps: {
       tier: task.tier,
       decision,
       decidedAt,
+    });
+    emitTaskRouted(events, {
+      taskId: row.run_id,
+      agentId: row.agent_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      decision,
+      ts: decidedAt,
     });
     const inserted = insertRunning(db, {
       runId: replacementId,
@@ -297,6 +320,17 @@ export function createPresenceService(deps: {
       return;
     }
     markDispatched(db, replacementId, now().toISOString());
+    emitTaskStarted(events, {
+      taskId: replacementId,
+      agentId: row.agent_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      tier: task.tier,
+      target: decision.action,
+      ...(decision.action === "local"
+        ? { nodeId: decision.node, priority: decision.priority }
+        : {}),
+      ts: now().toISOString(),
+    });
     const result = await forwardToRunner(runnerUrl, payload, new Headers(), fetchFn, {
       timeoutMs: config.server.runnerTimeoutMs,
       idempotencyKey: idempotencyKeyFor(row.run_id),
@@ -304,6 +338,17 @@ export function createPresenceService(deps: {
     });
     const ok = result.status >= 200 && result.status < 300;
     finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
+    emitTaskTerminal(events, {
+      outcome: ok ? "completed" : "failed",
+      taskId: replacementId,
+      agentId: row.agent_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      tier: task.tier,
+      target: decision.action,
+      ...(decision.action === "local" ? { nodeId: decision.node } : {}),
+      httpStatus: result.status,
+      ts: now().toISOString(),
+    });
     if (!ok) {
       throw new Error(`replay runner returned HTTP ${result.status}`);
     }
@@ -352,6 +397,12 @@ export function createPresenceService(deps: {
   ): Promise<void> {
     if (prev === next) return;
     logDemoPresence(demo, { node: nodeId, from: prev, to: next });
+    emitPresenceChanged(events, {
+      nodeId,
+      from: prev,
+      to: next,
+      ts: now().toISOString(),
+    });
 
     if (next === "offline") {
       // Claim the affected attempts synchronously, before any await, so runs
@@ -369,12 +420,22 @@ export function createPresenceService(deps: {
     }
   }
 
-  /** Labels and tier for a recovered run, parsed exactly as ingress does. Fails closed. */
-  function recoveryTask(run: RunRow, payload: unknown): TaskContext {
+  /**
+   * Labels and tier for a recovered run, matching ingress (including N4 label
+   * fetch). Parse failures and label-lookup failures fail closed as private.
+   */
+  async function recoveryTask(
+    run: RunRow,
+    payload: unknown,
+  ): Promise<{ task: TaskContext; storeBody: unknown; failClosedError?: string }> {
     let labels: string[] = [];
+    let wakeReason: string | undefined;
     let tier: Tier = resolveTier(run.agent_id, config);
+    let parseFailed = false;
     try {
-      labels = paperclip.parseRun(payload, new Headers()).labels;
+      const parsed = paperclip.parseRun(payload, new Headers());
+      labels = parsed.labels;
+      wakeReason = parsed.wakeReason;
     } catch (err) {
       // Without labels we cannot know whether a label rule (e.g. local-files)
       // applies, so treat the task as private: it can wait, but never leak.
@@ -383,15 +444,36 @@ export function createPresenceService(deps: {
         "could not re-parse stored payload; treating as private",
       );
       tier = "private";
+      parseFailed = true;
     }
-    return {
+    const task: TaskContext = {
       runId: run.run_id,
       agentId: run.agent_id,
       companyId: run.company_id,
       ...(run.issue_id ? { issueId: run.issue_id } : {}),
+      ...(wakeReason ? { wakeReason } : {}),
       tier,
       labels,
     };
+    if (parseFailed) return { task, storeBody: payload };
+
+    const resolved = await applyResolvedLabels({
+      task,
+      body: payload,
+      policies: config.policies,
+      paperclip,
+    });
+    if (resolved.failClosed) {
+      logger.warn(
+        { runId: run.run_id, issueId: run.issue_id, err: resolved.failClosed.error },
+        "label lookup failed closed on recovery; treating as private",
+      );
+      task.tier = "private";
+      task.labels = [];
+      return { task, storeBody: payload, failClosedError: resolved.failClosed.error };
+    }
+    task.labels = resolved.labels;
+    return { task, storeBody: resolved.storeBody };
   }
 
   let recovering: Promise<void> | null = null;
@@ -433,14 +515,19 @@ export function createPresenceService(deps: {
       return;
     }
 
-    const task = recoveryTask(run, payload);
     // Re-decide with every node's live state. If the run was lost because its node
     // dropped, that node also counts as offline even if a heartbeat is still fresh.
     const nodeDropped = run.interrupted_reason !== "dispatcher_restart";
     const nodes = listNodeStatuses().map((n) =>
       nodeDropped && n.node === nodeId ? { ...n, state: "offline" as const } : n,
     );
+    const recovered = await recoveryTask(run, payload);
+    const task = recovered.task;
+    const storeBody = recovered.storeBody;
     let decision: Decision = decide(task, nodes, config);
+    if (recovered.failClosedError) {
+      decision = annotateFailClosedDefer(decision, recovered.failClosedError);
+    }
     if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
       // Defense in depth, as on ingress: unreachable while decide() guards, but a
       // replayed private run must never be the one path that skips the check.
@@ -478,12 +565,28 @@ export function createPresenceService(deps: {
           companyId: run.company_id,
           tier: task.tier,
           reason: decision.reason,
-          payload,
+          payload: storeBody,
           createdAt: decidedAt,
           ...withExpiry(deferExpiry(run.agent_id, decidedAt)),
         });
         markRecovered(db, run.run_id, decidedAt);
       })();
+      emitTaskRouted(events, {
+        taskId: run.run_id,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        decision,
+        ts: decidedAt,
+      });
+      emitTaskQueued(events, {
+        taskId: `${run.run_id}:redecide`,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        tier: task.tier,
+        code: decision.why.code,
+        text: decision.why.text,
+        ts: decidedAt,
+      });
       if (decision.notify) {
         await notifier.notify("task_deferred", nodeId, `re-deferred ${run.run_id}`);
       }
@@ -531,12 +634,19 @@ export function createPresenceService(deps: {
           ? { nodeId: decision.node, priority: decision.priority }
           : {}),
         startedAt: decidedAt,
-        payload,
+        payload: storeBody,
         origin: "replacement",
       });
       markRecovered(db, run.run_id, decidedAt);
       return fresh;
     })();
+    emitTaskRouted(events, {
+      taskId: run.run_id,
+      agentId: run.agent_id,
+      ...(run.issue_id ? { issueId: run.issue_id } : {}),
+      decision,
+      ts: decidedAt,
+    });
     if (!inserted) {
       logger.info({ runId: replacementId }, "replacement already exists; not dispatched again");
       return;
@@ -544,7 +654,18 @@ export function createPresenceService(deps: {
 
     try {
       markDispatched(db, replacementId, now().toISOString());
-      const result = await forwardToRunner(runnerUrl, payload, new Headers(), fetchFn, {
+      emitTaskStarted(events, {
+        taskId: replacementId,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        tier: task.tier,
+        target: decision.action,
+        ...(decision.action === "local"
+          ? { nodeId: decision.node, priority: decision.priority }
+          : {}),
+        ts: now().toISOString(),
+      });
+      const result = await forwardToRunner(runnerUrl, storeBody, new Headers(), fetchFn, {
         timeoutMs: config.server.runnerTimeoutMs,
         idempotencyKey: idempotencyKeyFor(run.run_id),
         forwardAuthorization: decision.action !== "cloud",
@@ -557,9 +678,31 @@ export function createPresenceService(deps: {
         );
       }
       finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
+      emitTaskTerminal(events, {
+        outcome: ok ? "completed" : "failed",
+        taskId: replacementId,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        tier: task.tier,
+        target: decision.action,
+        ...(decision.action === "local" ? { nodeId: decision.node } : {}),
+        httpStatus: result.status,
+        ts: now().toISOString(),
+      });
     } catch (err) {
       logger.warn({ err: String(err), runId: replacementId }, "replacement forward failed");
       finishRun(db, replacementId, "failed", now().toISOString(), 502);
+      emitTaskTerminal(events, {
+        outcome: "failed",
+        taskId: replacementId,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        tier: task.tier,
+        target: decision.action,
+        ...(decision.action === "local" ? { nodeId: decision.node } : {}),
+        httpStatus: 502,
+        ts: now().toISOString(),
+      });
     }
   }
 

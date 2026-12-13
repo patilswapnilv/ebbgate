@@ -20,7 +20,7 @@ describe("real Paperclip http adapter body (2026.1207.0)", () => {
   it("is a real capture, not the old assumed shape", () => {
     expect(realWake._paperclipVersion).toBe("2026.1207.0");
     expect(realWake.context.taskId).toBe(realWake.context.issueId);
-    // Real wakes carry neither; label rules cannot match them (docs/policy.md).
+    // Real wakes carry neither; /run fetches labels when match.label rules exist (N4).
     expect(realWake.context).not.toHaveProperty("companyId");
     expect(realWake.context).not.toHaveProperty("labels");
     expect(JSON.stringify(realWake)).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/);
@@ -33,6 +33,11 @@ describe("real Paperclip http adapter body (2026.1207.0)", () => {
       companyId: "",
       issueId: realWake.context.taskId,
       wakeReason: "issue_disposition_repair",
+      retryReason: "issue_disposition_repair",
+      source: "issue.deliberate_wait_disposition_repair",
+      retryOfRunId: realWake.context.retryOfRunId,
+      dispositionRepairAttempt: 1,
+      dispositionRepairMaxAttempts: 2,
       labels: [],
     });
   });
@@ -64,7 +69,10 @@ describe("real Paperclip http adapter body (2026.1207.0)", () => {
         body: JSON.stringify(realWake),
       });
       expect(res.status).toBe(202);
-      expect(await res.json()).toMatchObject({ action: "defer" });
+      expect(await res.json()).toMatchObject({
+        action: "defer",
+        wake: { class: "issue_disposition_repair", attempt: 1, maxAttempts: 2 },
+      });
       expect(
         db.prepare("SELECT issue_id, tier FROM deferred WHERE run_id = ?").get(realWake.runId),
       ).toEqual({ issue_id: realWake.context.taskId, tier: "private" });

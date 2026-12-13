@@ -1,11 +1,61 @@
+import { sampleBattery } from "./collectors/battery.js";
+import { sampleUserIdle } from "./collectors/idle.js";
 import { loadAgentRuntime, readNodeId } from "./config.js";
 import { readMode } from "./mode.js";
 import { MODE_FILE, NODE_FILE } from "./paths.js";
 import { formatDispatcherStatus } from "./status-format.js";
 
 export interface PrintStatusOptions {
-  /** Defaults to process.platform; injectable so tests can assert mode-only wording. */
+  /** Defaults to process.platform; injectable so tests can assert wording. */
   platform?: NodeJS.Platform;
+  /** Override idle probe (tests). */
+  sampleIdle?: typeof sampleUserIdle;
+  /** Override battery probe (tests). */
+  sampleBatt?: typeof sampleBattery;
+}
+
+/**
+ * One-line summary of which presence collectors are live on this OS.
+ * Exported for tests.
+ */
+export async function describeCollectors(opts: PrintStatusOptions = {}): Promise<string> {
+  const platform = opts.platform ?? process.platform;
+  if (platform === "darwin") {
+    return "collectors: idle, battery, ram, ollama";
+  }
+  if (platform !== "linux" && platform !== "win32") {
+    return `collectors: mode-only (idle/battery unavailable on ${platform}; presence follows \`ebbgate busy on|off|auto\`)`;
+  }
+
+  const idle = await (opts.sampleIdle ?? sampleUserIdle)({ platform });
+  const batt = await (opts.sampleBatt ?? sampleBattery)({ platform });
+
+  const idleOk =
+    (platform === "linux" && idle.source === "loginctl") ||
+    (platform === "win32" && idle.source === "lastinput");
+  const battOk =
+    (platform === "linux" && (batt.source === "upower" || batt.source === "sysfs")) ||
+    (platform === "win32" && batt.source === "cim");
+
+  const idleLabel = platform === "win32" ? "lastinput" : `loginctl${idle.locked ? ", locked" : ""}`;
+  const battLabel = batt.source;
+
+  if (idleOk && battOk) {
+    return `collectors: idle (${idleLabel}), battery (${battLabel}), ram, ollama`;
+  }
+
+  const parts: string[] = [];
+  const notes: string[] = [];
+  if (idleOk) parts.push(`idle (${idleLabel})`);
+  else notes.push(idle.diagnostic ?? "idle unavailable");
+  if (battOk) parts.push(`battery (${battLabel})`);
+  else notes.push(batt.diagnostic ?? "battery unavailable");
+  parts.push("ram", "ollama");
+
+  if (!idleOk && !battOk) {
+    return `collectors: mode-only (${notes.join("; ")}; presence follows \`ebbgate busy on|off|auto\`)`;
+  }
+  return `collectors: ${parts.join(", ")} — note: ${notes.join("; ")}`;
 }
 
 export async function printStatus(
@@ -18,13 +68,7 @@ export async function printStatus(
   const node = readNodeId(env);
   lines.push(`mode: ${readMode()} (${MODE_FILE})`);
   lines.push(`node: ${node ?? "(unset)"} ${node ? `(${NODE_FILE})` : ""}`);
-  if (platform === "darwin") {
-    lines.push("collectors: idle, battery, ram, ollama");
-  } else {
-    lines.push(
-      "collectors: mode-only (idle/battery are macOS-only; presence follows `ebbgate busy on|off|auto`)",
-    );
-  }
+  lines.push(await describeCollectors({ ...opts, platform }));
 
   try {
     const rt = loadAgentRuntime(env);

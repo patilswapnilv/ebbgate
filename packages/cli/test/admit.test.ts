@@ -1,7 +1,13 @@
 import { parseConfig } from "@ebbgate/core";
 import { createApp, openDb } from "@ebbgate/dispatcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ADMIT_EXIT, parseAdmitArgs, runAdmit } from "../src/admit.js";
+import {
+  ADMIT_EXIT,
+  ADMIT_USAGE,
+  PAPERCLIP_ADMISSION_TIMEOUT_MS,
+  parseAdmitArgs,
+  runAdmit,
+} from "../src/admit.js";
 
 const SECRET = "shared-secret-0123456789abcdef";
 const NODE_TOKEN = "mini-token-0123456789abcdef";
@@ -66,6 +72,7 @@ describe("ebbgate admit against the real dispatcher", () => {
         wakeAgent: async () => {},
         commentOnIssue: async () => {},
         addLabel: async () => {},
+        getIssueLabels: async () => [],
       },
       now: () => clock.now,
       demo: false,
@@ -135,6 +142,10 @@ describe("ebbgate admit fails closed", () => {
   const logs: string[] = [];
   const log = (l: string) => logs.push(l);
 
+  beforeEach(() => {
+    logs.length = 0;
+  });
+
   it("on usage errors", async () => {
     expect(await runAdmit([], { env: base, log })).toBe(ADMIT_EXIT.error);
     expect(await runAdmit(["--node", "mini", "--remote"], { env: base, log })).toBe(
@@ -145,6 +156,24 @@ describe("ebbgate admit fails closed", () => {
     expect(await runAdmit(["--remote", "--timeout-ms", "60000"], { env: base, log })).toBe(
       ADMIT_EXIT.error,
     );
+    expect(await runAdmit(["--node="], { env: base, log })).toBe(ADMIT_EXIT.error);
+    expect(await runAdmit(["--remote", "--agent="], { env: base, log })).toBe(ADMIT_EXIT.error);
+    expect(await runAdmit(["--remote", "--dispatcher", "not-a-url"], { env: base, log })).toBe(
+      ADMIT_EXIT.error,
+    );
+  });
+
+  it("--help / -h print experimental usage and exit non-zero (never admit)", async () => {
+    expect(PAPERCLIP_ADMISSION_TIMEOUT_MS).toBe(10_000);
+    expect(ADMIT_USAGE).toMatch(/experimental/i);
+    expect(ADMIT_USAGE).toContain("paperclip#17402");
+    for (const flag of ["--help", "-h"]) {
+      logs.length = 0;
+      expect(await runAdmit([flag], { env: base, log })).toBe(ADMIT_EXIT.error);
+      expect(logs.join("\n")).toContain("experimental");
+      expect(logs.join("\n")).toContain("paperclip#17402");
+      expect(logs.join("\n")).not.toContain(SECRET);
+    }
   });
 
   it("when the dispatcher is unreachable", async () => {
@@ -170,19 +199,91 @@ describe("ebbgate admit fails closed", () => {
   });
 
   it("on malformed answers", async () => {
-    for (const body of ["not json", JSON.stringify({ admit: "yes" }), JSON.stringify({})]) {
+    for (const body of [
+      "not json",
+      JSON.stringify({ admit: "yes" }),
+      JSON.stringify({}),
+      "null",
+      "true",
+      "[]",
+      JSON.stringify([{ admit: true }]),
+      JSON.stringify({ admit: null, tier: "public" }),
+    ]) {
       const f: typeof fetch = async () => new Response(body, { status: 200 });
-      expect(await runAdmit(["--remote"], { env: base, fetch: f, log })).toBe(ADMIT_EXIT.error);
+      expect(await runAdmit(["--remote"], { env: base, fetch: f, log }), body).toBe(
+        ADMIT_EXIT.error,
+      );
     }
     const f500: typeof fetch = async () => new Response("{}", { status: 500 });
     expect(await runAdmit(["--remote"], { env: base, fetch: f500, log })).toBe(ADMIT_EXIT.error);
+    const f400: typeof fetch = async () => new Response('{"error":"bad"}', { status: 400 });
+    expect(await runAdmit(["--remote"], { env: base, fetch: f400, log })).toBe(ADMIT_EXIT.error);
   });
 
-  it("reads the secret from a file, never argv", () => {
+  it("policy refuse is exit 1; clear admit is exit 0; --json is structured", async () => {
+    const refuse: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          admit: false,
+          tier: "private",
+          reason: "held",
+          why: { code: "HELD_PRIVATE_MAC_OFFLINE", text: "held offline" },
+        }),
+        { status: 200 },
+      );
+    expect(await runAdmit(["--node", "mini", "--json"], { env: base, fetch: refuse, log })).toBe(
+      ADMIT_EXIT.refuse,
+    );
+    const refuseJson = JSON.parse(logs.at(-1) as string) as Record<string, unknown>;
+    expect(refuseJson).toMatchObject({
+      admit: false,
+      tier: "private",
+      target: "node mini",
+      code: "HELD_PRIVATE_MAC_OFFLINE",
+      text: "held offline",
+    });
+
+    logs.length = 0;
+    const ok: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          admit: true,
+          tier: "internal",
+          reason: "ok",
+          why: { code: "ADMIT_REMOTE", text: "admitted remotely" },
+        }),
+        { status: 200 },
+      );
+    expect(
+      await runAdmit(["--remote", "--agent", "agent_ops", "--json"], {
+        env: base,
+        fetch: ok,
+        log,
+      }),
+    ).toBe(ADMIT_EXIT.admit);
+    const admitJson = JSON.parse(logs.at(-1) as string) as Record<string, unknown>;
+    expect(admitJson).toMatchObject({
+      admit: true,
+      tier: "internal",
+      target: "remote",
+      code: "ADMIT_REMOTE",
+    });
+    expect(JSON.stringify(admitJson)).not.toContain(SECRET);
+  });
+
+  it("reads the secret from a file, never argv; missing file fails closed", () => {
     const args = parseAdmitArgs(["--remote", "--secret-file", "/x"], {}, () => `${SECRET}\n`);
     expect(args.secret).toBe(SECRET);
     expect(() => parseAdmitArgs(["--remote", "--secret", SECRET], base, () => "")).toThrow(
       /unknown flag/,
+    );
+    expect(() =>
+      parseAdmitArgs(["--remote", "--secret-file", "/missing"], {}, () => {
+        throw new Error("ENOENT");
+      }),
+    ).toThrow(/could not read --secret-file/);
+    expect(() => parseAdmitArgs(["--remote", "--secret-file", "/x"], {}, () => "  \n")).toThrow(
+      /no dispatcher secret/,
     );
   });
 });

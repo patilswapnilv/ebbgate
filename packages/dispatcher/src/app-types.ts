@@ -3,6 +3,7 @@ import type { Db } from "./db/index.js";
 import type { DemoWriter } from "./demo.js";
 import type { Logger } from "./logger.js";
 import type { PaperclipClient } from "./paperclip/types.js";
+import type { EventBus } from "./services/events.js";
 import type { Notifier } from "./services/notifier.js";
 import type { PresenceService } from "./services/presence.js";
 
@@ -12,6 +13,7 @@ export type AppVariables = {
   paperclip: PaperclipClient;
   presence: PresenceService;
   notifier: Notifier;
+  events: EventBus;
   logger: Logger;
   now: () => Date;
   fetch: typeof fetch;

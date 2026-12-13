@@ -27,7 +27,7 @@ export async function detectServices(
 
 export { DEFAULTS as DETECT_DEFAULTS };
 
-export type PresenceKind = "launchd" | "mode-only" | "unsupported";
+export type PresenceKind = "launchd" | "systemd" | "schtasks" | "mode-only" | "unsupported";
 
 export interface PresenceMethod {
   kind: PresenceKind;
@@ -39,7 +39,7 @@ export interface PresenceMethod {
   installStep: (nodeId: string) => string;
 }
 
-/** How presence works on this OS (D1: Linux is mode-only in v0.1). */
+/** How presence works on this OS (macOS launchd; Linux systemd; Windows Task Scheduler). */
 export function presenceMethod(platform: NodeJS.Platform): PresenceMethod {
   if (platform === "darwin") {
     return {
@@ -52,11 +52,22 @@ export function presenceMethod(platform: NodeJS.Platform): PresenceMethod {
   }
   if (platform === "linux") {
     return {
-      kind: "mode-only",
-      summary: "Linux mode-only (`ebbgate agent run` / `serve --with-agent`)",
+      kind: "systemd",
+      summary:
+        "Linux systemd user service (loginctl/upower collectors; mode-only fallback when missing)",
       machine: "machine",
       installStep: (nodeId) =>
-        `EBBGATE_NODE=${nodeId} ebbgate agent run --node ${nodeId}   mode-only presence (or serve --with-agent)`,
+        `ebbgate agent install --systemd --node ${nodeId}   presence agent (systemd user service)`,
+    };
+  }
+  if (platform === "win32") {
+    return {
+      kind: "schtasks",
+      summary:
+        "Windows Task Scheduler task (Win32 last-input/CIM collectors; mode-only fallback when missing)",
+      machine: "machine",
+      installStep: (nodeId) =>
+        `ebbgate agent install --schtasks --node ${nodeId}   presence agent (Task Scheduler)`,
     };
   }
   return {

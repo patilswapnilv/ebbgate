@@ -2,7 +2,7 @@
 
 Exact error strings from the v0.1.0 onboarding audit (§3 timed walkthrough), plus the doctor / serve / init / runner messages you still hit on current `develop`. Each entry quotes the string as printed, then the cause and the fix. `ebbgate doctor` points here when anything fails or warns.
 
-Run `ebbgate doctor` first. It never prints secret values.
+Run `ebbgate doctor` first. It never prints secret values. For safe automatic repairs (tighten `.env` to mode `600`, create a missing SQLite parent directory), use `ebbgate doctor --fix`. Plain `doctor` stays read-only.
 
 ## npm / install
 
@@ -32,7 +32,7 @@ better_sqlite3.node was compiled against a different Node.js version using NODE_
 
 **Cause:** Older `ebbgate` releases depended on the native `better-sqlite3` addon. npm 12 blocks install scripts by default (so the addon never builds), and switching Node majors could leave a stale ABI in the `npx` cache (audit F11 / B6). Current Ebbgate uses Node's built-in `node:sqlite` instead — no install scripts, no rebuild.
 
-**Fix:** Upgrade to **`ebbgate@0.1.2` or newer** (`npx -y ebbgate@0.1.2 …` / `@latest`), which uses built-in `node:sqlite` and needs no install scripts. Prefer one Node major (Paperclip needs 24.11+) for Ebbgate and Paperclip together. If you are still on a pre-migration build and see `NODE_MODULE_VERSION`, clear the npx cache (`rm -rf "$(npm config get cache)/_npx"`) only after upgrading; rebuilds of `better-sqlite3` are no longer part of the supported path.
+**Fix:** Upgrade to **`ebbgate@0.1.2` or newer** (`npx -y ebbgate@0.1.3 …` / `@latest`), which uses built-in `node:sqlite` and needs no install scripts. Prefer one Node major (Paperclip needs 24.11+) for Ebbgate and Paperclip together. If you are still on a pre-migration build and see `NODE_MODULE_VERSION`, clear the npx cache (`rm -rf "$(npm config get cache)/_npx"`) only after upgrading; rebuilds of `better-sqlite3` are no longer part of the supported path.
 
 ---
 
@@ -95,7 +95,15 @@ Doctor prints `PASS` / `WARN` / `FAIL` with a `fix:` line under each problem. Th
 
 **Cause:** `.env` is group/world-readable.
 
-**Fix:** `chmod 600 .env` (or the path doctor names).
+**Fix:** `ebbgate doctor --fix` (chmod `600`), or `chmod 600 .env` (or the path doctor names).
+
+---
+
+### `… does not exist yet` (SQLite queue parent directory)
+
+**Cause:** The parent folder for `EBBGATE_DB` (default `./data/ebbgate.db`) is missing. Plain `doctor` does not create directories.
+
+**Fix:** `ebbgate doctor --fix` (creates the parent with mode `0700`), or `mkdir -p` that path. `ebbgate init` creates `./data` for the default layout; `ebbgate serve` also creates the parent when it opens the database.
 
 ---
 
@@ -140,26 +148,67 @@ Then re-run `ebbgate doctor`.
 
 ## Presence / agent / status
 
-### `ebbgate agent install sets up a macOS launchd agent; on other systems run \`ebbgate agent run\` under your service manager`
+### `ebbgate agent install --systemd is only supported on Linux`
 
-**Cause:** `agent install` is macOS-only in v0.1.0 (audit F17 / D1).
+**Cause:** `--systemd` selects the Linux user-unit installer; macOS uses launchd and Windows uses Task Scheduler.
 
-**Fix on Linux:**
+**Fix:** On Linux run `ebbgate agent install` or `ebbgate agent install --systemd`. On macOS omit `--systemd` (or use `ebbgate agent install` for launchd). On Windows use `ebbgate agent install` or `ebbgate agent install --schtasks`.
+
+---
+
+### `ebbgate agent install --schtasks is only supported on Windows`
+
+**Cause:** `--schtasks` selects the Windows Task Scheduler installer.
+
+**Fix:** On Windows run `ebbgate agent install` or `ebbgate agent install --schtasks`. On macOS/Linux omit `--schtasks`.
+
+---
+
+### `wrote …/ebbgate-agent.cmd but schtasks was not found` / Task Scheduler errors
+
+**Cause:** `schtasks` is missing from `PATH`, or the current user cannot register a logon task. The wrapper `.cmd` is still written under `%USERPROFILE%\.ebbgate\`.
+
+**Fix:** Ensure Task Scheduler / `schtasks` is available (standard on Windows), re-run `ebbgate agent install --schtasks`, or skip the task: `ebbgate agent run` / `ebbgate serve --with-agent`.
+
+---
+
+### `wrote …/ebbgate-agent.service but could not enable the systemd user service` / `Failed to connect to bus`
+
+**Cause:** No systemd user session (headless SSH, container, or linger disabled). The unit file is still on disk under `$XDG_CONFIG_HOME/systemd/user/` (default `~/.config/systemd/user/`).
+
+**Fix:**
 
 ```bash
-export EBBGATE_NODE=<id from ebbgate.yaml>   # required by hand today
-ebbgate agent run
+loginctl enable-linger "$USER"
+systemctl --user daemon-reload
+systemctl --user enable --now ebbgate-agent.service
 ```
 
-Full systemd install is post-release (N2).
+Or skip the service: `ebbgate agent run` / `ebbgate serve --with-agent`.
+
+---
+
+### `collectors: mode-only (loginctl unavailable…)` on Linux
+
+**Cause:** No `systemd-logind` session (or `loginctl` / `upower` missing). Presence still heartbeats; idle/battery stay at safe defaults (0 / AC).
+
+**Fix:** Run on a desktop/session with logind, install `upower` (or rely on `/sys/class/power_supply`), or drive state with `ebbgate busy on|off|auto`.
+
+---
+
+### `collectors: mode-only (Win32 idle unavailable…)` on Windows
+
+**Cause:** No interactive desktop (Session 0 / headless / CI), or PowerShell / CIM probes failed. Presence still heartbeats; idle/battery stay at safe defaults (0 / AC).
+
+**Fix:** Run under an interactive user session, or drive state with `ebbgate busy on|off|auto`.
 
 ---
 
 ### `set EBBGATE_NODE or write ~/.ebbgate/node (ebbgate agent install --node <id>)`
 
-**Cause:** No node id in the environment or `~/.ebbgate/node`. On Linux the hint names `agent install`, which refuses outside macOS.
+**Cause:** No node id in the environment or `~/.ebbgate/node` when the config has several nodes (or none yet).
 
-**Fix:** `export EBBGATE_NODE=<id>` (or write that id to `~/.ebbgate/node`). On macOS, `ebbgate agent install --node <id>` does both.
+**Fix:** `export EBBGATE_NODE=<id>` (or write that id to `~/.ebbgate/node`). `ebbgate agent install --node <id>` (macOS launchd, Linux `--systemd`, or Windows `--schtasks`) does both.
 
 ---
 
@@ -248,6 +297,12 @@ ebbgate serve --with-runner --gateway "$EBBGATE_GATEWAY_URL"
 
 ## Queue / drain
 
+### Paperclip shows a deferred run as succeeded, then sends `issue_disposition_repair`
+
+**Cause:** Paperclip 2026.1207.0 treats any `/run` 2xx as success and ignores the body. Ebbgate's deferred `202` therefore looks like a finished run with no disposition, so recovery schedules `issue_disposition_repair` (sometimes after a `scheduled_retry` delay).
+
+**Fix:** None required on the Paperclip board for a normal hold. Ebbgate links those recovery wakes to the covering deferral (`202 { duplicate: true, wake: { class: "issue_disposition_repair", … } }`) while the node is away, and dispatches them when a local path is open. Check `ebbgate status` / `ebbgate why <runId>` for the `HELD_*` reason. See [response semantics](./getting-started.md#response-semantics-4-and-post-202-recovery-wakes).
+
 ### `wakeAgent failed; will retry` (log)
 
 **Cause:** Drain tried to wake Paperclip (node back online) and the API call failed — often no/invalid key, or Paperclip down. `status` can still show a stale hold reason (`HELD_PRIVATE_MAC_OFFLINE`) while wakes fail (audit F9).
@@ -258,15 +313,15 @@ ebbgate serve --with-runner --gateway "$EBBGATE_GATEWAY_URL"
 
 ## Quick map: doctor check → this page
 
-| Doctor check id   | Typical message fragment                           | Section    |
-| ----------------- | -------------------------------------------------- | ---------- |
-| `config`          | `no ebbgate.yaml` / `needs …`                      | doctor     |
-| `secrets`         | `readable by other users`                          | doctor     |
-| `dispatcher`      | `not reachable (ECONNREFUSED)`                     | doctor     |
-| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                      | doctor     |
-| `ollama`          | `not reachable` / `is not pulled`                  | doctor     |
-| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable   | doctor     |
-| `sqlite`          | `is not writable` / `not a SQLite database`        | —          |
-| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)    | npm        |
-| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                     | serve      |
-| (HTTP 502)        | `local runner unreachable` / `gateway unreachable` | local runs |
+| Doctor check id   | Typical message fragment                                           | Section                             |
+| ----------------- | ------------------------------------------------------------------ | ----------------------------------- |
+| `config`          | `no ebbgate.yaml` / `needs …`                                      | doctor                              |
+| `secrets`         | `readable by other users`                                          | doctor                              |
+| `dispatcher`      | `not reachable (ECONNREFUSED)`                                     | doctor                              |
+| `dispatcher-auth` | `rejects EG_PAPERCLIP_SECRET`                                      | doctor                              |
+| `ollama`          | `not reachable` / `is not pulled`                                  | doctor                              |
+| `paperclip`       | `PAPERCLIP_API_KEY not configured` / unreachable                   | doctor                              |
+| `sqlite`          | `does not exist yet` / `is not writable` / `not a SQLite database` | doctor (`--fix` for missing parent) |
+| (legacy install)  | `install-scripts` / `NODE_MODULE_VERSION` (old)                    | npm                                 |
+| (serve WARN)      | `PAPERCLIP_API_KEY is not set`                                     | serve                               |
+| (HTTP 502)        | `local runner unreachable` / `gateway unreachable`                 | local runs                          |

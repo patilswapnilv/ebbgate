@@ -22,11 +22,17 @@ describe("top-level README", () => {
     expect(readme).toMatch(/mode 600/);
   });
 
-  it("documents Linux mode-only presence and serve --with-agent", () => {
+  it("documents Linux/Windows presence install and collector fallback", () => {
     expect(readme).toContain("serve --with-agent");
-    expect(readme).toMatch(/mode-only/);
-    expect(read("docs/getting-started.md")).toMatch(/Linux presence \(mode-only\)/);
-    expect(read("docs/getting-started.md")).toContain("systemd");
+    expect(readme).toMatch(/agent install --systemd|systemd/);
+    expect(readme).toMatch(/agent install --schtasks|schtasks/);
+    expect(read("docs/getting-started.md")).toMatch(/Linux \/ Windows presence|Linux presence/);
+    expect(read("docs/getting-started.md")).toContain("agent install --systemd");
+    expect(read("docs/getting-started.md")).toContain("agent install --schtasks");
+    expect(read("docs/getting-started.md")).toContain("loginctl");
+    expect(read("docs/getting-started.md")).toContain("upower");
+    expect(read("docs/getting-started.md")).toContain("GetLastInputInfo");
+    expect(read("docs/getting-started.md")).toContain("Win32_Battery");
     expect(read("docs/getting-started.md")).toContain("ebbgate agent run");
   });
 
@@ -62,15 +68,31 @@ describe("top-level README", () => {
     expect(readme).toMatch(/\| Piece/);
     expect(readme).toMatch(/Presence agent/);
     expect(readme).toMatch(/SwiftBar/);
-    expect(readme).toMatch(/\*\*Status: v0\.1\.2 is on npm\.\*\*/);
+    expect(readme).toMatch(/\*\*Status: v0\.1\.3 is on npm\.\*\*/);
     expect(readme).toContain("https://img.shields.io/npm/v/ebbgate.svg");
     expect(readme).toContain("https://patilswapnilv.github.io/ebbgate/");
     expect(readme).toContain("npx ebbgate demo");
     expect(readme).toContain("npx ebbgate try");
     expect(readme).toContain("TODO(verify-paperclip)");
     expect(readme).toMatch(/ebbgate admit.*\*\*experimental\*\*/);
+    expect(readme).toContain("https://github.com/paperclipai/paperclip/pull/17402");
     expect(readme).not.toMatch(/not published to npm yet/);
     expect(readme).not.toMatch(/Until the npm package is published/);
+  });
+});
+
+describe("experimental ebbgate admit docs and help", () => {
+  it("marks admit experimental in CLI help, admission doc, and getting started", () => {
+    const help = read("packages/cli/src/cli.ts");
+    expect(help).toMatch(/ebbgate admit[\s\S]*experimental admission probe for paperclip#17402/);
+    const admission = read("docs/paperclip-admission.md");
+    expect(admission).toMatch(/\*\*Experimental\.\*\*/);
+    expect(admission).toContain("https://github.com/paperclipai/paperclip/pull/17402");
+    expect(admission).toMatch(/13 Dec 2026/);
+    expect(admission).toMatch(/no drift/i);
+    expect(read("docs/getting-started.md")).toMatch(
+      /ebbgate admit.*\*\*experimental\*\*.*paperclip#17402/,
+    );
   });
 });
 
@@ -155,8 +177,9 @@ describe("getting-started (D-3)", () => {
   it("marks steps macOS and Linux in the time table", () => {
     const table = gettingStarted.slice(gettingStarted.indexOf("## Time, at a glance"));
     expect(table).toMatch(/macOS \/ Linux/);
-    expect(table).toMatch(/\*\*macOS\*\*/);
     expect(table).toMatch(/Platform/);
     expect(table).toMatch(/ebbgate try/);
+    expect(table).toMatch(/--systemd/);
+    expect(table).toMatch(/--schtasks|Win32/);
   });
 });

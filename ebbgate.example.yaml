@@ -22,10 +22,20 @@ cloud:
 paperclip:
   apiUrl: http://paperclip:3100
   apiKey: "${PAPERCLIP_API_KEY}"
+  # Legacy admin credential: grants full read + control (Paperclip /run, status, SSE).
   sharedSecret: "${EG_PAPERCLIP_SECRET}"
   # Also label deferred issues `waiting-for-local`. Off by default: Paperclip replaces
   # an issue's whole label set on update, so a concurrent label change could be lost.
   labelDeferred: false
+
+# Optional scoped tokens for local subscribers (e.g. AgentBar). When omitted,
+# paperclip.sharedSecret remains the sole admin credential (backwards compatible).
+# api:
+#   tokens:
+#     - token: "${EG_READ_TOKEN}"      # GET /status, /decisions, /events
+#       scopes: [read]
+#     - token: "${EG_CONTROL_TOKEN}"   # also POST /run, /admit (implies read)
+#       scopes: [control]
 
 # Optional. The local model `ebbgate init` set up. The dispatcher does not route on it;
 # `ebbgate doctor` checks that Ollama answers at ollamaUrl and has this model pulled.
@@ -42,9 +52,9 @@ agents:
   agent_research: { tier: public }
 
 policies:
-  # Label rules match `context.labels` in the wake body. Paperclip does not send
-  # issue labels today, so against a real Paperclip this rule never matches (see
-  # docs/policy.md); keep must-stay-local work on a private agent.
+  # Label rules match `context.labels` in the wake body. Real Paperclip wakes omit
+  # labels; when this rule is present, /run fetches them from the issue API
+  # (fail closed on lookup failure — see docs/policy.md).
   - match: { label: local-files }
     available: local
     busy: local-low

@@ -91,6 +91,7 @@ export default defineConfig({
       {
         text: "Operations",
         items: [
+          { text: "Compose M4 stack", link: "/compose-m4" },
           { text: "Security", link: "/security" },
           { text: "Paperclip admission", link: "/paperclip-admission" },
         ],

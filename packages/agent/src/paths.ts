@@ -13,6 +13,27 @@ export const LAUNCH_AGENT_PLIST = join(
   `${LAUNCH_AGENT_LABEL}.plist`,
 );
 
+/** systemd --user unit name written by `ebbgate agent install --systemd`. */
+export const SYSTEMD_USER_UNIT = "ebbgate-agent.service";
+
+/** `~/.config/systemd/user/ebbgate-agent.service`, honouring XDG_CONFIG_HOME. */
+export function systemdUserUnitPath(env: NodeJS.ProcessEnv = process.env): string {
+  const configHome = env.XDG_CONFIG_HOME?.trim() || join(env.HOME || homedir(), ".config");
+  return join(configHome, "systemd", "user", SYSTEMD_USER_UNIT);
+}
+
+/** Task Scheduler task name written by `ebbgate agent install --schtasks`. */
+export const SCHTASKS_TASK_NAME = "EbbgateAgent";
+
+/**
+ * Wrapper `.cmd` that Task Scheduler runs at logon.
+ * Lives under `~/.ebbgate` (or `USERPROFILE\\.ebbgate` on Windows).
+ */
+export function schtasksWrapperPath(env: NodeJS.ProcessEnv = process.env): string {
+  const home = env.USERPROFILE?.trim() || env.HOME?.trim() || homedir();
+  return join(home, ".ebbgate", "ebbgate-agent.cmd");
+}
+
 export const DEFAULT_INTERVAL_MS = 30_000;
 export const DEFAULT_RUNNER_PORT = 8787;
 /** TODO(verify-paperclip): confirm local OpenClaw http adapter path. */

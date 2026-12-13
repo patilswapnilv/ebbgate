@@ -46,13 +46,13 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 
 ### OS support
 
-| Piece                                          | macOS | Linux                         | Windows         |
-| ---------------------------------------------- | ----- | ----------------------------- | --------------- |
-| CLI, dispatcher, `demo`, `try`, `init`/`serve` | yes   | yes                           | not a v0.1 goal |
-| Presence agent (`ebbgate agent install`)       | yes   | `agent run` only (no launchd) | not a v0.1 goal |
-| SwiftBar menu-bar plugin                       | yes   | —                             | —               |
+| Piece                                          | macOS | Linux                              | Windows                                  |
+| ---------------------------------------------- | ----- | ---------------------------------- | ---------------------------------------- |
+| CLI, dispatcher, `demo`, `try`, `init`/`serve` | yes   | yes                                | not a v0.1 goal                          |
+| Presence agent (`ebbgate agent install`)       | yes   | yes (`--systemd`; loginctl/upower) | yes (`--schtasks`; Win32 last-input/CIM) |
+| SwiftBar menu-bar plugin                       | yes   | —                                  | —                                        |
 
-> **Status: v0.1.2 is on npm.** Run `npx -y ebbgate@0.1.2 demo` or `npx ebbgate try` with no checkout (built-in `node:sqlite`, no native install scripts — plain `npx` on npm 12; post-publish smoke closed in [#50](https://github.com/patilswapnilv/ebbgate/issues/50)). Proposed next: [two-axis routing](./docs/two-axis-routing.md) (`v0.2.0`) and the [orchestra example](./examples/orchestra/). The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+> **Status: v0.1.3 is on npm.** Run `npx -y ebbgate@0.1.3 demo` or `npx ebbgate try` with no checkout (built-in `node:sqlite`, no native install scripts — plain `npx` on npm 12; post-publish smoke for `0.1.2` closed in [#50](https://github.com/patilswapnilv/ebbgate/issues/50)). Cross-platform presence, AgentBar events, Paperclip label/disposition handling, and setup polish. Proposed next: [two-axis routing](./docs/two-axis-routing.md) (`v0.2.0`) and the [orchestra example](./examples/orchestra/). The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 ## Why
 
@@ -83,7 +83,7 @@ Ebbgate decides where a task runs; it doesn't run agents or call models. A local
 | label `local-files` | local              | local-low | defer     |
 | unknown agent       | treated as private |           |           |
 
-Details: [`docs/architecture.md`](./docs/architecture.md), [`docs/policy.md`](./docs/policy.md), [`docs/durable-queue.md`](./docs/durable-queue.md).
+Details: [`docs/architecture.md`](./docs/architecture.md), [`docs/policy.md`](./docs/policy.md), [`docs/durable-queue.md`](./docs/durable-queue.md). Real Paperclip wakes omit labels; when `match.label` rules are configured, `/run` fetches them from the issue API (fail closed on failure).
 
 ### Two-axis routing (proposed for `v0.2.0`)
 
@@ -137,7 +137,7 @@ npx ebbgate init && npx ebbgate doctor
 
 ![ebbgate init then ebbgate doctor with all checks passed](./docs/setup-doctor.gif)
 
-`init` asks a few questions (or takes secure defaults with `--yes`) and writes `ebbgate.yaml`, a `.env` with **mode 600** (secrets never printed in full), plus templates. `doctor` prints one line per check with a fix; work through FAIL lines until green. Fail and warn lines end with a pointer to [`docs/troubleshooting.md`](./docs/troubleshooting.md).
+`init` asks a few questions (or takes secure defaults with `--yes`) and writes `ebbgate.yaml`, a `.env` with **mode 600** (secrets never printed in full), plus templates. `doctor` is read-only by default and prints one line per check with a fix; work through FAIL lines until green. Safe automatic repairs (`chmod 600` on a loose `.env`, create a missing SQLite parent dir): `npx ebbgate doctor --fix`. Fail and warn lines end with a pointer to [`docs/troubleshooting.md`](./docs/troubleshooting.md).
 
 1. **Start the dispatcher**, in the folder with `ebbgate.yaml`:
 
@@ -145,14 +145,19 @@ npx ebbgate init && npx ebbgate doctor
    npx ebbgate serve --with-runner   # + runner shim; add --with-agent for in-process presence
    ```
 
-2. **Start the presence agent** (macOS under launchd; Linux is mode-only — see [Linux presence](./docs/getting-started.md#linux-presence-mode-only)):
+2. **Start the presence agent** (macOS launchd; Linux systemd; Windows Task Scheduler — see [Linux / Windows presence](./docs/getting-started.md#linux-presence)):
 
    ```bash
    npm i -g ebbgate
-   ebbgate agent install   # ebbgate agent uninstall removes it
+   ebbgate agent install             # macOS launchd
+   ebbgate agent install --systemd   # Linux user service (also the Linux default)
+   ebbgate agent install --schtasks  # Windows Task Scheduler (also the Windows default)
+   # ebbgate agent uninstall removes it
    ```
 
-   Or use `ebbgate serve --with-agent` / `ebbgate agent run` on Linux.
+   Or use `ebbgate serve --with-agent` / `ebbgate agent run` without installing a service.
+
+   On **macOS**, optional menu bar: `ebbgate swiftbar install` (needs [SwiftBar](https://github.com/swiftbar/SwiftBar)). Preview with `ebbgate status --swiftbar`. See [Explainability → SwiftBar](./docs/explainability.md#swiftbar-macos-menu-bar).
 
 3. **Point Paperclip at it** — prefer `ebbgate connect paperclip --yes`, or set the adapter to the `/run` URL `serve` printed. Details: [Getting started](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate).
 
@@ -160,12 +165,16 @@ npx ebbgate init && npx ebbgate doctor
 
 ### Other setups: Docker Compose, more machines
 
+Pinned Paperclip **2026.1207.0** + seeded demo company (M4). Guide: [`docs/compose-m4.md`](./docs/compose-m4.md).
+
 ```bash
 git clone https://github.com/patilswapnilv/ebbgate.git && cd ebbgate
 cp examples/compose/.env.example examples/compose/.env
-# edit .env — every secret must be ≥16 characters
+# edit .env — every secret must be ≥16 characters; BETTER_AUTH_SECRET=$(openssl rand -hex 32)
 
 docker compose -f examples/compose/docker-compose.yml up --build
+docker compose -f examples/compose/docker-compose.yml --profile seed run --rm seed
+node examples/compose/accept.mjs
 ```
 
 On each Mac, after `pnpm install && pnpm build`, give the node its own token, and only that:
@@ -227,15 +236,16 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 
 ## Roadmap
 
-| Milestone | Status                                                                                                                                                                                    |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M1–M5     | done                                                                                                                                                                                      |
-| v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate)                                                           |
-| v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                                                                               |
-| v0.1.2    | Released on npm (`latest`): built-in `node:sqlite` (no `better-sqlite3` / install scripts); plain `npx` on npm 12 verified (#50); SLSA v1 provenance                                      |
-| v0.2.0    | **Proposed:** [two-axis routing](./docs/two-axis-routing.md) (presence × intensity/capability), hardware probe, `POST /tasks` / `ebbgate run`, [orchestra example](./examples/orchestra/) |
-| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                                                                                      |
-| Later     | Full Linux presence, Windows agent, menu-bar app, multi-user auth, more orchestrators                                                                                                     |
+| Milestone | Status                                                                                                                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1–M5     | done                                                                                                                                                                                                    |
+| v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate)                                                                         |
+| v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                                                                                             |
+| v0.1.2    | Released on npm (`latest`): built-in `node:sqlite` (no `better-sqlite3` / install scripts); plain `npx` on npm 12 verified (#50); SLSA v1 provenance                                                    |
+| v0.1.3    | Cross-platform presence (Linux systemd / Windows Task Scheduler), SwiftBar menu, AgentBar `GET /events` + scoped tokens, Paperclip labels & disposition wakes, `doctor --fix`, compose seed (#113–#121) |
+| v0.2.0    | **Proposed:** [two-axis routing](./docs/two-axis-routing.md) (presence × intensity/capability), hardware probe, `POST /tasks` / `ebbgate run`, [orchestra example](./examples/orchestra/)               |
+| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                                                                                                    |
+| Later     | Menu-bar app, multi-user auth, more orchestrators                                                                                                                                                       |
 
 Source of truth for the shipped `v0.1.x` line: [`BUILD_SPEC.md`](./BUILD_SPEC.md). Design source for `v0.2.0`: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
 

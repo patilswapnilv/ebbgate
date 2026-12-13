@@ -17,14 +17,41 @@ Private / deferred work is **not** forwarded. The cloud runner never receives th
 
 ## Auth surfaces
 
-| Endpoint                                 | Auth                                           |
-| ---------------------------------------- | ---------------------------------------------- |
-| `POST /run`                              | Bearer = `paperclip.sharedSecret`              |
-| `POST /presence`, `POST /nodes/:id/mode` | Bearer = that node’s `token`                   |
-| `GET /status`                            | Bearer = `paperclip.sharedSecret` (v0.1 admin) |
-| `GET /decisions` (audit log)             | Bearer = `paperclip.sharedSecret` (v0.1 admin) |
-| `POST /admit` (no run, `ebbgate admit`)  | Bearer = `paperclip.sharedSecret` (v0.1 admin) |
-| `GET /healthz`                           | none                                           |
+| Endpoint                                 | Auth                                                             |
+| ---------------------------------------- | ---------------------------------------------------------------- |
+| `POST /run`                              | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
+| `POST /admit` (no run, `ebbgate admit`)  | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
+| `GET /status`                            | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `GET /decisions` (audit log)             | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `GET /events` (live SSE)                 | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `POST /presence`, `POST /nodes/:id/mode` | Bearer = that node’s `token`                                     |
+| `GET /healthz`                           | none                                                             |
+
+### Scoped API tokens
+
+Optional `api.tokens` entries grant `read` and/or `control`. `control` implies
+`read`. Comparisons use constant-time equality. Unknown / missing bearer →
+`401`; known token without the required scope → `403`.
+
+```yaml
+api:
+  tokens:
+    - token: "${EG_READ_TOKEN}"
+      scopes: [read] # /status, /decisions, /events
+    - token: "${EG_CONTROL_TOKEN}"
+      scopes: [control] # also /run, /admit
+```
+
+`paperclip.sharedSecret` remains the Paperclip wake credential and still grants
+full `read` + `control` when no scoped token matches (backwards compatible).
+
+### Live event stream (`GET /events`)
+
+Server-Sent Events of privacy-safe v1 operational events (`schemaVersion: "1"`),
+exported from `@ebbgate/core` as `ebbgateEventSchema` / `parseEbbgateEvent`.
+Payloads carry ids, tiers, routing decisions, presence and timestamps only —
+never wake bodies, prompts or secrets. Reconnect with `Last-Event-ID` or
+`?cursor=<id>`; the daemon also sends SSE comment keepalives.
 
 Paperclip outbound webhooks today use a shared-secret bearer (no HMAC body signature). See `TODO(verify-paperclip)` markers in the dispatcher.
 

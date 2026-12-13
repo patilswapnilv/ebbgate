@@ -52,6 +52,7 @@ describe("privacy guarantee: ebbgate admit", () => {
         wakeAgent: async () => {},
         commentOnIssue: async () => {},
         addLabel: async () => {},
+        getIssueLabels: async () => [],
       },
       now: () => new Date("2026-11-23T10:00:00.000Z"),
       demo: false,
@@ -106,8 +107,13 @@ describe("privacy guarantee: ebbgate admit", () => {
       [{}, 200],
       ["not json", 200],
       ["", 200],
+      [null, 200],
+      [true, 200],
+      [[{ admit: true, tier: "public" }], 200],
+      [{ admit: null, tier: "public" }, 200],
       [{ admit: true, tier: "public" }, 500],
       [{ admit: true, tier: "public" }, 401],
+      [{ admit: true, tier: "public" }, 400],
     ];
     for (const [answer, status] of answers) {
       const code = await admit(
@@ -115,6 +121,19 @@ describe("privacy guarantee: ebbgate admit", () => {
         lyingDispatcher(answer, status),
       );
       expect(code, `${JSON.stringify(answer)} ${status}`).not.toBe(ADMIT_EXIT.admit);
+    }
+  });
+
+  it("missing/malformed inputs and --help never admit (exit 2)", async () => {
+    for (const argv of [
+      [],
+      ["--help"],
+      ["-h"],
+      ["--node="],
+      ["--remote", "--agent="],
+      ["--remote", "--secret-file", "/no-such-admit-secret"],
+    ]) {
+      expect(await admit(argv), argv.join(" ")).toBe(ADMIT_EXIT.error);
     }
   });
 

@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.1.3] - 2026-12-13
+
+Cross-platform presence, AgentBar-ready events, Paperclip label/disposition handling, and setup polish on top of the `0.1.2` `node:sqlite` line.
+
+### Added
+
+- **`ebbgate doctor --fix`** — applies safe, idempotent repairs (tighten `.env` to mode `600`; create a missing SQLite parent directory). Plain `doctor` stays read-only (#113).
+- **Fail-closed Paperclip label fetch** — when `match.label` rules are configured and the wake omitted labels, `/run` fetches issue labels from Paperclip and fails closed on lookup failure (#114, #59).
+- **Linux presence collectors + systemd install** — `loginctl` idle/lock and `upower`/`sysfs` battery collectors; `ebbgate agent install --systemd` / `uninstall` for a systemd user service (#115, part of #56).
+- **Windows presence collectors + Task Scheduler install** — Win32 last-input idle and CIM `Win32_Battery` collectors; `ebbgate agent install --schtasks` / `uninstall` for a current-user Task Scheduler logon task (#116, closes #56).
+- **Richer SwiftBar menu** — `ebbgate status --swiftbar` renderer (presence, battery/AC, idle, held queue, mode toggles, doctor/docs) plus `ebbgate swiftbar install|uninstall` (#117, closes #64).
+- **Docker Compose Paperclip stack** — compose quickstart pins Paperclip `2026.1207.0` and ships an idempotent company/agent seed plus M4 accept smoke (`examples/compose`, `docs/compose-m4.md`) (#118).
+- **AgentBar-ready v1 event stream & scoped API tokens** — shared v1 operational event schema in `@ebbgate/core`, live `GET /events` SSE on the dispatcher, and scoped `read` / `control` API tokens (legacy `paperclip.sharedSecret` keeps full access) (#120).
+- **Paperclip `issue_disposition_repair` / `scheduled_retry` wakes** — classify them, dedupe onto the covering deferral while held, dispatch when a local path is open, and document §4 response semantics (#121, closes #60).
+
+### Changed
+
+- **Experimental `ebbgate admit` fail-closed hardening** — clearer `--help` / CLI experimental marking, stricter fail-closed parsing, and tighter tests for malformed input, exit codes, and JSON output against the current paperclip#17402 contract (still unmerged) (#119, #57).
+
 ## [0.1.2] - 2026-12-12
 
 Built-in SQLite: the deferred queue uses Node's `node:sqlite`, so plain `npx ebbgate` works on npm 12 without install scripts or ABI rebuilds. Published as `latest` on npm with SLSA v1 provenance.
@@ -95,9 +114,10 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Known gaps
 
-- `ebbgate admit` is experimental: it targets an unmerged Paperclip PR (paperclipai/paperclip#17402), and Paperclip passes no run context to admission commands yet.
-- The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (labels, wake idempotency, the OpenClaw path, nested `headers.Authorization` `secret_ref` resolution on wakes) are untested. Paperclip sends no issue labels, so `match.label` rules never match a real wake (#26).
+- `ebbgate admit` is **experimental** (decision D9): it targets an unmerged Paperclip PR (paperclipai/paperclip#17402, still open as of 13 Dec 2026), and Paperclip passes no run context to admission commands yet (`stdio: "ignore"`, static argv). Re-check the upstream contract when #17402 merges (#57).
+- The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (label response shapes, wake idempotency, the OpenClaw path, nested `headers.Authorization` `secret_ref` resolution on wakes) are untested. Paperclip wakes omit issue labels; `/run` fetches them when `match.label` rules are configured (#26, #59).
 
+[0.1.3]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.3
 [0.1.2]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.2
 [0.1.1]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.1
 [0.1.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.0

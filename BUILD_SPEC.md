@@ -3,7 +3,7 @@
 > Working name: **ebbgate**. Name decided 2026-11-16.
 > Tagline: _Agents flow to the cloud when your machine sleeps. Private work waits at the gate._
 
-This file is the source of truth for the shipped **`v0.1.x`** line (presence-only routing). M1–M5 are done and **`ebbgate@0.1.2`** is on npm (`latest`; built-in `node:sqlite`, no native install scripts). For the proposed **`v0.2.0` two-axis routing** revision (presence × task intensity / hardware capability, fail-closed gate, hardware probe, orchestrator-agnostic `POST /tasks` / `ebbgate run`), read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and the runnable preview in [`examples/orchestra/`](./examples/orchestra/). Do not implement v0.2.0 features from this file alone.
+This file is the source of truth for the shipped **`v0.1.x`** line (presence-only routing). M1–M5 are done and **`ebbgate@0.1.2`** is on npm (`latest`; built-in `node:sqlite`, no native install scripts); **`v0.1.3`** is prepared on `develop`. For the proposed **`v0.2.0` two-axis routing** revision (presence × task intensity / hardware capability, fail-closed gate, hardware probe, orchestrator-agnostic `POST /tasks` / `ebbgate run`), read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and the runnable preview in [`examples/orchestra/`](./examples/orchestra/). Do not implement v0.2.0 features from this file alone.
 
 ---
 
@@ -25,7 +25,7 @@ A presence-aware **task dispatcher** for AI agents orchestrated by **Paperclip**
 
 ### Non-goals for v0.1
 
-Windows/Linux presence agents, native menu-bar app, web dashboard, multi-user/auth beyond tokens, orchestrators other than Paperclip, model routing (that is LiteLLM's job).
+Native menu-bar app, web dashboard, multi-user/auth beyond tokens, orchestrators other than Paperclip, model routing (that is LiteLLM's job). (Linux/Windows presence agents shipped post-release via #56.)
 
 > **`v0.2.0` deliberately revises two of these.** Orchestrator-agnostic ingress (`POST /tasks`, `ebbgate run`) and placement hints (`x-ebbgate-model` / intensity / role — still not a model router; LiteLLM / the runner map hints) are specified in [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) open decisions D4 and D6. Until those PRs land, the v0.1 non-goals above still describe the shipped product.
 
@@ -195,13 +195,16 @@ Node selection when `local`: prefer nodes marked `prefer: true` that are `availa
 
 ### Endpoints
 
-| Method | Path              | Auth                                        | Purpose                                                                  |
-| ------ | ----------------- | ------------------------------------------- | ------------------------------------------------------------------------ |
-| POST   | `/run`            | HMAC or bearer shared secret from Paperclip | Paperclip `http` adapter target. Resolve tier → decide → forward / defer |
-| POST   | `/presence`       | per-node bearer token                       | Presence heartbeat from a node                                           |
-| POST   | `/nodes/:id/mode` | per-node token                              | Set busy/available/auto                                                  |
-| GET    | `/status`         | admin token                                 | Nodes, queue depth, in-flight runs, last decisions                       |
-| GET    | `/healthz`        | none                                        | Liveness                                                                 |
+| Method | Path              | Auth                                      | Purpose                                                                  |
+| ------ | ----------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
+| POST   | `/run`            | `control` scope (or legacy shared secret) | Paperclip `http` adapter target. Resolve tier → decide → forward / defer |
+| POST   | `/presence`       | per-node bearer token                     | Presence heartbeat from a node                                           |
+| POST   | `/nodes/:id/mode` | per-node token                            | Set busy/available/auto                                                  |
+| GET    | `/status`         | `read` scope (or legacy shared secret)    | Nodes, queue depth, in-flight runs, last decisions                       |
+| GET    | `/decisions`      | `read` scope (or legacy shared secret)    | Decision audit log                                                       |
+| GET    | `/events`         | `read` scope (or legacy shared secret)    | Live SSE of privacy-safe v1 operational events                           |
+| POST   | `/admit`          | `control` scope (or legacy shared secret) | Admission check (no run)                                                 |
+| GET    | `/healthz`        | none                                      | Liveness                                                                 |
 
 ### /run flow
 
@@ -246,6 +249,8 @@ interface PaperclipClient {
   wakeAgent(args: { agentId: string; issueId?: string; reason: string }): Promise<void>;
   commentOnIssue(issueId: string, body: string): Promise<void>;
   addLabel(issueId: string, label: string): Promise<void>;
+  /** Issue label names for match.label routing when the wake omitted them (N4). */
+  getIssueLabels(issueId: string): Promise<string[]>;
 }
 ```
 
@@ -264,7 +269,7 @@ interface PaperclipClient {
   - mode: read `~/.ebbgate/mode` (`auto|busy|available`)
 - POST to `${dispatcher}/presence` with the node token. Exponential backoff on failure; never crash.
 - CLI: `ebbgate busy on|off|auto`, `ebbgate status`.
-- SwiftBar plugin (`plugins/swiftbar/ebbgate.30s.sh`): shows ● available / ◐ busy / ○ offline and menu items to toggle busy.
+- SwiftBar plugin (`plugins/swiftbar/ebbgate.30s.sh` via `ebbgate status --swiftbar`): shows ● available / ◐ busy / ○ offline (held badge), battery/AC + idle, waiting tasks, mode / away / back toggles, doctor + docs; `○ ebbgate stopped` when the dispatcher is down.
 - Also ship a tiny **local runner shim** (`ebbgate runner`) on port 8787 that forwards to the local OpenClaw gateway URL from config, so the dispatcher always talks to one stable endpoint per node.
 
 ---
@@ -321,8 +326,8 @@ macOS collectors, launchd install/uninstall, `busy` CLI, runner shim.
 _Acceptance:_ on a Mac, `ebbgate agent install` → dispatcher `/status` shows the node available; `ebbgate busy on` → busy within 30 s; stopping the agent → offline after 90 s.
 
 **M4 — CLI wizard + compose quickstart**
-`npx ebbgate init`, LiteLLM config generator, `examples/compose` (dispatcher + LiteLLM + Paperclip with a seeded demo company if feasible).
-_Acceptance:_ from a clean machine with Docker, the README quickstart works in under 10 minutes.
+`npx ebbgate init`, LiteLLM config generator, `examples/compose` (dispatcher + LiteLLM + Paperclip pinned to 2026.1207.0 with a seeded demo company; see `docs/compose-m4.md`).
+_Acceptance:_ from a clean machine with Docker, the README quickstart works in under 10 minutes (`seed` + `accept.mjs`).
 
 **M5 — Docs + README**
 README per the outline in §12, docs folder, demo-mode flag (`EG_DEMO=1`) that logs decisions in a readable, screen-recording-friendly format.

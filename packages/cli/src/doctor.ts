@@ -1,4 +1,12 @@
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DEFAULT_GATEWAY_URL, parseEnvFile } from "@ebbgate/agent";
 import { ConfigError, type EbbgateConfig, loadConfig } from "@ebbgate/core";
@@ -15,9 +23,10 @@ import {
 const OPENCLAW_DOCS_URL = "https://docs.openclaw.ai/getting-started";
 
 /**
- * `ebbgate doctor`: one line per check, each with a fix. Read-only apart from
- * creating the database directory the dispatcher would create anyway. Never prints
- * a secret: messages name variables and files, not values.
+ * `ebbgate doctor`: one line per check, each with a fix. Read-only by default
+ * (never chmod, mkdir, or mutate config). Pass `fix: true` / `--fix` for
+ * strictly safe, idempotent repairs (secrets mode 0600; SQLite parent dirs).
+ * Never prints a secret: messages name variables and files, not values.
  * Fail/warn reports link to docs/troubleshooting.md (onboarding audit §3 strings).
  */
 
@@ -27,6 +36,7 @@ export const TROUBLESHOOTING_URL =
   "https://github.com/patilswapnilv/ebbgate/blob/develop/docs/troubleshooting.md";
 
 export type CheckStatus = "pass" | "warn" | "fail";
+export type FixStatus = "fixed" | "skipped" | "failed";
 
 export interface CheckResult {
   id: string;
@@ -37,9 +47,18 @@ export interface CheckResult {
   fix?: string;
 }
 
+export interface FixResult {
+  id: string;
+  title: string;
+  status: FixStatus;
+  message: string;
+}
+
 export interface DoctorReport {
   ok: boolean;
   checks: CheckResult[];
+  /** Present when `fix` / `--fix` ran; empty when there was nothing safe to change. */
+  fixes?: FixResult[];
 }
 
 export interface DoctorOptions {
@@ -55,6 +74,11 @@ export interface DoctorOptions {
   timeoutMs?: number;
   /** Platform for install hints. Defaults to the running one. */
   platform?: NodeJS.Platform;
+  /**
+   * Apply safe automatic fixes (chmod 0600 on loose secrets files; create
+   * missing SQLite parent directories). Default doctor stays read-only.
+   */
+  fix?: boolean;
 }
 
 export const MIN_NODE_MAJOR = 22;
@@ -79,6 +103,15 @@ interface Context {
 }
 
 export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport> {
+  const report = await collectDoctorReport(opts);
+  if (!opts.fix) return report;
+
+  const fixes = applySafeFixes(report, opts);
+  const after = await collectDoctorReport(opts);
+  return { ...after, fixes };
+}
+
+async function collectDoctorReport(opts: DoctorOptions = {}): Promise<DoctorReport> {
   const env = opts.env ?? process.env;
   const ctx: Context = {
     cwd: resolve(opts.cwd ?? process.cwd()),
@@ -243,7 +276,7 @@ function checkSecretsFile(ctx: Context): CheckResult {
       title,
       status: "fail",
       message: `${path} is readable by other users (mode ${mode.toString(8)})`,
-      fix: `chmod 600 ${path}`,
+      fix: `run \`ebbgate doctor --fix\`, or \`chmod 600 ${path}\``,
     };
   }
   return { id: "secrets", title, status: "pass", message: `${path} (mode ${mode.toString(8)})` };
@@ -395,7 +428,11 @@ function checkHeartbeat(ctx: Context, nodes?: NodeStatusLite[]): CheckResult {
     fix:
       process.platform === "darwin"
         ? `on that Mac: \`ebbgate agent install --node ${first}\`, then \`ebbgate status\``
-        : `on that machine: \`ebbgate serve --with-agent\` (or \`ebbgate agent run\`) with --node ${first} if needed; on Linux presence is mode-only`,
+        : process.platform === "linux"
+          ? `on that machine: \`ebbgate agent install --systemd --node ${first}\` (or \`ebbgate serve --with-agent\` / \`ebbgate agent run\`), then \`ebbgate status\``
+          : process.platform === "win32"
+            ? `on that machine: \`ebbgate agent install --schtasks --node ${first}\` (or \`ebbgate serve --with-agent\` / \`ebbgate agent run\`), then \`ebbgate status\``
+            : `on that machine: \`ebbgate serve --with-agent\` (or \`ebbgate agent run\`) with --node ${first} if needed`,
   };
 }
 
@@ -576,8 +613,16 @@ function checkSqlite(ctx: Context): CheckResult {
   }
   const path = resolve(ctx.cwd, raw);
   const dir = dirname(path);
+  if (!existsSync(dir)) {
+    return {
+      id: "sqlite",
+      title,
+      status: "fail",
+      message: `${dir} does not exist yet`,
+      fix: `run \`ebbgate doctor --fix\` (creates it), or \`mkdir -p ${dir}\``,
+    };
+  }
   try {
-    mkdirSync(dir, { recursive: true });
     accessSync(dir, constants.W_OK);
     for (const f of [path, `${path}-wal`, `${path}-shm`]) {
       if (existsSync(f)) accessSync(f, constants.R_OK | constants.W_OK);
@@ -604,6 +649,166 @@ function checkSqlite(ctx: Context): CheckResult {
     };
   }
   return { id: "sqlite", title, status: "pass", message: `${path} is writable` };
+}
+
+/**
+ * Safe, idempotent repairs only: tighten secrets-file mode to 0600, and create
+ * a missing SQLite parent directory. Never overwrites secrets, deletes DBs, or
+ * starts services. Paths stay under the configured secrets / EBBGATE_DB locations.
+ */
+export function applySafeFixes(report: DoctorReport, opts: DoctorOptions = {}): FixResult[] {
+  const cwd = resolve(opts.cwd ?? process.cwd());
+  const env = opts.env ?? process.env;
+  const secretsPath = resolveSecretsPathForFix(cwd, env, opts.configPath);
+  // Match checkSqlite: process env wins over values from the secrets file.
+  let merged: NodeJS.ProcessEnv = { ...env };
+  if (secretsPath && existsSync(secretsPath)) {
+    try {
+      merged = { ...parseEnvFile(readFileSync(secretsPath, "utf8")), ...env };
+    } catch {
+      // Same as diagnose: secrets-file errors stay on the secrets check.
+    }
+  }
+  const fixes: FixResult[] = [];
+
+  for (const check of report.checks) {
+    if (check.status === "pass") continue;
+    if (check.id === "secrets") {
+      fixes.push(fixSecretsPermissions(check, secretsPath));
+      continue;
+    }
+    if (check.id === "sqlite") {
+      fixes.push(fixSqliteParentDir(check, cwd, merged));
+      continue;
+    }
+    if (check.status === "fail") {
+      fixes.push({
+        id: check.id,
+        title: check.title,
+        status: "skipped",
+        message: `not auto-fixable${check.fix ? `: ${check.fix}` : ""}`,
+      });
+    }
+  }
+  return fixes;
+}
+
+function resolveSecretsPathForFix(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  configPath?: string,
+): string | undefined {
+  if (env.EBBGATE_ENV_FILE) return resolve(cwd, env.EBBGATE_ENV_FILE);
+  const config = configPath
+    ? resolve(cwd, configPath)
+    : env.EBBGATE_CONFIG
+      ? resolve(cwd, env.EBBGATE_CONFIG)
+      : existsSync(resolve(cwd, "ebbgate.yaml"))
+        ? resolve(cwd, "ebbgate.yaml")
+        : env.HOME && existsSync(resolve(env.HOME, ".ebbgate", "ebbgate.yaml"))
+          ? resolve(env.HOME, ".ebbgate", "ebbgate.yaml")
+          : undefined;
+  const base = config ? dirname(config) : cwd;
+  const candidate = resolve(base, SECRETS_FILE);
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+function fixSecretsPermissions(check: CheckResult, path: string | undefined): FixResult {
+  const title = check.title;
+  if (!path || !existsSync(path)) {
+    return {
+      id: "secrets",
+      title,
+      status: "skipped",
+      message: "not auto-fixable: no secrets file to chmod",
+    };
+  }
+  const mode = statSync(path).mode & 0o777;
+  if ((mode & 0o077) === 0) {
+    return {
+      id: "secrets",
+      title,
+      status: "skipped",
+      message: `${path} already mode ${mode.toString(8)}`,
+    };
+  }
+  // POSIX only meaningfully enforces 0600; still attempt chmod elsewhere.
+  if (process.platform === "win32") {
+    return {
+      id: "secrets",
+      title,
+      status: "skipped",
+      message: `not auto-fixable on Windows: chmod 600 ${path}`,
+    };
+  }
+  try {
+    chmodSync(path, 0o600);
+    const after = statSync(path).mode & 0o777;
+    if ((after & 0o077) !== 0) {
+      return {
+        id: "secrets",
+        title,
+        status: "failed",
+        message: `chmod 600 ${path} did not stick (mode ${after.toString(8)})`,
+      };
+    }
+    return {
+      id: "secrets",
+      title,
+      status: "fixed",
+      message: `tightened ${path} permissions (${mode.toString(8)} → 600)`,
+    };
+  } catch (err) {
+    return {
+      id: "secrets",
+      title,
+      status: "failed",
+      message: `could not chmod 600 ${path} (${describe(err)})`,
+    };
+  }
+}
+
+function fixSqliteParentDir(check: CheckResult, cwd: string, merged: NodeJS.ProcessEnv): FixResult {
+  const title = check.title;
+  const raw = merged.EBBGATE_DB ?? "./data/ebbgate.db";
+  if (raw === ":memory:" || raw.startsWith("file:")) {
+    return {
+      id: "sqlite",
+      title,
+      status: "skipped",
+      message: `not auto-fixable: ${raw} is not a file path`,
+    };
+  }
+  const path = resolve(cwd, raw);
+  const dir = dirname(path);
+  if (existsSync(dir)) {
+    return {
+      id: "sqlite",
+      title,
+      status: "skipped",
+      message:
+        check.status === "fail"
+          ? `not auto-fixable: ${check.fix ?? check.message}`
+          : `${dir} already exists`,
+    };
+  }
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    accessSync(dir, constants.W_OK);
+    return {
+      id: "sqlite",
+      title,
+      status: "fixed",
+      message: `created ${dir}`,
+    };
+  } catch (err) {
+    return {
+      id: "sqlite",
+      title,
+      status: "failed",
+      message: `could not create ${dir} (${describe(err)})`,
+    };
+  }
 }
 
 /**
@@ -704,11 +909,29 @@ function describe(err: unknown): string {
 }
 
 const ICON: Record<CheckStatus, string> = { pass: "PASS", warn: "WARN", fail: "FAIL" };
+const FIX_ICON: Record<FixStatus, string> = {
+  fixed: "FIXED",
+  skipped: "SKIP",
+  failed: "FAILED",
+};
 
-/** Plain-text report: one line per check, a fix line under each warn/fail. */
+/** Plain-text report: optional fix lines, then one line per check. */
 export function formatDoctorReport(report: DoctorReport): string {
-  const width = Math.max(...report.checks.map((c) => c.title.length));
+  const width = Math.max(...report.checks.map((c) => c.title.length), 1);
   const lines: string[] = [];
+
+  if (report.fixes) {
+    if (report.fixes.length === 0) {
+      lines.push("No automatic fixes needed.");
+    } else {
+      const fixWidth = Math.max(...report.fixes.map((f) => f.title.length), width);
+      for (const f of report.fixes) {
+        lines.push(`${FIX_ICON[f.status].padEnd(5)}  ${f.title.padEnd(fixWidth)}  ${f.message}`);
+      }
+    }
+    lines.push("");
+  }
+
   for (const c of report.checks) {
     lines.push(`${ICON[c.status]}  ${c.title.padEnd(width)}  ${c.message}`);
     if (c.fix && c.status !== "pass") lines.push(`      ${" ".repeat(width)}  fix: ${c.fix}`);
@@ -731,7 +954,7 @@ export function formatDoctorReport(report: DoctorReport): string {
   return lines.join("\n");
 }
 
-/** CLI entry: returns the exit code (0 ok, 1 any failure). */
+/** CLI entry: returns the exit code (0 ok, 1 any failure after optional `--fix`). */
 export async function runDoctorCommand(
   args: string[],
   opts: DoctorOptions & { write?: (s: string) => void } = {},
@@ -739,7 +962,11 @@ export async function runDoctorCommand(
   const write = opts.write ?? ((s: string) => process.stdout.write(`${s}\n`));
   const i = args.indexOf("--config");
   const configPath = i >= 0 ? args[i + 1] : undefined;
-  const report = await runDoctor({ ...opts, ...(configPath ? { configPath } : {}) });
+  const report = await runDoctor({
+    ...opts,
+    ...(configPath ? { configPath } : {}),
+    ...(args.includes("--fix") ? { fix: true } : {}),
+  });
   write(args.includes("--json") ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
   return report.ok ? 0 : 1;
 }
