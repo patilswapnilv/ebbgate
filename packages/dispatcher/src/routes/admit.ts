@@ -1,7 +1,7 @@
 import { type AdmissionInput, decideAdmission } from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-types.js";
-import { bearerMatches } from "../auth.js";
+import { authorizeApi } from "../auth.js";
 import { auditAdmission } from "../services/audit.js";
 
 const ID = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -56,10 +56,9 @@ export function admitRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.post("/admit", async (c) => {
-    // Same admin credential as /status (v0.1 has one shared secret).
-    if (!bearerMatches(c.req.header("authorization"), c.get("config").paperclip.sharedSecret)) {
-      return c.json({ error: "unauthorized" }, 401);
-    }
+    // Mutating check: requires `control` (legacy sharedSecret still grants it).
+    const auth = authorizeApi(c.req.header("authorization"), c.get("config"), "control");
+    if (!auth.ok) return c.json({ error: auth.error }, auth.status);
     let body: unknown;
     try {
       body = await c.req.json();

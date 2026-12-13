@@ -72,11 +72,26 @@ describe("loading the example config", () => {
     expect(issuesOf(() => parseConfig(raw)).map((i) => i.path)).toEqual(["paperclip.apiKey"]);
   });
 
+  it("accepts optional scoped api.tokens", () => {
+    const config = parseConfig({
+      ...baseRaw([privateLocal, defaultCloud]),
+      api: {
+        tokens: [
+          { token: "r".repeat(16), scopes: ["read"] },
+          { token: "c".repeat(16), scopes: ["control"] },
+        ],
+      },
+    });
+    expect(config.api?.tokens).toHaveLength(2);
+    expect(config.api?.tokens[0]?.scopes).toEqual(["read"]);
+  });
+
   it("applies defaults", () => {
     const config = parseConfig(baseRaw([privateLocal, defaultCloud]));
     expect(config.server.port).toBe(8790);
     expect(config.agents).toEqual({});
     expect(config.paperclip.labelDeferred).toBe(false);
+    expect(config.api).toBeUndefined();
     expect(config.server.host).toBe("127.0.0.1");
     expect(config.server.maxBodyBytes).toBe(1024 * 1024);
     expect(config.presence).toEqual({

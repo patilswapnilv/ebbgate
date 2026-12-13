@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../app-types.js";
-import { bearerMatches } from "../auth.js";
+import { authorizeApi } from "../auth.js";
 import {
   type AuditKind,
   baseTaskId,
@@ -23,10 +23,9 @@ export function statusRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.get("/status", (c) => {
-    // v0.1: admin token = paperclip.sharedSecret (no separate admin secret in config).
-    if (!bearerMatches(c.req.header("authorization"), c.get("config").paperclip.sharedSecret)) {
-      return c.json({ error: "unauthorized" }, 401);
-    }
+    // `read` scope; legacy `paperclip.sharedSecret` still grants full access.
+    const auth = authorizeApi(c.req.header("authorization"), c.get("config"), "read");
+    if (!auth.ok) return c.json({ error: auth.error }, auth.status);
     const presence = c.get("presence");
     const db = c.get("db");
     const nodes = presence.listNodeStatuses();
@@ -53,9 +52,8 @@ export function statusRoutes(): Hono<AppEnv> {
    * The audit log, newest first. No payloads, no secrets.
    */
   app.get("/decisions", (c) => {
-    if (!bearerMatches(c.req.header("authorization"), c.get("config").paperclip.sharedSecret)) {
-      return c.json({ error: "unauthorized" }, 401);
-    }
+    const auth = authorizeApi(c.req.header("authorization"), c.get("config"), "read");
+    if (!auth.ok) return c.json({ error: auth.error }, auth.status);
     const taskId = c.req.query("taskId");
     const agentId = c.req.query("agentId");
     const kind = c.req.query("kind");

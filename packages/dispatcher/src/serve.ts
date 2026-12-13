@@ -1,4 +1,6 @@
 import { createServer, type Server } from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 /** Minimal fetch-compatible app surface (avoids Hono env generic friction). */
 export type FetchApp = {
@@ -16,6 +18,12 @@ export interface ListenOptions {
 export const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
 class BodyTooLargeError extends Error {}
+
+/** True when the Fetch response body should be streamed (e.g. SSE). */
+function isStreamingResponse(response: Response): boolean {
+  const type = response.headers.get("content-type") ?? "";
+  return type.includes("text/event-stream");
+}
 
 /** Serve a Hono app on Node's http without @hono/node-server. */
 export function listen(app: FetchApp, opts: ListenOptions): Promise<Server> {
@@ -68,15 +76,39 @@ export function listen(app: FetchApp, opts: ListenOptions): Promise<Server> {
         const response = await app.fetch(new Request(url, init));
         outgoing.statusCode = response.status;
         response.headers.forEach((value, key) => {
+          // Node sets transfer-encoding itself when streaming.
+          if (key.toLowerCase() === "transfer-encoding") return;
           outgoing.setHeader(key, value);
         });
+
+        if (response.body && isStreamingResponse(response)) {
+          // Disable Nagle so SSE frames flush promptly to local subscribers.
+          incoming.socket?.setNoDelay?.(true);
+          // Flush headers immediately. An empty stream (no replay yet) would
+          // otherwise leave the client hanging on fetch() until the first event.
+          if (typeof outgoing.flushHeaders === "function") outgoing.flushHeaders();
+          const nodeStream = Readable.fromWeb(
+            response.body as import("node:stream/web").ReadableStream,
+          );
+          try {
+            await pipeline(nodeStream, outgoing);
+          } catch {
+            // Client disconnect or aborted stream — expected for SSE.
+            nodeStream.destroy();
+            if (!outgoing.writableEnded) outgoing.end();
+          }
+          return;
+        }
+
         outgoing.end(Buffer.from(await response.arrayBuffer()));
       } catch {
         if (!outgoing.headersSent) {
           outgoing.statusCode = 500;
           outgoing.setHeader("content-type", "application/json");
         }
-        outgoing.end(JSON.stringify({ error: "internal error" }));
+        if (!outgoing.writableEnded) {
+          outgoing.end(JSON.stringify({ error: "internal error" }));
+        }
       }
     })();
   });

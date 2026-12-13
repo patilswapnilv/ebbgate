@@ -6,14 +6,23 @@ import { createDemoWriter, type DemoWriter, isDemoMode } from "./demo.js";
 import { createLogger, type Logger } from "./logger.js";
 import type { PaperclipClient } from "./paperclip/types.js";
 import { admitRoutes } from "./routes/admit.js";
+import { eventsRoutes } from "./routes/events.js";
 import { healthzRoutes } from "./routes/healthz.js";
 import { nodesRoutes } from "./routes/nodes.js";
 import { presenceRoutes } from "./routes/presence.js";
 import { runRoutes } from "./routes/run.js";
 import { statusRoutes } from "./routes/status.js";
 import { auditRetention, pruneAudit } from "./services/audit.js";
+import {
+  createEventBus,
+  EVENT_HEARTBEAT_MS,
+  type EventBus,
+  emitDaemonHeartbeat,
+} from "./services/events.js";
 import { createNotifier, type Notifier } from "./services/notifier.js";
 import { createPresenceService, type PresenceService } from "./services/presence.js";
+import { countPendingDeferred } from "./services/queue.js";
+import { listInFlightRuns } from "./services/runs.js";
 
 /** How often the audit log's retention is applied. */
 export const AUDIT_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
@@ -26,6 +35,8 @@ export interface CreateAppOptions {
   now?: () => Date;
   fetch?: typeof fetch;
   notifier?: Notifier;
+  /** Override the live event bus (tests). */
+  events?: EventBus;
   /** Override EG_DEMO detection; mainly for tests / try. */
   demo?: boolean;
   demoWrite?: DemoWriter;
@@ -41,6 +52,7 @@ export interface AppHandle {
   app: Hono<AppEnv>;
   presence: PresenceService;
   notifier: Notifier;
+  events: EventBus;
   tick: () => Promise<void>;
 }
 
@@ -53,12 +65,14 @@ export function createApp(opts: CreateAppOptions): AppHandle {
   // Simulate endpoints: playground always; production only with EG_DEMO / demo override.
   const simulateAllowed = playground || demoEnabled;
   const demo = createDemoWriter(demoEnabled, opts.demoWrite);
+  const events = opts.events ?? createEventBus({ now });
   const notifier = opts.notifier ?? createNotifier(opts.config, logger, fetchFn);
   const presence = createPresenceService({
     db: opts.db,
     config: opts.config,
     paperclip: opts.paperclip,
     notifier,
+    events,
     logger,
     now,
     fetch: fetchFn,
@@ -74,6 +88,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
     c.set("paperclip", opts.paperclip);
     c.set("presence", presence);
     c.set("notifier", notifier);
+    c.set("events", events);
     c.set("logger", logger);
     c.set("now", now);
     c.set("fetch", fetchFn);
@@ -85,6 +100,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
 
   app.route("/", healthzRoutes());
   app.route("/", statusRoutes());
+  app.route("/", eventsRoutes());
   app.route("/", presenceRoutes());
   app.route("/", nodesRoutes());
   app.route("/", runRoutes());
@@ -92,6 +108,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
 
   // Audit retention runs on the presence tick, at most once per interval.
   let lastPrune = Number.NEGATIVE_INFINITY;
+  let lastHeartbeat = Number.NEGATIVE_INFINITY;
   const pruneIfDue = (): void => {
     const at = now();
     if (at.getTime() - lastPrune < AUDIT_PRUNE_INTERVAL_MS) return;
@@ -104,12 +121,30 @@ export function createApp(opts: CreateAppOptions): AppHandle {
     }
   };
 
+  const heartbeatIfDue = (): void => {
+    const at = now();
+    if (at.getTime() - lastHeartbeat < EVENT_HEARTBEAT_MS) return;
+    lastHeartbeat = at.getTime();
+    try {
+      emitDaemonHeartbeat(events, {
+        nodes: Object.keys(opts.config.nodes).length,
+        queueDepth: countPendingDeferred(opts.db),
+        inFlight: listInFlightRuns(opts.db).length,
+        ts: at.toISOString(),
+      });
+    } catch (err) {
+      logger.warn({ err: String(err) }, "daemon heartbeat emit failed");
+    }
+  };
+
   return {
     app,
     presence,
     notifier,
+    events,
     tick: async () => {
       pruneIfDue();
+      heartbeatIfDue();
       await presence.tick();
     },
   };

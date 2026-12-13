@@ -1,10 +1,16 @@
 import { type Decision, decide, mayRunInCloud, resolveTier, type TaskContext } from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-types.js";
-import { bearerMatches } from "../auth.js";
+import { authorizeApi } from "../auth.js";
 import { logDemoDecision } from "../demo.js";
 import { ParseError } from "../paperclip/parse.js";
 import { annotateDeferral } from "../services/annotate.js";
+import {
+  emitTaskQueued,
+  emitTaskRouted,
+  emitTaskStarted,
+  emitTaskTerminal,
+} from "../services/events.js";
 import { expiryFor, getDeferredByRunId, persistDeferred } from "../services/queue.js";
 import { relayResponse } from "../services/relay.js";
 import { annotateFailClosedDefer, applyResolvedLabels } from "../services/resolve-labels.js";
@@ -32,9 +38,8 @@ export function runRoutes(): Hono<AppEnv> {
 
   app.post("/run", async (c) => {
     // TODO(verify-paperclip): HMAC signing of webhook bodies — docs currently only confirm bearer.
-    if (!bearerMatches(c.req.header("authorization"), c.get("config").paperclip.sharedSecret)) {
-      return c.json({ error: "unauthorized" }, 401);
-    }
+    const auth = authorizeApi(c.req.header("authorization"), c.get("config"), "control");
+    if (!auth.ok) return c.json({ error: auth.error }, auth.status);
 
     let body: unknown;
     try {
@@ -49,6 +54,7 @@ export function runRoutes(): Hono<AppEnv> {
     const presence = c.get("presence");
     const logger = c.get("logger");
     const notifier = c.get("notifier");
+    const events = c.get("events");
     const now = c.get("now");
     const fetchFn = c.get("fetch");
 
@@ -56,11 +62,33 @@ export function runRoutes(): Hono<AppEnv> {
      * Record the runner's outcome, unless interruption recovery already took the
      * run over (the update is conditional on the run still being `running`).
      */
-    const settle = (runId: string, status: number): void => {
+    const settle = (
+      runId: string,
+      status: number,
+      meta: {
+        agentId: string;
+        issueId?: string;
+        tier: TaskContext["tier"];
+        target: "local" | "cloud";
+        nodeId?: string;
+      },
+    ): void => {
       const outcome = status >= 200 && status < 300 ? "completed" : "failed";
       if (!finishRun(db, runId, outcome, now().toISOString(), status)) {
         logger.info({ runId, status }, "late runner response ignored; run was already re-decided");
+        return;
       }
+      emitTaskTerminal(events, {
+        outcome,
+        taskId: runId,
+        agentId: meta.agentId,
+        ...(meta.issueId ? { issueId: meta.issueId } : {}),
+        tier: meta.tier,
+        target: meta.target,
+        ...(meta.nodeId ? { nodeId: meta.nodeId } : {}),
+        httpStatus: status,
+        ts: now().toISOString(),
+      });
     };
 
     let input: ReturnType<typeof paperclip.parseRun>;
@@ -135,6 +163,13 @@ export function runRoutes(): Hono<AppEnv> {
       decision,
       decidedAt,
     });
+    emitTaskRouted(events, {
+      taskId: task.runId,
+      agentId: task.agentId,
+      ...(task.issueId ? { issueId: task.issueId } : {}),
+      decision,
+      ts: decidedAt,
+    });
     logDemoDecision(c.get("demo"), { task, tier: effectiveTier, nodes, decision });
 
     if (decision.action === "defer") {
@@ -162,6 +197,16 @@ export function runRoutes(): Hono<AppEnv> {
           202,
         );
       }
+
+      emitTaskQueued(events, {
+        taskId: task.runId,
+        agentId: task.agentId,
+        ...(task.issueId ? { issueId: task.issueId } : {}),
+        tier: effectiveTier,
+        code: decision.why.code,
+        text: decision.why.text,
+        ts: decidedAt,
+      });
 
       if (task.issueId) {
         await annotateDeferral(
@@ -207,16 +252,40 @@ export function runRoutes(): Hono<AppEnv> {
       if (!fresh) return c.json({ error: "duplicate run" }, 409);
       try {
         markDispatched(db, task.runId, now().toISOString());
+        emitTaskStarted(events, {
+          taskId: task.runId,
+          agentId: task.agentId,
+          ...(task.issueId ? { issueId: task.issueId } : {}),
+          tier: effectiveTier,
+          target: "cloud",
+          ts: now().toISOString(),
+        });
         // Forward the original wake body unchanged; storeBody may carry fetched labels.
         const result = await forwardToRunner(cloudRunner, body, c.req.raw.headers, fetchFn, {
           timeoutMs: config.server.runnerTimeoutMs,
           idempotencyKey: idempotencyKeyFor(task.runId),
           forwardAuthorization: false,
         });
-        settle(task.runId, result.status);
+        settle(task.runId, result.status, {
+          agentId: task.agentId,
+          ...(task.issueId ? { issueId: task.issueId } : {}),
+          tier: effectiveTier,
+          target: "cloud",
+        });
         return relayResponse(result);
       } catch (err) {
-        finishRun(db, task.runId, "failed", now().toISOString(), 502);
+        if (finishRun(db, task.runId, "failed", now().toISOString(), 502)) {
+          emitTaskTerminal(events, {
+            outcome: "failed",
+            taskId: task.runId,
+            agentId: task.agentId,
+            ...(task.issueId ? { issueId: task.issueId } : {}),
+            tier: effectiveTier,
+            target: "cloud",
+            httpStatus: 502,
+            ts: now().toISOString(),
+          });
+        }
         logger.error({ err: String(err) }, "cloud forward failed");
         return c.json({ error: "cloud runner unreachable" }, 502);
       }
@@ -244,15 +313,43 @@ export function runRoutes(): Hono<AppEnv> {
     if (!fresh) return c.json({ error: "duplicate run" }, 409);
     try {
       markDispatched(db, task.runId, now().toISOString());
+      emitTaskStarted(events, {
+        taskId: task.runId,
+        agentId: task.agentId,
+        ...(task.issueId ? { issueId: task.issueId } : {}),
+        tier: effectiveTier,
+        target: "local",
+        nodeId,
+        priority: decision.priority,
+        ts: now().toISOString(),
+      });
       const result = await forwardToRunner(runnerUrl, body, c.req.raw.headers, fetchFn, {
         timeoutMs: config.server.runnerTimeoutMs,
         idempotencyKey: idempotencyKeyFor(task.runId),
       });
-      settle(task.runId, result.status);
+      settle(task.runId, result.status, {
+        agentId: task.agentId,
+        ...(task.issueId ? { issueId: task.issueId } : {}),
+        tier: effectiveTier,
+        target: "local",
+        nodeId,
+      });
       return relayResponse(result);
     } catch (err) {
       if (!finishRun(db, task.runId, "failed", now().toISOString(), 502)) {
         logger.info({ runId: task.runId }, "local forward ended after the run was interrupted");
+      } else {
+        emitTaskTerminal(events, {
+          outcome: "failed",
+          taskId: task.runId,
+          agentId: task.agentId,
+          ...(task.issueId ? { issueId: task.issueId } : {}),
+          tier: effectiveTier,
+          target: "local",
+          nodeId,
+          httpStatus: 502,
+          ts: now().toISOString(),
+        });
       }
       logger.error({ err: String(err) }, "local forward failed");
       return c.json({ error: "local runner unreachable" }, 502);
