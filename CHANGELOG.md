@@ -95,7 +95,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 
 ### Known gaps
 
-- `ebbgate admit` is experimental: it targets an unmerged Paperclip PR (paperclipai/paperclip#17402), and Paperclip passes no run context to admission commands yet.
+- `ebbgate admit` is **experimental** (decision D9): it targets an unmerged Paperclip PR (paperclipai/paperclip#17402, still open as of 13 Dec 2026), and Paperclip passes no run context to admission commands yet (`stdio: "ignore"`, static argv). Re-check the upstream contract when #17402 merges (#57).
 - The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (label response shapes, wake idempotency, the OpenClaw path, nested `headers.Authorization` `secret_ref` resolution on wakes) are untested. Paperclip wakes omit issue labels; `/run` fetches them when `match.label` rules are configured (#26, #59).
 
 [0.1.2]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.2

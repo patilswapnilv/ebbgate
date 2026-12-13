@@ -1,18 +1,42 @@
 import { readFileSync } from "node:fs";
 
 /**
- * `ebbgate admit`: an admission probe for orchestrators, built for Paperclip's
- * per-environment `capacity.admissionCommand` (paperclipai/paperclip#17402):
- * exit 0 admits the run, any non-zero exit refuses it. Paperclip kills the probe
- * after 10 s, so every step here is bounded well below that.
+ * `ebbgate admit`: an **experimental** admission probe for orchestrators, built for
+ * Paperclip's per-environment `capacity.admissionCommand`
+ * (https://github.com/paperclipai/paperclip/pull/17402): exit 0 admits the run, any
+ * non-zero exit refuses it. Paperclip kills the probe after 10 s, so every step here
+ * is bounded well below that. Paperclip ignores probe stdout/stderr (`stdio: "ignore"`).
+ *
+ * Status: paperclip#17402 is still open and unmerged (checked 13 Dec 2026). Keep this
+ * command marked experimental until that PR lands; field names may still change.
  *
  * Fails closed: a missing flag, an unreachable dispatcher, a bad answer or a
- * timeout all refuse.
+ * timeout all refuse. `--help` also exits non-zero so a misconfigured
+ * `admissionCommand` cannot accidentally admit.
  */
 
 export const ADMIT_EXIT = { admit: 0, refuse: 1, error: 2 } as const;
 export const DEFAULT_ADMIT_TIMEOUT_MS = 3_000;
 const MAX_ADMIT_TIMEOUT_MS = 8_000;
+
+/** Upstream Paperclip admission probe timeout (paperclip#17402). */
+export const PAPERCLIP_ADMISSION_TIMEOUT_MS = 10_000;
+
+export const ADMIT_USAGE = `ebbgate admit — experimental admission probe (paperclip#17402)
+
+Exit codes (Paperclip treats every non-zero as refuse):
+  0  admit
+  1  refuse (policy)
+  2  refuse (usage / dispatcher error / --help)
+
+Usage:
+  ebbgate admit (--node <id> | --remote)
+    [--agent <id>] [--environment <id>] [--private] [--labels a,b]
+    [--dispatcher http://127.0.0.1:8790] [--secret-file <path>]
+    [--timeout-ms 3000] [--json]
+
+Docs: https://github.com/patilswapnilv/ebbgate/blob/develop/docs/paperclip-admission.md
+Upstream: https://github.com/paperclipai/paperclip/pull/17402`;
 
 export interface AdmitDeps {
   env?: NodeJS.ProcessEnv;
@@ -49,12 +73,23 @@ function flag(argv: string[], name: string): string | undefined {
 
 const truthy = (v: string | undefined) => v !== undefined && /^(1|true|yes)$/i.test(v.trim());
 
+function nonEmptyId(raw: string | undefined, flagName: string): string | undefined {
+  if (raw === undefined) return undefined;
+  const v = raw.trim();
+  if (!v) throw new AdmitUsageError(`${flagName} must be a non-empty id`);
+  return v;
+}
+
 /** Flags win over env. Secrets come only from env or a file, never argv (visible in `ps`). */
 export function parseAdmitArgs(
   argv: string[],
   env: NodeJS.ProcessEnv,
   readFile: (path: string) => string,
 ): AdmitArgs {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    throw new AdmitUsageError("help");
+  }
+
   const known = new Set([
     "--dispatcher",
     "--node",
@@ -73,14 +108,23 @@ export function parseAdmitArgs(
     }
   }
 
-  const node = flag(argv, "--node") ?? env.EBBGATE_NODE;
+  const node = nonEmptyId(flag(argv, "--node") ?? env.EBBGATE_NODE, "--node");
   const remote = argv.includes("--remote") || truthy(env.EBBGATE_REMOTE);
   if (node && remote) throw new AdmitUsageError("use either --node <id> or --remote, not both");
   if (!node && !remote)
     throw new AdmitUsageError("say where this environment runs: --node <id> or --remote");
 
   const secretFile = flag(argv, "--secret-file") ?? env.EBBGATE_SECRET_FILE;
-  const secret = (secretFile ? readFile(secretFile) : (env.EG_PAPERCLIP_SECRET ?? "")).trim();
+  let secret: string;
+  if (secretFile) {
+    try {
+      secret = readFile(secretFile).trim();
+    } catch {
+      throw new AdmitUsageError(`could not read --secret-file ${secretFile}`);
+    }
+  } else {
+    secret = (env.EG_PAPERCLIP_SECRET ?? "").trim();
+  }
   if (!secret)
     throw new AdmitUsageError("no dispatcher secret: set EG_PAPERCLIP_SECRET or --secret-file");
 
@@ -92,10 +136,13 @@ export function parseAdmitArgs(
   }
 
   // TODO(verify-paperclip): Paperclip#17402 passes no run context to the probe today
-  // (static argv, inherited env). EBBGATE_AGENT_ID etc. are for wrappers or a future
-  // context hand-off; see docs/paperclip-admission.md.
-  const agentId = flag(argv, "--agent") ?? env.EBBGATE_AGENT_ID;
-  const environmentId = flag(argv, "--environment") ?? env.EBBGATE_ENVIRONMENT_ID;
+  // (static argv, inherited env, stdio ignored). EBBGATE_AGENT_ID etc. are for wrappers
+  // or a future context hand-off; see docs/paperclip-admission.md.
+  const agentId = nonEmptyId(flag(argv, "--agent") ?? env.EBBGATE_AGENT_ID, "--agent");
+  const environmentId = nonEmptyId(
+    flag(argv, "--environment") ?? env.EBBGATE_ENVIRONMENT_ID,
+    "--environment",
+  );
   const dispatcher = (
     flag(argv, "--dispatcher") ??
     env.EBBGATE_DISPATCHER_URL ??
@@ -127,6 +174,20 @@ export function parseAdmitArgs(
   };
 }
 
+function isAdmitResponse(value: unknown): value is {
+  admit: boolean;
+  tier?: unknown;
+  reason?: unknown;
+  why?: unknown;
+} {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    typeof (value as { admit?: unknown }).admit === "boolean"
+  );
+}
+
 /** Run the probe and return the exit code. Never throws. */
 export async function runAdmit(argv: string[], deps: AdmitDeps = {}): Promise<number> {
   const env = deps.env ?? process.env;
@@ -138,6 +199,10 @@ export async function runAdmit(argv: string[], deps: AdmitDeps = {}): Promise<nu
   try {
     args = parseAdmitArgs(argv, env, readFile);
   } catch (err) {
+    if (err instanceof AdmitUsageError && err.message === "help") {
+      log(ADMIT_USAGE);
+      return ADMIT_EXIT.error;
+    }
     log(
       `ebbgate admit: refuse (usage: ${err instanceof AdmitUsageError ? err.message : "invalid arguments"})`,
     );
@@ -172,11 +237,11 @@ export async function runAdmit(argv: string[], deps: AdmitDeps = {}): Promise<nu
       log("ebbgate admit: refuse (dispatcher answer was not JSON)");
       return ADMIT_EXIT.error;
     }
-    const r = parsed as { admit?: unknown; tier?: unknown; reason?: unknown; why?: unknown };
-    if (typeof r.admit !== "boolean") {
+    if (!isAdmitResponse(parsed)) {
       log("ebbgate admit: refuse (dispatcher answer had no admit field)");
       return ADMIT_EXIT.error;
     }
+    const r = parsed;
     // Client-side check of the core guarantee, so a buggy or spoofed dispatcher
     // still cannot admit private work into a remote environment.
     if (
@@ -191,7 +256,9 @@ export async function runAdmit(argv: string[], deps: AdmitDeps = {}): Promise<nu
     }
     const reason = typeof r.reason === "string" ? r.reason : "";
     const why =
-      r.why !== null && typeof r.why === "object" ? (r.why as Record<string, unknown>) : {};
+      r.why !== null && typeof r.why === "object" && !Array.isArray(r.why)
+        ? (r.why as Record<string, unknown>)
+        : {};
     const code = typeof why.code === "string" ? why.code : undefined;
     const whyText = typeof why.text === "string" ? why.text : undefined;
     const where = args.target.kind === "node" ? `node ${args.target.node}` : "remote";
@@ -199,7 +266,7 @@ export async function runAdmit(argv: string[], deps: AdmitDeps = {}): Promise<nu
       log(
         JSON.stringify({
           admit: r.admit,
-          tier: r.tier,
+          tier: r.tier ?? null,
           target: where,
           reason,
           ...(code ? { code } : {}),

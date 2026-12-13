@@ -1,4 +1,11 @@
-export { ADMIT_EXIT, DEFAULT_ADMIT_TIMEOUT_MS, parseAdmitArgs, runAdmit } from "./admit.js";
+export {
+  ADMIT_EXIT,
+  ADMIT_USAGE,
+  DEFAULT_ADMIT_TIMEOUT_MS,
+  PAPERCLIP_ADMISSION_TIMEOUT_MS,
+  parseAdmitArgs,
+  runAdmit,
+} from "./admit.js";
 export {
   AWAY_EXIT,
   AWAY_USAGE,

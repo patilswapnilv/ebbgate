@@ -84,6 +84,7 @@ The dispatcher comes from `--dispatcher` or `EBBGATE_DISPATCHER_URL` (default
 ```bash
 ebbgate status            # presence, queue counts, why each waiting task waits
 ebbgate status --json
+ebbgate status --swiftbar # SwiftBar / xbar menu document (always exit 0)
 ebbgate why <taskId>      # exit 0 found, 1 no decisions recorded, 2 error
 ebbgate why <taskId> --json
 ebbgate decisions --agent agent_inbox --kind route --limit 20 [--json]
@@ -104,20 +105,50 @@ run in the decisions log. `ebbgate why <coveringRunId>` (or the aliased repair r
 id) still shows the original `HELD_*` reason — the task is waiting for the same
 local node, not failing.
 
-## SwiftBar
+## SwiftBar (macOS menu bar)
 
-`plugins/swiftbar/ebbgate.30s.sh` shows the held count in the menu bar
-(`○ offline · 2 held`), the top reason, and up to five waiting tasks, each with a
-**Why?** item that runs `ebbgate why <taskId>`. It needs `EG_PAPERCLIP_SECRET` in
-SwiftBar's environment; without it only the local mode is shown.
+The plugin (`plugins/swiftbar/ebbgate.30s.sh`) runs `ebbgate status --swiftbar`
+every 30 seconds and never crashes SwiftBar if the dispatcher is down.
 
-The npm package ships the plugin, so you don't need a checkout. After
-`npm i -g ebbgate`, link it into your SwiftBar plugin folder (SwiftBar → Settings
-shows the folder; `~/SwiftBar` below is an example):
+**Menu bar title:** presence icon + state (`● available` / `◐ busy` / `○ offline`),
+with a held-count badge when the deferred queue is non-empty (`◐ busy · 2`). When
+the dispatcher is unreachable or the admin secret is missing, the title is
+`○ ebbgate stopped`.
+
+**Dropdown:** presence and local mode, focused node, battery/AC and idle from the
+last heartbeat, free RAM, dispatcher health, queue counts, top hold reason, and up
+to five waiting tasks (task id + tier + reason — **no payloads**). Each waiting
+row has a **Why?** action (`ebbgate why <taskId>`).
+
+**One-click actions** (`refresh=true`): set available / busy / auto (`ebbgate busy …`),
+playground `away` / `back`, plus Doctor, Status, Decisions, and a Docs link.
+
+### Install
+
+1. Install [SwiftBar](https://github.com/swiftbar/SwiftBar) and note its plugin folder
+   (SwiftBar → Settings; `~/SwiftBar` is the usual default).
+2. Install the CLI (`npm i -g ebbgate` or use a checkout).
+3. Link the plugin:
+
+```bash
+ebbgate swiftbar install
+# or a custom folder:
+ebbgate swiftbar install --dir "$HOME/Library/Application Support/SwiftBar"
+```
+
+From a checkout without a global install, the same command resolves
+`plugins/swiftbar/ebbgate.30s.sh`. Manual symlink still works:
 
 ```bash
 ln -s "$(npm root -g)/ebbgate/plugins/swiftbar/ebbgate.30s.sh" ~/SwiftBar/
+# or, from a clone:
+ln -s "$PWD/plugins/swiftbar/ebbgate.30s.sh" ~/SwiftBar/
 ```
 
-A symlink keeps the plugin in step with `npm i -g ebbgate` upgrades. From a checkout,
-link `plugins/swiftbar/ebbgate.30s.sh` instead.
+4. Put `EG_PAPERCLIP_SECRET` in SwiftBar's environment (or keep a mode-600 `.env`
+   where `ebbgate status` can load it — same resolution as `ebbgate serve`). Without
+   the secret the menu shows `○ ebbgate stopped` and points at Doctor / Serve.
+5. Refresh SwiftBar. Uninstall with `ebbgate swiftbar uninstall`.
+
+`ebbgate status --swiftbar` is the testable renderer: pipe it in a terminal to
+preview the menu without SwiftBar.

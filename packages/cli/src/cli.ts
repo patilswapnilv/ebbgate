@@ -9,6 +9,7 @@ import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
 import { runInit } from "./init.js";
 import { runServeCommand } from "./serve.js";
+import { runSwiftBarCommand } from "./swiftbar.js";
 import { runTaskCommand } from "./task.js";
 import { runTryCommand } from "./try.js";
 
@@ -110,6 +111,11 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "swiftbar") {
+    process.exitCode = await runSwiftBarCommand(argv.slice(1));
+    return;
+  }
+
   if (cmd === "help" || cmd === "--help" || cmd === "-h" || !cmd) {
     console.log(`ebbgate — presence-aware task dispatcher for Paperclip agents
 
@@ -131,7 +137,8 @@ Usage:
                                  repairs (chmod 600 on .env, create SQLite dirs);
                                  exit 1 on any failure after optional fixes
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
-                                 admission probe (exit 0 admit, non-zero refuse)
+                                 experimental admission probe for paperclip#17402
+                                 (exit 0 admit, non-zero refuse; see admit --help)
   ebbgate connect paperclip [--yes] [--company ID] [--agent ID] [--name NAME]
                                  hire/patch the http agent, test-environment, sample issue
                                  (prints manual steps if the API is not permitted)
@@ -149,8 +156,13 @@ Usage:
 
 
   ebbgate busy on|off|auto
-  ebbgate status [--json]        presence, queue, and why each waiting task waits
-                                 (secret from ./.env like serve)
+  ebbgate status [--json|--swiftbar]
+                                 presence, queue, and why each waiting task waits
+                                 (secret from ./.env like serve); --swiftbar prints a
+                                 SwiftBar / xbar menu (always exit 0)
+  ebbgate swiftbar install [--dir PATH] [--force]
+                                 link the macOS menu-bar plugin into ~/SwiftBar
+  ebbgate swiftbar uninstall [--dir PATH]
   ebbgate why <taskId> [--json]  every routing decision for a task, outcome, and why
   ebbgate decisions [--task ID] [--agent ID] [--kind route|admission] [--limit N] [--json]
                                  the decision audit log, newest first

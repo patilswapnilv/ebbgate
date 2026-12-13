@@ -266,7 +266,7 @@ interface PaperclipClient {
   - mode: read `~/.ebbgate/mode` (`auto|busy|available`)
 - POST to `${dispatcher}/presence` with the node token. Exponential backoff on failure; never crash.
 - CLI: `ebbgate busy on|off|auto`, `ebbgate status`.
-- SwiftBar plugin (`plugins/swiftbar/ebbgate.30s.sh`): shows ● available / ◐ busy / ○ offline and menu items to toggle busy.
+- SwiftBar plugin (`plugins/swiftbar/ebbgate.30s.sh` via `ebbgate status --swiftbar`): shows ● available / ◐ busy / ○ offline (held badge), battery/AC + idle, waiting tasks, mode / away / back toggles, doctor + docs; `○ ebbgate stopped` when the dispatcher is down.
 - Also ship a tiny **local runner shim** (`ebbgate runner`) on port 8787 that forwards to the local OpenClaw gateway URL from config, so the dispatcher always talks to one stable endpoint per node.
 
 ---
@@ -323,8 +323,8 @@ macOS collectors, launchd install/uninstall, `busy` CLI, runner shim.
 _Acceptance:_ on a Mac, `ebbgate agent install` → dispatcher `/status` shows the node available; `ebbgate busy on` → busy within 30 s; stopping the agent → offline after 90 s.
 
 **M4 — CLI wizard + compose quickstart**
-`npx ebbgate init`, LiteLLM config generator, `examples/compose` (dispatcher + LiteLLM + Paperclip with a seeded demo company if feasible).
-_Acceptance:_ from a clean machine with Docker, the README quickstart works in under 10 minutes.
+`npx ebbgate init`, LiteLLM config generator, `examples/compose` (dispatcher + LiteLLM + Paperclip pinned to 2026.1207.0 with a seeded demo company; see `docs/compose-m4.md`).
+_Acceptance:_ from a clean machine with Docker, the README quickstart works in under 10 minutes (`seed` + `accept.mjs`).
 
 **M5 — Docs + README**
 README per the outline in §12, docs folder, demo-mode flag (`EG_DEMO=1`) that logs decisions in a readable, screen-recording-friendly format.

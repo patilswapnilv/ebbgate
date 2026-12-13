@@ -5,16 +5,23 @@ overflow proposal, [paperclipai/paperclip#17402](https://github.com/paperclipai/
 It lets Paperclip ask Ebbgate, before it places a run, "may this run start in this
 environment right now?" and get the same answer the Ebbgate dispatcher would give.
 
-> **Status:** #17402 is an open, unmerged community PR. Field names below follow that
-> PR as of 23 Nov 2026 and may change. Everything Paperclip-side is
-> `TODO(verify-paperclip)` until it lands.
+> **Experimental.** #17402 is an open, unmerged community PR (still open as of
+> 13 Dec 2026). Field names below follow that PR's head (`feat/environment-overflow`)
+> and may change. Everything Paperclip-side remains `TODO(verify-paperclip)` until
+> it lands. Decision **D9**: keep `ebbgate admit` clearly marked experimental until
+> then.
 
 ## How Paperclip uses it (per #17402)
 
+Contract checked against upstream PR head on 13 Dec 2026 — **no drift** from what
+`ebbgate admit` already implements:
+
 - An agent declares ordered fallbacks: `runtimeConfig.fallbackEnvironmentIds` (max 8).
-- Each local or SSH environment may declare `capacity.admissionCommand`: an argv run
-  **on the controller host** (where Paperclip runs). **Exit 0 admits**; a non-zero exit,
-  a spawn error or a **10 s timeout refuses**. The probe reserves nothing.
+- Each local or SSH environment may declare `capacity.admissionCommand`: an argv
+  (`string[]`, 1–64 non-empty strings) run **on the controller host** (where Paperclip
+  runs). **Exit 0 admits**; a non-zero exit, a spawn error or a **10 s timeout
+  refuses**. The probe reserves nothing. Paperclip spawns with `stdio: "ignore"`
+  (probe stdout/stderr are discarded).
 - Paperclip tries the primary environment, then each fallback, and places the run in
   the first one that has capacity and admits it.
 - If **every** candidate refuses, the run **waits** on Paperclip's `workspace_busy`
@@ -42,13 +49,17 @@ Consequences:
   and must pass all of them.
 - **Fails closed:** missing flags, missing secret, unreachable dispatcher, non-2xx,
   malformed answer or timeout (default 3 s, max 8 s, below Paperclip's 10 s) all refuse.
+  `--help` / `-h` also exit non-zero so a misconfigured `admissionCommand` cannot
+  accidentally admit.
 - **Fast:** one HTTP call; ~150 ms end to end on a laptop.
 
-Exit codes: `0` admit, `1` refuse (policy), `2` refuse (error). Paperclip treats every
-non-zero code as a refusal; the split is for humans and logs. One line goes to stderr,
-with the reason code, e.g. `ebbgate admit: refuse node mini (tier=private; HELD_PRIVATE_MAC_OFFLINE: held because it's private and your Mac is offline (rule #1))`.
-`--json` adds `code` and `text`. Every answer is appended to the decision audit log
-(`ebbgate decisions --kind admission`); see [`explainability.md`](./explainability.md).
+Exit codes: `0` admit, `1` refuse (policy), `2` refuse (error / usage / help). Paperclip
+treats every non-zero code as a refusal; the split is for humans and logs. One line
+goes to stderr, with the reason code, e.g. `ebbgate admit: refuse node mini
+(tier=private; HELD_PRIVATE_MAC_OFFLINE: held because it's private and your Mac is
+offline (rule #1))`. `--json` adds `code` and `text`. Every answer is appended to the
+decision audit log (`ebbgate decisions --kind admission`); see
+[`explainability.md`](./explainability.md).
 
 ## Usage
 

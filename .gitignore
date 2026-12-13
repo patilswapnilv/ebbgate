@@ -8,6 +8,9 @@ data/
 *.db
 .DS_Store
 
+# Compose seed output (ids only, but keep out of git)
+examples/compose/seed-state.json
+
 # VitePress (docs site); keep sources under docs/, ignore build output
 docs/.vitepress/dist
 docs/.vitepress/cache

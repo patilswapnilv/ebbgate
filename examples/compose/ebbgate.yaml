@@ -1,4 +1,5 @@
 # Compose demo config. Tokens come from examples/compose/.env
+# Paperclip in this stack is reached by Compose DNS (`paperclip:3100`).
 server:
   port: 8790
   host: 0.0.0.0
@@ -14,12 +15,13 @@ cloud:
   runner: http://host.docker.internal:18789/paperclip
 
 paperclip:
-  apiUrl: http://host.docker.internal:3100
+  apiUrl: http://paperclip:3100
   apiKey: "${PAPERCLIP_API_KEY}"
   sharedSecret: "${EG_PAPERCLIP_SECRET}"
   labelDeferred: false
 
 agents:
+  # Seeded http agent id is written to seed-state.json (unknown ids → private).
   agent_inbox: { tier: private }
   agent_ops: { tier: internal }
   agent_research: { tier: public }

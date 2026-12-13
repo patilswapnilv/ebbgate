@@ -75,8 +75,24 @@ describe("top-level README", () => {
     expect(readme).toContain("npx ebbgate try");
     expect(readme).toContain("TODO(verify-paperclip)");
     expect(readme).toMatch(/ebbgate admit.*\*\*experimental\*\*/);
+    expect(readme).toContain("https://github.com/paperclipai/paperclip/pull/17402");
     expect(readme).not.toMatch(/not published to npm yet/);
     expect(readme).not.toMatch(/Until the npm package is published/);
+  });
+});
+
+describe("experimental ebbgate admit docs and help", () => {
+  it("marks admit experimental in CLI help, admission doc, and getting started", () => {
+    const help = read("packages/cli/src/cli.ts");
+    expect(help).toMatch(/ebbgate admit[\s\S]*experimental admission probe for paperclip#17402/);
+    const admission = read("docs/paperclip-admission.md");
+    expect(admission).toMatch(/\*\*Experimental\.\*\*/);
+    expect(admission).toContain("https://github.com/paperclipai/paperclip/pull/17402");
+    expect(admission).toMatch(/13 Dec 2026/);
+    expect(admission).toMatch(/no drift/i);
+    expect(read("docs/getting-started.md")).toMatch(
+      /ebbgate admit.*\*\*experimental\*\*.*paperclip#17402/,
+    );
   });
 });
 
