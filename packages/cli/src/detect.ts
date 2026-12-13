@@ -1,13 +1,35 @@
 import { DEFAULT_OLLAMA_MODEL, hasModel, probeOllamaTags } from "./ollama-setup.js";
+import {
+  classifyRuntimePresence,
+  defaultInstallProbe,
+  formatRuntimePresenceLine,
+  probeLitellmInstall,
+  probeLmStudioInstall,
+  probeOllamaInstall,
+  probePaperclipInstall,
+  type RuntimeInstallEvidence,
+  type RuntimeInstallProbe,
+  type RuntimePresence,
+  runtimeStartCommand,
+} from "./runtime-install.js";
+import {
+  runConnectorSmokes,
+  type SmokeOptions,
+  type SmokeResult,
+  type SmokeTarget,
+  shouldSkipSmoke,
+} from "./smoke.js";
 
 export interface DetectedServices {
   ollama: string | null;
+  lmstudio: string | null;
   litellm: string | null;
   paperclip: string | null;
 }
 
 const DEFAULTS = {
   ollama: "http://127.0.0.1:11434",
+  lmstudio: "http://127.0.0.1:1234",
   litellm: "http://127.0.0.1:4000",
   paperclip: "http://127.0.0.1:3100",
 } as const;
@@ -17,12 +39,13 @@ export async function detectServices(
   fetchFn: typeof fetch = fetch,
   timeoutMs = 800,
 ): Promise<DetectedServices> {
-  const [ollama, litellm, paperclip] = await Promise.all([
+  const [ollama, lmstudio, litellm, paperclip] = await Promise.all([
     probe(DEFAULTS.ollama, "/api/tags", fetchFn, timeoutMs),
+    probe(DEFAULTS.lmstudio, "/v1/models", fetchFn, timeoutMs),
     probe(DEFAULTS.litellm, "/health", fetchFn, timeoutMs),
     probe(DEFAULTS.paperclip, "/api/health", fetchFn, timeoutMs),
   ]);
-  return { ollama, litellm, paperclip };
+  return { ollama, lmstudio, litellm, paperclip };
 }
 
 export { DEFAULTS as DETECT_DEFAULTS };
@@ -95,31 +118,51 @@ export function pickDefaultModel(
 
 export type PaperclipKeyStatus = "valid" | "invalid" | "unset" | "unchecked" | "error";
 
+export interface RuntimeDetection {
+  url: string | null;
+  presence: RuntimePresence;
+  evidence?: string;
+  models?: string[];
+}
+
 export interface EnvironmentDetection {
   platform: NodeJS.Platform;
   presence: PresenceMethod;
-  ollama: { url: string | null; models: string[] };
-  litellm: string | null;
+  ollama: RuntimeDetection;
+  lmstudio: RuntimeDetection;
+  litellm: RuntimeDetection;
   paperclip: {
     url: string | null;
+    presence: RuntimePresence;
+    evidence?: string;
     version: string | null;
     deploymentMode: string | null;
     key: PaperclipKeyStatus;
   };
+  /** 1-token smoke results for connectors that were running (or skipped). */
+  smokes: SmokeResult[];
 }
 
 export interface DetectEnvironmentOptions {
   fetch?: typeof fetch;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
-  /** Existing secrets (e.g. from .env) consulted for PAPERCLIP_API_KEY. */
+  /** Existing secrets (e.g. from .env) consulted for PAPERCLIP_API_KEY / LiteLLM. */
   secrets?: Record<string, string>;
   timeoutMs?: number;
+  /** Disk/PATH probe for installed-but-stopped detection. */
+  installProbe?: RuntimeInstallProbe;
+  /**
+   * Run 1-token smokes against reachable LLM connectors. Default true.
+   * Pass `skip: true` / `--skip-smoke` / `EBBGATE_SKIP_SMOKE` to opt out.
+   */
+  smoke?: boolean | SmokeOptions;
 }
 
 /**
- * One-shot probe for `ebbgate init`: local services, Ollama models, Paperclip
- * metadata and key validity, and the OS presence method. Never returns secret values.
+ * One-shot probe for `ebbgate init`: local services (ports + install evidence),
+ * Ollama models, Paperclip metadata and key validity, OS presence method, and
+ * optional 1-token smokes. Never returns secret values.
  */
 export async function detectEnvironment(
   opts: DetectEnvironmentOptions = {},
@@ -129,14 +172,32 @@ export async function detectEnvironment(
   const platform = opts.platform ?? process.platform;
   const env = opts.env ?? process.env;
   const apiKey = env.PAPERCLIP_API_KEY ?? opts.secrets?.PAPERCLIP_API_KEY;
+  const install =
+    opts.installProbe ??
+    defaultInstallProbe({
+      platform,
+      env,
+    });
 
   const services = await detectServices(fetchFn, timeoutMs);
   const presence = presenceMethod(platform);
+
+  const [ollamaInstall, lmInstall, litellmInstall, paperclipInstall] = await Promise.all([
+    probeOllamaInstall(install),
+    probeLmStudioInstall(install),
+    probeLitellmInstall(install),
+    probePaperclipInstall(install),
+  ]);
 
   let models: string[] = [];
   if (services.ollama) {
     const probe = await probeOllamaTags(services.ollama, fetchFn, timeoutMs);
     models = probe.models;
+  }
+
+  let lmModels: string[] = [];
+  if (services.lmstudio) {
+    lmModels = await probeOpenAiModels(services.lmstudio, fetchFn, timeoutMs);
   }
 
   let version: string | null = null;
@@ -154,42 +215,193 @@ export async function detectEnvironment(
     key = "unchecked";
   }
 
+  const ollama = runtimeDetection(services.ollama, ollamaInstall, models);
+  const lmstudio = runtimeDetection(services.lmstudio, lmInstall, lmModels);
+  const litellm = runtimeDetection(services.litellm, litellmInstall);
+  const paperclipPresence = classifyRuntimePresence(services.paperclip, paperclipInstall);
+
+  const smokeOpt = resolveSmokeOptions(opts.smoke, env);
+  const litellmKey = env.LITELLM_MASTER_KEY ?? opts.secrets?.LITELLM_MASTER_KEY;
+  const smokes = await runSmokesForDetected(
+    { ollama, lmstudio, litellm },
+    {
+      fetch: fetchFn,
+      timeoutMs: Math.max(timeoutMs, 4_000),
+      ...smokeOpt,
+      ...(litellmKey ? { litellmKey } : {}),
+      ollamaModel: models[0] ? stripLatest(models[0]) : DEFAULT_OLLAMA_MODEL,
+      ...(lmModels[0] ? { lmModel: lmModels[0] } : {}),
+    },
+  );
+
   return {
     platform,
     presence,
-    ollama: { url: services.ollama, models },
-    litellm: services.litellm,
+    ollama,
+    lmstudio,
+    litellm,
     paperclip: {
       url: services.paperclip,
+      presence: paperclipPresence,
+      ...(paperclipInstall.evidence ? { evidence: paperclipInstall.evidence } : {}),
       version,
       deploymentMode,
       key,
     },
+    smokes,
   };
+}
+
+function runtimeDetection(
+  url: string | null,
+  install: RuntimeInstallEvidence,
+  models?: string[],
+): RuntimeDetection {
+  return {
+    url,
+    presence: classifyRuntimePresence(url, install),
+    ...(install.evidence ? { evidence: install.evidence } : {}),
+    ...(models ? { models } : {}),
+  };
+}
+
+function resolveSmokeOptions(
+  smoke: boolean | SmokeOptions | undefined,
+  env: NodeJS.ProcessEnv,
+): SmokeOptions {
+  const fromEnv = shouldSkipSmoke({ env });
+  if (smoke === false || fromEnv.skip) {
+    return {
+      skip: true,
+      skipReason: fromEnv.reason ?? "Skipping smoke tests.",
+    };
+  }
+  if (smoke === true || smoke === undefined) return {};
+  if (smoke.skip) return smoke;
+  if (fromEnv.skip) {
+    return {
+      ...smoke,
+      skip: true,
+      ...(fromEnv.reason ? { skipReason: fromEnv.reason } : {}),
+    };
+  }
+  return smoke;
+}
+
+async function runSmokesForDetected(
+  d: {
+    ollama: RuntimeDetection;
+    lmstudio: RuntimeDetection;
+    litellm: RuntimeDetection;
+  },
+  opts: SmokeOptions & {
+    litellmKey?: string;
+    ollamaModel?: string;
+    lmModel?: string;
+  },
+): Promise<SmokeResult[]> {
+  const targets: SmokeTarget[] = [];
+  if (d.ollama.url) {
+    targets.push({
+      id: "ollama",
+      baseUrl: d.ollama.url,
+      ...(opts.ollamaModel ? { model: opts.ollamaModel } : {}),
+    });
+  }
+  if (d.lmstudio.url) {
+    targets.push({
+      id: "lmstudio",
+      baseUrl: d.lmstudio.url,
+      ...(opts.lmModel ? { model: opts.lmModel } : {}),
+    });
+  }
+  if (d.litellm.url) {
+    targets.push({
+      id: "litellm",
+      baseUrl: d.litellm.url,
+      ...(opts.litellmKey ? { apiKey: opts.litellmKey } : {}),
+    });
+  }
+  if (targets.length === 0) return [];
+  const { litellmKey: _k, ollamaModel: _m, lmModel: _lm, ...smokeOpts } = opts;
+  return runConnectorSmokes(targets, smokeOpts);
 }
 
 /** Multi-line detection block shown before init prompts. Safe to print. */
 export function formatDetectionSummary(d: EnvironmentDetection): string {
-  const ollamaLine = d.ollama.url
-    ? d.ollama.models.length > 0
-      ? `${d.ollama.url} (${d.ollama.models.join(", ")})`
-      : `${d.ollama.url} (no models pulled yet)`
-    : `not found on ${new URL(DEFAULTS.ollama).port}`;
+  const ollamaDetail =
+    d.ollama.presence === "running"
+      ? d.ollama.models && d.ollama.models.length > 0
+        ? d.ollama.models.join(", ")
+        : "no models pulled yet"
+      : undefined;
+  const ollamaLine = formatRuntimePresenceLine({
+    presence: d.ollama.presence,
+    url: d.ollama.url,
+    port: new URL(DEFAULTS.ollama).port,
+    ...(d.ollama.evidence ? { evidence: d.ollama.evidence } : {}),
+    ...(d.ollama.presence === "installed"
+      ? { startCommand: runtimeStartCommand("ollama", d.platform) }
+      : {}),
+    ...(ollamaDetail ? { detail: ollamaDetail } : {}),
+  });
+
+  const lmDetail =
+    d.lmstudio.presence === "running" && d.lmstudio.models && d.lmstudio.models.length > 0
+      ? d.lmstudio.models.join(", ")
+      : undefined;
+  const lmLine = formatRuntimePresenceLine({
+    presence: d.lmstudio.presence,
+    url: d.lmstudio.url,
+    port: new URL(DEFAULTS.lmstudio).port,
+    ...(d.lmstudio.evidence ? { evidence: d.lmstudio.evidence } : {}),
+    ...(d.lmstudio.presence === "installed"
+      ? { startCommand: runtimeStartCommand("lmstudio", d.platform) }
+      : {}),
+    ...(lmDetail ? { detail: lmDetail } : {}),
+  });
+
+  const litellmLine = formatRuntimePresenceLine({
+    presence: d.litellm.presence,
+    url: d.litellm.url,
+    port: new URL(DEFAULTS.litellm).port,
+    ...(d.litellm.evidence ? { evidence: d.litellm.evidence } : {}),
+    ...(d.litellm.presence === "installed"
+      ? { startCommand: runtimeStartCommand("litellm", d.platform) }
+      : {}),
+  });
 
   const pcParts: string[] = [];
   if (d.paperclip.version) pcParts.push(d.paperclip.version);
   if (d.paperclip.deploymentMode) pcParts.push(d.paperclip.deploymentMode);
   pcParts.push(keyStatusLabel(d.paperclip.key));
-  const paperclipLine = d.paperclip.url
-    ? `${d.paperclip.url} (${pcParts.join(", ")})`
-    : `not found on ${new URL(DEFAULTS.paperclip).port}`;
+  const paperclipRunning = formatRuntimePresenceLine({
+    presence: d.paperclip.presence,
+    url: d.paperclip.url,
+    port: new URL(DEFAULTS.paperclip).port,
+    ...(d.paperclip.evidence ? { evidence: d.paperclip.evidence } : {}),
+    ...(d.paperclip.presence === "installed"
+      ? { startCommand: runtimeStartCommand("paperclip", d.platform) }
+      : {}),
+    ...(d.paperclip.presence === "running" ? { detail: pcParts.join(", ") } : {}),
+  });
 
-  return [
+  const lines = [
     "Detected:",
     `  Ollama:     ${ollamaLine}`,
-    `  Paperclip:  ${paperclipLine}`,
+    `  LM Studio:  ${lmLine}`,
+    `  LiteLLM:    ${litellmLine}`,
+    `  Paperclip:  ${paperclipRunning}`,
     `  Presence:   ${d.presence.summary}`,
-  ].join("\n");
+  ];
+  if (d.smokes.length > 0) {
+    lines.push("  Smoke:");
+    for (const s of d.smokes) {
+      const mark = s.status === "pass" ? "pass" : s.status === "skipped" ? "skip" : "fail";
+      lines.push(`    ${mark}  ${s.title}: ${s.message}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 function keyStatusLabel(key: PaperclipKeyStatus): string {
@@ -204,6 +416,36 @@ function keyStatusLabel(key: PaperclipKeyStatus): string {
       return "API key not verified";
     case "error":
       return "API key check failed";
+  }
+}
+
+function stripLatest(name: string): string {
+  return name.endsWith(":latest") ? name.slice(0, -":latest".length) : name;
+}
+
+async function probeOpenAiModels(
+  base: string,
+  fetchFn: typeof fetch,
+  timeoutMs: number,
+): Promise<string[]> {
+  try {
+    const res = await fetchFn(`${base.replace(/\/$/, "")}/v1/models`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return [];
+    }
+    const body = (await res.json().catch(() => ({}))) as {
+      data?: Array<{ id?: unknown }>;
+    };
+    return Array.isArray(body.data)
+      ? body.data.map((m) => m?.id).filter((id): id is string => typeof id === "string" && !!id)
+      : [];
+  } catch {
+    return [];
   }
 }
 
@@ -289,7 +531,13 @@ async function probe(
       method: "GET",
       signal: AbortSignal.timeout(timeoutMs),
     });
-    return res.ok || res.status < 500 ? base : null;
+    // Always release unread bodies so sockets can close cleanly.
+    if (!(res.ok || res.status < 500)) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    await res.body?.cancel().catch(() => {});
+    return base;
   } catch {
     return null;
   }
