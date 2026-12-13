@@ -1,4 +1,4 @@
-import type { EbbgateConfig } from "@ebbgate/core";
+import { type EbbgateConfig, probeHardware } from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "./app-types.js";
 import type { Db } from "./db/index.js";
@@ -79,6 +79,8 @@ export function createApp(opts: CreateAppOptions): AppHandle {
       events,
       now,
       fetch: fetchFn,
+      // Real host probe; falls back to CPU-only inside discovery on failure.
+      probeHardware: () => probeHardware({ fetch: fetchFn, now }),
     });
   const presence = createPresenceService({
     db: opts.db,

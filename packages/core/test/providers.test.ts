@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { parseConfig } from "../src/config.js";
 import {
   assertRouteProvidersAllowed,
+  defaultProviderLocation,
   mayUseProvider,
+  publicBaseUrl,
   redactProviders,
   resolveProviders,
   selectProvidersForTier,
@@ -154,5 +156,50 @@ describe("provider tier eligibility", () => {
   it("leaves legacy configs (no providers) unchanged", () => {
     expect(assertRouteProvidersAllowed("private", "local", []).ok).toBe(true);
     expect(assertRouteProvidersAllowed("private", "cloud", []).ok).toBe(true);
+  });
+
+  it("treats bracketed IPv6 loopback as local", () => {
+    expect(defaultProviderLocation("openai-compat", "http://[::1]:1234/v1")).toBe("local");
+  });
+
+  it("strips credentials from public base URLs", () => {
+    expect(publicBaseUrl("https://user:sekrit@api.example/v1?api_key=QUERY&x=1")).toBe(
+      "https://api.example/v1?x=1",
+    );
+    const pub = redactProviders([
+      {
+        id: "p",
+        kind: "openai-compat",
+        location: "hosted",
+        baseUrl: "https://tok:pass@host.example/v1?token=abc",
+        apiKey: "sk-x",
+        models: [],
+        allowedFor: ["public"],
+        enabled: true,
+      },
+    ]);
+    expect(JSON.stringify(pub)).not.toContain("pass");
+    expect(JSON.stringify(pub)).not.toContain("token=abc");
+    expect(pub[0]?.baseUrl).toBe("https://host.example/v1");
+  });
+
+  it("synthesizes a non-colliding id when providers.ollama is openai-compat", () => {
+    const providers = resolveProviders(
+      parseConfig(
+        baseRaw({
+          local: { ollamaUrl: "http://127.0.0.1:11434", model: "llama3.2" },
+          providers: {
+            ollama: {
+              kind: "openai-compat",
+              baseUrl: "http://127.0.0.1:1234/v1",
+              location: "local",
+            },
+          },
+        }),
+      ),
+    );
+    const ids = providers.map((p) => p.id).sort();
+    expect(ids).toEqual(["ollama", "ollama-local"]);
+    expect(providers.find((p) => p.kind === "ollama")?.id).toBe("ollama-local");
   });
 });

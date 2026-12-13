@@ -1,5 +1,5 @@
+import { discoverLocalRuntimes, probeHardware } from "@ebbgate/core";
 import { describe, expect, it } from "vitest";
-import { discoverLocalRuntimes, probeHardware } from "../src/hardware-probe.js";
 
 describe("hardware probe", () => {
   it("builds an Apple Silicon profile from sysctl fixtures", async () => {

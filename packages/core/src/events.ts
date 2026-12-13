@@ -147,7 +147,8 @@ const providersUpdatedDataSchema = z
           })
           .strict(),
       )
-      .max(64),
+      // Match config: providers record has no hard cap; keep events from throwing.
+      .max(512),
   })
   .strict();
 

@@ -135,7 +135,7 @@ export function createDiscoveryService(opts: CreateDiscoveryOptions): DiscoveryS
             next.set(p.id, [...p.models]);
             return;
           }
-          const live = await probeProviderModels(fetchFn, p.kind, p.baseUrl, timeoutMs);
+          const live = await probeProviderModels(fetchFn, p.kind, p.baseUrl, timeoutMs, p.apiKey);
           next.set(p.id, live ?? [...p.models]);
         }),
       );
@@ -174,11 +174,15 @@ async function probeProviderModels(
   kind: string,
   baseUrl: string,
   timeoutMs: number,
+  apiKey?: string,
 ): Promise<string[] | null> {
   try {
+    const headers: Record<string, string> = {};
+    if (apiKey) headers.authorization = `Bearer ${apiKey}`;
     if (kind === "ollama") {
       const res = await fetchFn(new URL("/api/tags", baseUrl), {
         signal: AbortSignal.timeout(timeoutMs),
+        headers,
       });
       if (!res.ok) {
         void res.body?.cancel();
@@ -190,7 +194,7 @@ async function probeProviderModels(
         .filter((n): n is string => typeof n === "string" && n.length > 0);
     }
     const url = `${baseUrl.replace(/\/+$/, "")}/models`;
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs), headers });
     if (!res.ok) {
       void res.body?.cancel();
       return null;

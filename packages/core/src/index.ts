@@ -65,6 +65,13 @@ export {
   predictTokPerSec,
   SLOW_MODEL_TOK_PER_SEC,
 } from "./hardware.js";
+export {
+  type DiscoveredRuntime,
+  discoverLocalRuntimes,
+  type HardwareProbeDeps,
+  type ProbeExecResult,
+  probeHardware,
+} from "./hardware-probe.js";
 export { decide, deriveState, mayRunInCloud, overallState, resolveTier } from "./policy.js";
 export {
   PRESENCE_LIMITS,
@@ -91,6 +98,7 @@ export {
   providerConfigSchema,
   providersForTier,
   providersRecordSchema,
+  publicBaseUrl,
   type ResolvedProvider,
   redactProviders,
   resolveProviders,

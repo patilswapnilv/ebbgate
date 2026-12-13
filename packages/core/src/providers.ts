@@ -119,7 +119,9 @@ export function defaultProviderLocation(
         host === "127.0.0.1" ||
         host === "localhost" ||
         host === "::1" ||
-        host.endsWith(".local")
+        host === "[::1]" ||
+        host.endsWith(".local") ||
+        host.startsWith("127.")
       ) {
         return "local";
       }
@@ -176,11 +178,21 @@ export function resolveProviders(config: {
     out.push(resolved);
   }
 
-  const hasOllama = out.some((p) => p.kind === "ollama");
-  if (!hasOllama && config.local?.ollamaUrl) {
+  const hasOllamaKind = out.some((p) => p.kind === "ollama");
+  if (!hasOllamaKind && config.local?.ollamaUrl) {
     const models = config.local.model ? [config.local.model] : [];
+    // Avoid colliding with an existing provider id (e.g. openai-compat named "ollama").
+    let id = "ollama";
+    if (out.some((p) => p.id === id)) {
+      id = "ollama-local";
+      let n = 2;
+      while (out.some((p) => p.id === id)) {
+        id = `ollama-local-${n}`;
+        n += 1;
+      }
+    }
     out.push({
-      id: "ollama",
+      id,
       kind: "ollama",
       location: "local",
       baseUrl: config.local.ollamaUrl,
@@ -279,12 +291,44 @@ export interface ProviderPublic {
   enabled: boolean;
 }
 
+/**
+ * Strip userinfo and credential-like query params from a URL for public views.
+ * Returns undefined when the URL cannot be parsed.
+ */
+export function publicBaseUrl(baseUrl: string | undefined): string | undefined {
+  if (!baseUrl) return undefined;
+  try {
+    const u = new URL(baseUrl);
+    u.username = "";
+    u.password = "";
+    const drop = new Set([
+      "api_key",
+      "apikey",
+      "key",
+      "token",
+      "access_token",
+      "auth",
+      "authorization",
+      "secret",
+    ]);
+    for (const name of [...u.searchParams.keys()]) {
+      if (drop.has(name.toLowerCase())) u.searchParams.delete(name);
+    }
+    // Prefer origin+pathname; keep non-secret query if any remain.
+    const q = u.searchParams.toString();
+    return `${u.origin}${u.pathname}${q ? `?${q}` : ""}${u.hash}`;
+  } catch {
+    return undefined;
+  }
+}
+
 export function toPublicProvider(provider: ResolvedProvider): ProviderPublic {
+  const baseUrl = publicBaseUrl(provider.baseUrl);
   return {
     id: provider.id,
     kind: provider.kind,
     location: provider.location,
-    ...(provider.baseUrl ? { baseUrl: provider.baseUrl } : {}),
+    ...(baseUrl ? { baseUrl } : {}),
     hasApiKey: Boolean(provider.apiKey),
     models: [...provider.models],
     allowedFor: [...provider.allowedFor],

@@ -13,9 +13,9 @@ import {
   type AcceleratorKind,
   buildHardwareProfile,
   type HardwareProfile,
-  LOCAL_OPENAI_COMPAT_CANDIDATES,
   type MemoryKind,
-} from "@ebbgate/core";
+} from "./hardware.js";
+import { LOCAL_OPENAI_COMPAT_CANDIDATES } from "./providers.js";
 
 const execFile = promisify(execFileCb);
 
