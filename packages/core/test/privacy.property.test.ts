@@ -79,9 +79,43 @@ function randomNodes(rand: () => number): NodeStatus[] {
   return NODE_IDS.map((id) => node(id, pick(rand, STATES), Math.floor(rand() * 32)));
 }
 
+const INTENSITIES = ["light", "medium", "heavy"] as const;
+
 function randomPrivateTask(rand: () => number): TaskContext {
   const labels = LABELS.filter(() => rand() < 0.4);
-  return { runId: "r", agentId: "a", companyId: "c", tier: "private", labels };
+  return {
+    runId: "r",
+    agentId: "a",
+    companyId: "c",
+    tier: "private",
+    intensity: pick(rand, INTENSITIES),
+    labels,
+  };
+}
+
+function maybeTwoAxisNodes(
+  rand: () => number,
+  nodes: EbbgateConfig["nodes"],
+): EbbgateConfig["nodes"] {
+  if (rand() >= 0.4) return nodes;
+  return Object.fromEntries(
+    Object.entries(nodes).map(([id, n]) => [
+      id,
+      {
+        ...n,
+        ...(rand() < 0.3 ? { tiers: ["private", "internal", "public"] as const } : {}),
+        ...(rand() < 0.5
+          ? {
+              capability: {
+                maxIntensity: pick(rand, INTENSITIES),
+                models: [],
+                runtimes: [] as Array<"ollama">,
+              },
+            }
+          : {}),
+      },
+    ]),
+  );
 }
 
 describe("privacy invariant: private never runs in the cloud", () => {
@@ -93,7 +127,23 @@ describe("privacy invariant: private never runs in the cloud", () => {
     for (let i = 0; i < 5000; i++) {
       let config: EbbgateConfig;
       try {
-        config = parseConfig(baseRaw(randomRules(rand)));
+        const raw = baseRaw(randomRules(rand));
+        const withAxis =
+          rand() < 0.35
+            ? {
+                ...raw,
+                routing: { mode: "two-axis" as const },
+                nodes: maybeTwoAxisNodes(rand, raw.nodes as EbbgateConfig["nodes"]),
+                agents: {
+                  a: {
+                    tier: "private" as const,
+                    intensity: pick(rand, INTENSITIES),
+                    ...(rand() < 0.2 ? { models: { local: "m1" } } : {}),
+                  },
+                },
+              }
+            : raw;
+        config = parseConfig(withAxis);
       } catch {
         continue; // rejected by validation: that is the first line of defence
       }
@@ -117,11 +167,22 @@ describe("privacy invariant: private never runs in the cloud", () => {
       // rules that send private work to the cloud.
       const raw = baseRaw(randomRules(rand));
       const config = {
+        routing: rand() < 0.5 ? { mode: "two-axis" as const } : undefined,
         nodes: Object.fromEntries(
-          Object.entries(raw.nodes).map(([k, v]) => [k, { ...v, prefer: v.prefer }]),
+          Object.entries(raw.nodes).map(([k, v]) => [
+            k,
+            {
+              ...v,
+              prefer: v.prefer,
+              capability:
+                rand() < 0.4
+                  ? { maxIntensity: pick(rand, INTENSITIES), models: [], runtimes: [] }
+                  : undefined,
+            },
+          ]),
         ),
         policies: raw.policies,
-      } as Pick<EbbgateConfig, "nodes" | "policies">;
+      } as Pick<EbbgateConfig, "nodes" | "policies"> & { routing?: { mode: "two-axis" } };
 
       const d = decide(randomPrivateTask(rand), randomNodes(rand), config);
       expect(d.action, d.reason).not.toBe("cloud");
