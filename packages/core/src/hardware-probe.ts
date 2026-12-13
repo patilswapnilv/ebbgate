@@ -15,7 +15,7 @@ import {
   type HardwareProfile,
   type MemoryKind,
 } from "./hardware.js";
-import { LOCAL_OPENAI_COMPAT_CANDIDATES } from "./providers.js";
+import { LOCAL_OPENAI_COMPAT_CANDIDATES, modelsListUrl } from "./providers.js";
 
 const execFile = promisify(execFileCb);
 
@@ -358,8 +358,9 @@ async function probeOpenAiCompatModels(
   timeoutMs: number,
 ): Promise<string[] | null> {
   try {
-    const url = baseUrl.endsWith("/models") ? baseUrl : `${baseUrl.replace(/\/+$/, "")}/models`;
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetchFn(modelsListUrl(baseUrl), {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     if (!res.ok) {
       void res.body?.cancel();
       return null;

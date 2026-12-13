@@ -103,6 +103,19 @@ export const LOCAL_OPENAI_COMPAT_CANDIDATES = [
   { id: "vllm", baseUrl: "http://127.0.0.1:8000/v1" },
 ] as const;
 
+/** True for loopback / .local hosts — not public names that merely start with `127.`. */
+export function isLocalProviderHost(host: string): boolean {
+  if (host === "localhost" || host === "::1" || host === "[::1]") return true;
+  if (host.endsWith(".local")) return true;
+  // IPv4 loopback 127.0.0.0/8 as dotted-quad only (rejects `127.models.example.com`).
+  const m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  return m.slice(1).every((p) => {
+    const n = Number(p);
+    return n >= 0 && n <= 255;
+  });
+}
+
 export function defaultProviderLocation(
   kind: ProviderKind,
   baseUrl?: string,
@@ -111,25 +124,28 @@ export function defaultProviderLocation(
   if (explicit) return explicit;
   if (HOSTED_PROVIDER_KINDS.has(kind)) return "hosted";
   if (kind === "ollama") return "local";
-  // openai-compat: loopback / private LAN → local; otherwise hosted (Groq, Together, …).
+  // openai-compat: loopback / .local → local; otherwise hosted (Groq, Together, …).
   if (baseUrl) {
     try {
-      const host = new URL(baseUrl).hostname;
-      if (
-        host === "127.0.0.1" ||
-        host === "localhost" ||
-        host === "::1" ||
-        host === "[::1]" ||
-        host.endsWith(".local") ||
-        host.startsWith("127.")
-      ) {
-        return "local";
-      }
+      if (isLocalProviderHost(new URL(baseUrl).hostname)) return "local";
     } catch {
       // fall through
     }
   }
   return "hosted";
+}
+
+/**
+ * OpenAI-compatible `/models` URL: append to the pathname, keep query/hash as-is
+ * so `?api_key=` auth is not corrupted into `api_key=…/models`.
+ */
+export function modelsListUrl(baseUrl: string): string {
+  const u = new URL(baseUrl);
+  const path = u.pathname.replace(/\/+$/, "") || "";
+  if (!path.endsWith("/models")) {
+    u.pathname = `${path}/models`;
+  }
+  return u.toString();
 }
 
 export function defaultAllowedTiers(location: ProviderLocation): readonly Tier[] {
@@ -303,6 +319,7 @@ export function publicBaseUrl(baseUrl: string | undefined): string | undefined {
     u.password = "";
     const drop = new Set([
       "api_key",
+      "api-key",
       "apikey",
       "key",
       "token",
@@ -314,9 +331,10 @@ export function publicBaseUrl(baseUrl: string | undefined): string | undefined {
     for (const name of [...u.searchParams.keys()]) {
       if (drop.has(name.toLowerCase())) u.searchParams.delete(name);
     }
-    // Prefer origin+pathname; keep non-secret query if any remain.
+    // Prefer origin+pathname; keep non-secret query if any remain. Never emit fragments
+    // (they can hold credentials and are unused for HTTP).
     const q = u.searchParams.toString();
-    return `${u.origin}${u.pathname}${q ? `?${q}` : ""}${u.hash}`;
+    return `${u.origin}${u.pathname}${q ? `?${q}` : ""}`;
   } catch {
     return undefined;
   }

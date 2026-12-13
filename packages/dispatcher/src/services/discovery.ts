@@ -12,6 +12,7 @@ import {
   filterLocalModels,
   type HardwareProfile,
   type LocalModelEstimate,
+  modelsListUrl,
   type ProviderPublic,
   type ResolvedProvider,
   redactProviders,
@@ -193,8 +194,10 @@ async function probeProviderModels(
         .map((m) => m.name)
         .filter((n): n is string => typeof n === "string" && n.length > 0);
     }
-    const url = `${baseUrl.replace(/\/+$/, "")}/models`;
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs), headers });
+    const res = await fetchFn(modelsListUrl(baseUrl), {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers,
+    });
     if (!res.ok) {
       void res.body?.cancel();
       return null;

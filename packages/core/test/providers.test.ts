@@ -4,6 +4,7 @@ import {
   assertRouteProvidersAllowed,
   defaultProviderLocation,
   mayUseProvider,
+  modelsListUrl,
   publicBaseUrl,
   redactProviders,
   resolveProviders,
@@ -162,9 +163,23 @@ describe("provider tier eligibility", () => {
     expect(defaultProviderLocation("openai-compat", "http://[::1]:1234/v1")).toBe("local");
   });
 
+  it("does not treat public hostnames that start with 127. as local", () => {
+    expect(defaultProviderLocation("openai-compat", "https://127.models.example.com/v1")).toBe(
+      "hosted",
+    );
+    expect(defaultProviderLocation("openai-compat", "http://127.0.0.1:1234/v1")).toBe("local");
+    expect(defaultProviderLocation("openai-compat", "http://127.1.2.3:9/v1")).toBe("local");
+  });
+
   it("strips credentials from public base URLs", () => {
     expect(publicBaseUrl("https://user:sekrit@api.example/v1?api_key=QUERY&x=1")).toBe(
       "https://api.example/v1?x=1",
+    );
+    expect(publicBaseUrl("https://api.example/v1?api-key=HYPHEN&ok=1")).toBe(
+      "https://api.example/v1?ok=1",
+    );
+    expect(publicBaseUrl("https://api.example/v1#access_token=SECRET")).toBe(
+      "https://api.example/v1",
     );
     const pub = redactProviders([
       {
@@ -181,6 +196,14 @@ describe("provider tier eligibility", () => {
     expect(JSON.stringify(pub)).not.toContain("pass");
     expect(JSON.stringify(pub)).not.toContain("token=abc");
     expect(pub[0]?.baseUrl).toBe("https://host.example/v1");
+  });
+
+  it("appends /models to the pathname without corrupting query auth", () => {
+    expect(modelsListUrl("http://127.0.0.1:1234/v1")).toBe("http://127.0.0.1:1234/v1/models");
+    expect(modelsListUrl("https://api.example/v1?api_key=SECRET")).toBe(
+      "https://api.example/v1/models?api_key=SECRET",
+    );
+    expect(modelsListUrl("https://api.example/v1/models")).toBe("https://api.example/v1/models");
   });
 
   it("synthesizes a non-colliding id when providers.ollama is openai-compat", () => {
