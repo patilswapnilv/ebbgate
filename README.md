@@ -236,16 +236,16 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 
 ## Roadmap
 
-| Milestone | Status                                                                                                                                                                                    |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M1–M5     | done                                                                                                                                                                                      |
-| v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate)                                                           |
-| v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                                                                               |
-| v0.1.2    | Released on npm (`latest`): built-in `node:sqlite` (no `better-sqlite3` / install scripts); plain `npx` on npm 12 verified (#50); SLSA v1 provenance                                      |
+| Milestone | Status                                                                                                                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1–M5     | done                                                                                                                                                                                                    |
+| v0.1.0    | Released: M1–M5, `ebbgate demo`, `ebbgate admit` (experimental), npm package [`ebbgate`](https://www.npmjs.com/package/ebbgate)                                                                         |
+| v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                                                                                             |
+| v0.1.2    | Released on npm (`latest`): built-in `node:sqlite` (no `better-sqlite3` / install scripts); plain `npx` on npm 12 verified (#50); SLSA v1 provenance                                                    |
 | v0.1.3    | Cross-platform presence (Linux systemd / Windows Task Scheduler), SwiftBar menu, AgentBar `GET /events` + scoped tokens, Paperclip labels & disposition wakes, `doctor --fix`, compose seed (#113–#121) |
-| v0.2.0    | **Proposed:** [two-axis routing](./docs/two-axis-routing.md) (presence × intensity/capability), hardware probe, `POST /tasks` / `ebbgate run`, [orchestra example](./examples/orchestra/) |
-| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                                                                                      |
-| Later     | Menu-bar app, multi-user auth, more orchestrators                                                                                                                                         |
+| v0.2.0    | **Proposed:** [two-axis routing](./docs/two-axis-routing.md) (presence × intensity/capability), hardware probe, `POST /tasks` / `ebbgate run`, [orchestra example](./examples/orchestra/)               |
+| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                                                                                                    |
+| Later     | Menu-bar app, multi-user auth, more orchestrators                                                                                                                                                       |
 
 Source of truth for the shipped `v0.1.x` line: [`BUILD_SPEC.md`](./BUILD_SPEC.md). Design source for `v0.2.0`: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
 
