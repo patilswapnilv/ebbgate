@@ -85,7 +85,7 @@ describe("cross-platform node inference (O6)", () => {
   });
 });
 
-describe("status collectors (Linux / macOS)", () => {
+describe("status collectors (Linux / macOS / Windows)", () => {
   let dir: string;
 
   beforeEach(() => {
@@ -149,5 +149,50 @@ describe("status collectors (Linux / macOS)", () => {
     );
     expect(out).not.toMatch(/mode-only/);
     expect(out).toMatch(/collectors: idle, battery, ram, ollama/);
+  });
+
+  it("reports lastinput/cim collectors when Windows probes succeed", async () => {
+    const out = await printStatus(
+      { PATH: "/usr/bin", EBBGATE_CONFIG: join(dir, "ebbgate.yaml"), HOME: dir },
+      (async () => new Response("{}")) as typeof fetch,
+      {
+        platform: "win32",
+        sampleIdle: async () => ({
+          seconds: 30,
+          locked: false,
+          source: "lastinput",
+        }),
+        sampleBatt: async () => ({
+          onBattery: true,
+          percent: 40,
+          source: "cim",
+        }),
+      },
+    );
+    expect(out).toMatch(/collectors: idle \(lastinput\), battery \(cim\), ram, ollama/);
+    expect(out).not.toMatch(/mode-only/);
+  });
+
+  it("says mode-only on Windows when collectors are unavailable", async () => {
+    const out = await printStatus(
+      { PATH: "/usr/bin", EBBGATE_CONFIG: join(dir, "ebbgate.yaml"), HOME: dir },
+      (async () => new Response("{}")) as typeof fetch,
+      {
+        platform: "win32",
+        sampleIdle: async () => ({
+          seconds: 0,
+          locked: false,
+          source: "none",
+          diagnostic: "Win32 idle unavailable (spawn powershell.exe ENOENT)",
+        }),
+        sampleBatt: async () => ({
+          onBattery: false,
+          source: "none",
+          diagnostic: "Win32 battery unavailable (spawn powershell.exe ENOENT)",
+        }),
+      },
+    );
+    expect(out).toMatch(/mode-only/);
+    expect(out).toMatch(/Win32 idle unavailable/);
   });
 });

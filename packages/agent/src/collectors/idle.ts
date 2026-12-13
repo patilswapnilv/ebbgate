@@ -16,7 +16,7 @@ export interface IdleSample {
   seconds: number;
   /** True when the session reports LockedHint=yes (Linux only). */
   locked: boolean;
-  source: "ioreg" | "loginctl" | "none";
+  source: "ioreg" | "loginctl" | "lastinput" | "none";
   /** Why idle could not be measured (for `ebbgate status`). */
   diagnostic?: string;
 }
@@ -34,7 +34,7 @@ export interface IdleCollectorOptions {
   user?: string;
 }
 
-/** User idle time in seconds (HIDIdleTime on macOS; loginctl on Linux). */
+/** User idle time in seconds (HIDIdleTime / loginctl / Win32 last-input). */
 export async function userIdleSeconds(
   execOrOpts: CollectorExec | IdleCollectorOptions = {},
 ): Promise<number> {
@@ -49,6 +49,7 @@ export async function sampleUserIdle(opts: IdleCollectorOptions = {}): Promise<I
   const platform = opts.platform ?? process.platform;
   if (platform === "darwin") return sampleDarwinIdle(opts);
   if (platform === "linux") return sampleLinuxIdle(opts);
+  if (platform === "win32") return sampleWin32Idle(opts);
   return {
     seconds: 0,
     locked: false,
@@ -73,6 +74,51 @@ async function sampleDarwinIdle(opts: IdleCollectorOptions): Promise<IdleSample>
       diagnostic: "ioreg unavailable",
     };
   }
+}
+
+/**
+ * Win32 idle via PowerShell → GetLastInputInfo / GetTickCount64.
+ * Headless / Session 0 / CI (no interactive desktop) fails gracefully.
+ */
+async function sampleWin32Idle(opts: IdleCollectorOptions): Promise<IdleSample> {
+  const exec = opts.exec ?? execFileAsync;
+  try {
+    const { stdout } = await exec(
+      "powershell.exe",
+      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", WIN32_IDLE_PS],
+      { encoding: "utf8", ...COLLECTOR_EXEC_OPTIONS },
+    );
+    return { seconds: parseWin32IdleSeconds(stdout), locked: false, source: "lastinput" };
+  } catch (err) {
+    return {
+      seconds: 0,
+      locked: false,
+      source: "none",
+      diagnostic: `Win32 idle unavailable (${formatErr(err)})`,
+    };
+  }
+}
+
+/**
+ * Compact PowerShell that prints `idleSeconds=<n>` via Win32 GetLastInputInfo.
+ * Single-line (no here-string) so `-Command` stays reliable under execFile.
+ * Exported for tests that assert the script shape without running PowerShell.
+ */
+export const WIN32_IDLE_PS =
+  "$c='using System;using System.Runtime.InteropServices;public static class EbbgateIdle{" +
+  "[StructLayout(LayoutKind.Sequential)]public struct LASTINPUTINFO{public uint cbSize;public uint dwTime;}" +
+  '[DllImport("user32.dll")]public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);' +
+  '[DllImport("kernel32.dll")]public static extern ulong GetTickCount64();' +
+  "public static long IdleSeconds(){LASTINPUTINFO lii=new LASTINPUTINFO();lii.cbSize=(uint)Marshal.SizeOf(lii);" +
+  "if(!GetLastInputInfo(ref lii))return 0;return (long)((GetTickCount64()-lii.dwTime)/1000UL);}}';" +
+  "Add-Type -TypeDefinition $c; Write-Output ('idleSeconds=' + [EbbgateIdle]::IdleSeconds())";
+
+/** Exported for tests: parse `idleSeconds=N` (or a bare integer) from PowerShell. */
+export function parseWin32IdleSeconds(output: string): number {
+  const m = /idleSeconds\s*=\s*(\d+)/i.exec(output) ?? /^\s*(\d+)\s*$/m.exec(output);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
 }
 
 async function sampleLinuxIdle(opts: IdleCollectorOptions): Promise<IdleSample> {

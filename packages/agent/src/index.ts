@@ -4,14 +4,18 @@ export {
   parseOnBattery,
   parseUpowerBattery,
   parseUpowerDisplay,
+  parseWin32Battery,
   sampleBattery,
+  WIN32_BATTERY_PS,
 } from "./collectors/battery.js";
 export {
   idleSecondsFromLoginctl,
   parseHidIdleSeconds,
   parseLoginctlSession,
+  parseWin32IdleSeconds,
   sampleUserIdle,
   userIdleSeconds,
+  WIN32_IDLE_PS,
 } from "./collectors/idle.js";
 export { probeOllama } from "./collectors/ollama.js";
 export { freeRamGb } from "./collectors/ram.js";
@@ -27,13 +31,18 @@ export { postPresence, runDaemon } from "./daemon.js";
 export { isEntrypoint } from "./entrypoint.js";
 export { loadEnvFile, parseEnvFile } from "./envfile.js";
 export {
+  buildSchtasksWrapper,
   buildSystemdUserUnit,
   configDispatcherUrl,
+  escapeCmdPath,
+  escapeCmdSetValue,
   installAgent,
   type LaunchctlRunner,
   renderLaunchAgentPlist,
+  renderSchtasksWrapper,
   renderSystemdUserUnit,
   resolveServiceManager,
+  type SchtasksRunner,
   type ServiceManager,
   type SystemctlRunner,
   uninstallAgent,
@@ -44,7 +53,9 @@ export {
   AGENT_VERSION,
   DEFAULT_GATEWAY_URL,
   LAUNCH_AGENT_LABEL,
+  SCHTASKS_TASK_NAME,
   SYSTEMD_USER_UNIT,
+  schtasksWrapperPath,
   systemdUserUnitPath,
 } from "./paths.js";
 export { buildPresenceReport } from "./report.js";

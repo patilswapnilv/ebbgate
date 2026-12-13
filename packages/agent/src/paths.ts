@@ -22,6 +22,18 @@ export function systemdUserUnitPath(env: NodeJS.ProcessEnv = process.env): strin
   return join(configHome, "systemd", "user", SYSTEMD_USER_UNIT);
 }
 
+/** Task Scheduler task name written by `ebbgate agent install --schtasks`. */
+export const SCHTASKS_TASK_NAME = "EbbgateAgent";
+
+/**
+ * Wrapper `.cmd` that Task Scheduler runs at logon.
+ * Lives under `~/.ebbgate` (or `USERPROFILE\\.ebbgate` on Windows).
+ */
+export function schtasksWrapperPath(env: NodeJS.ProcessEnv = process.env): string {
+  const home = env.USERPROFILE?.trim() || env.HOME?.trim() || homedir();
+  return join(home, ".ebbgate", "ebbgate-agent.cmd");
+}
+
 export const DEFAULT_INTERVAL_MS = 30_000;
 export const DEFAULT_RUNNER_PORT = 8787;
 /** TODO(verify-paperclip): confirm local OpenClaw http adapter path. */

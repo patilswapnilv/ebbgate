@@ -150,9 +150,25 @@ Then re-run `ebbgate doctor`.
 
 ### `ebbgate agent install --systemd is only supported on Linux`
 
-**Cause:** `--systemd` selects the Linux user-unit installer; macOS uses launchd instead.
+**Cause:** `--systemd` selects the Linux user-unit installer; macOS uses launchd and Windows uses Task Scheduler.
 
-**Fix:** On Linux run `ebbgate agent install` or `ebbgate agent install --systemd`. On macOS omit `--systemd` (or use `ebbgate agent install` for launchd).
+**Fix:** On Linux run `ebbgate agent install` or `ebbgate agent install --systemd`. On macOS omit `--systemd` (or use `ebbgate agent install` for launchd). On Windows use `ebbgate agent install` or `ebbgate agent install --schtasks`.
+
+---
+
+### `ebbgate agent install --schtasks is only supported on Windows`
+
+**Cause:** `--schtasks` selects the Windows Task Scheduler installer.
+
+**Fix:** On Windows run `ebbgate agent install` or `ebbgate agent install --schtasks`. On macOS/Linux omit `--schtasks`.
+
+---
+
+### `wrote …/ebbgate-agent.cmd but schtasks was not found` / Task Scheduler errors
+
+**Cause:** `schtasks` is missing from `PATH`, or the current user cannot register a logon task. The wrapper `.cmd` is still written under `%USERPROFILE%\.ebbgate\`.
+
+**Fix:** Ensure Task Scheduler / `schtasks` is available (standard on Windows), re-run `ebbgate agent install --schtasks`, or skip the task: `ebbgate agent run` / `ebbgate serve --with-agent`.
 
 ---
 
@@ -180,11 +196,19 @@ Or skip the service: `ebbgate agent run` / `ebbgate serve --with-agent`.
 
 ---
 
+### `collectors: mode-only (Win32 idle unavailable…)` on Windows
+
+**Cause:** No interactive desktop (Session 0 / headless / CI), or PowerShell / CIM probes failed. Presence still heartbeats; idle/battery stay at safe defaults (0 / AC).
+
+**Fix:** Run under an interactive user session, or drive state with `ebbgate busy on|off|auto`.
+
+---
+
 ### `set EBBGATE_NODE or write ~/.ebbgate/node (ebbgate agent install --node <id>)`
 
 **Cause:** No node id in the environment or `~/.ebbgate/node` when the config has several nodes (or none yet).
 
-**Fix:** `export EBBGATE_NODE=<id>` (or write that id to `~/.ebbgate/node`). `ebbgate agent install --node <id>` (macOS launchd or Linux `--systemd`) does both.
+**Fix:** `export EBBGATE_NODE=<id>` (or write that id to `~/.ebbgate/node`). `ebbgate agent install --node <id>` (macOS launchd, Linux `--systemd`, or Windows `--schtasks`) does both.
 
 ---
 

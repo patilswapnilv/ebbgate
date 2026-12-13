@@ -430,7 +430,9 @@ function checkHeartbeat(ctx: Context, nodes?: NodeStatusLite[]): CheckResult {
         ? `on that Mac: \`ebbgate agent install --node ${first}\`, then \`ebbgate status\``
         : process.platform === "linux"
           ? `on that machine: \`ebbgate agent install --systemd --node ${first}\` (or \`ebbgate serve --with-agent\` / \`ebbgate agent run\`), then \`ebbgate status\``
-          : `on that machine: \`ebbgate serve --with-agent\` (or \`ebbgate agent run\`) with --node ${first} if needed`,
+          : process.platform === "win32"
+            ? `on that machine: \`ebbgate agent install --schtasks --node ${first}\` (or \`ebbgate serve --with-agent\` / \`ebbgate agent run\`), then \`ebbgate status\``
+            : `on that machine: \`ebbgate serve --with-agent\` (or \`ebbgate agent run\`) with --node ${first} if needed`,
   };
 }
 

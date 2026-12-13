@@ -111,9 +111,11 @@ describe("ebbgate agent install / uninstall (launchd, injected)", () => {
     expect(lc.calls).toEqual([]);
   });
 
-  it("refuses unsupported platforms (Windows) before writing anything", async () => {
+  it("refuses --launchd on Windows before writing anything", async () => {
     const lc = fakeLaunchctl();
-    await expect(install(lc.run, { platform: "win32" })).rejects.toThrow(/#56|issues\/56/);
+    await expect(install(lc.run, { platform: "win32", serviceManager: "launchd" })).rejects.toThrow(
+      /only supported on macOS/,
+    );
     expect(existsSync(plistPath)).toBe(false);
     expect(lc.calls).toEqual([]);
   });

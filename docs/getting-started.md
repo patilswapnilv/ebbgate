@@ -182,23 +182,23 @@ ebbgate task add "summarise my notes"             # --agent ID, --label L (repea
 
 It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` puts labels on the wake body so you can try `match.label` rules without a Paperclip round-trip; real Paperclip wakes omit labels, and `/run` fetches them from the issue API when your config has label rules (fail closed on lookup failure — see [`policy.md`](./policy.md)).
 
-The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, `ebbgate agent install --systemd` on Linux, or `ebbgate serve --with-agent` / `ebbgate agent run` — see [Linux presence](#linux-presence)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
+The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, `ebbgate agent install --systemd` on Linux, `ebbgate agent install --schtasks` on Windows, or `ebbgate serve --with-agent` / `ebbgate agent run` — see [Linux / Windows presence](#linux-presence)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
 
-## Linux presence
+## Linux / Windows presence
 
-Linux nodes report real idle/lock and battery/AC when the host provides them, and install a systemd user service the same way macOS uses launchd.
+Linux and Windows nodes report real idle and battery/AC when the host provides them, and install a user-scoped background job the same way macOS uses launchd.
 
 ### Collectors
 
-| Signal       | Source                                                             | Fallback                                 |
-| ------------ | ------------------------------------------------------------------ | ---------------------------------------- |
-| Idle / lock  | `loginctl` (`LockedHint`, `IdleHint`, `IdleSinceHint` / monotonic) | mode-only                                |
-| Battery / AC | `upower` (DisplayDevice), else `/sys/class/power_supply`           | treat as AC / mode-only note in `status` |
-| RAM / Ollama | `os.freemem()` (+ optional probes) / Ollama HTTP                   | empty lists / 0                          |
+| Signal       | Linux                                                              | Windows                                                  | Fallback                                 |
+| ------------ | ------------------------------------------------------------------ | -------------------------------------------------------- | ---------------------------------------- |
+| Idle / lock  | `loginctl` (`LockedHint`, `IdleHint`, `IdleSinceHint` / monotonic) | Win32 `GetLastInputInfo` / `GetTickCount64` (PowerShell) | mode-only                                |
+| Battery / AC | `upower` (DisplayDevice), else `/sys/class/power_supply`           | `Get-CimInstance Win32_Battery`                          | treat as AC / mode-only note in `status` |
+| RAM / Ollama | `os.freemem()` (+ optional probes) / Ollama HTTP                   | same                                                     | empty lists / 0                          |
 
-Desktops without a battery stay AC-powered. Headless containers without `systemd-logind` never crash: presence keeps heartbeating and `ebbgate status` prints `collectors: mode-only (…)` with the diagnostic. Use `ebbgate busy on|off|auto` when you need to force available vs busy.
+Desktops without a battery stay AC-powered. Headless hosts without logind / an interactive desktop never crash: presence keeps heartbeating and `ebbgate status` prints `collectors: mode-only (…)` with the diagnostic. Use `ebbgate busy on|off|auto` when you need to force available vs busy.
 
-### Install
+### Install (Linux systemd)
 
 ```bash
 npm i -g ebbgate   # stable path (avoid relying on the npx cache under systemd)
@@ -216,7 +216,26 @@ systemctl --user enable --now ebbgate-agent.service
 
 `ebbgate agent uninstall` stops/disables the unit, removes the file, and reloads the user daemon.
 
-If `systemctl --user` cannot reach a session bus (common on headless hosts), the unit file is still written and the error points at `loginctl enable-linger $USER`. Or skip the service and run presence in-process:
+If `systemctl --user` cannot reach a session bus (common on headless hosts), the unit file is still written and the error points at `loginctl enable-linger $USER`.
+
+### Install (Windows Task Scheduler)
+
+```powershell
+npm i -g ebbgate   # stable path (avoid relying on the npx cache under the task)
+ebbgate agent install --schtasks `
+  [--node <id>] [--dispatcher URL] [--gateway URL] [--config PATH] `
+  [--runner-host HOST] [--env-file PATH]
+```
+
+On Windows, `ebbgate agent install` defaults to Task Scheduler (you can still pass `--schtasks` explicitly). It writes `%USERPROFILE%\.ebbgate\ebbgate-agent.cmd` (env-file **path** only — never secret values; paths with spaces are quoted), then registers a current-user `ONLOGON` task named `EbbgateAgent` at least privilege (`/RL LIMITED` — no admin/UAC elevation):
+
+```text
+schtasks /Create /TN EbbgateAgent /TR …\ebbgate-agent.cmd /SC ONLOGON /RL LIMITED /F
+```
+
+`ebbgate agent uninstall` deletes the task and removes the wrapper. Check with `schtasks /Query /TN EbbgateAgent` or `ebbgate status`.
+
+### Run without a service
 
 1. **One process:** from the folder with `ebbgate.yaml` and `.env`:
 
@@ -228,8 +247,6 @@ If `systemctl --user` cannot reach a session bus (common on headless hosts), the
    A one-node config (the `init` default) needs no `--node`. With several nodes, pass `--node <id>`.
 
 2. **Separate presence process:** `ebbgate agent run` infers the node from a one-node config (or uses `EBBGATE_NODE` / `--node`). Point it at the dispatcher with `EBBGATE_DISPATCHER_URL` (default `http://127.0.0.1:8790`).
-
-Windows presence remains open on [#56](https://github.com/patilswapnilv/ebbgate/issues/56).
 
 ## Point Paperclip HTTP adapter at Ebbgate
 
@@ -411,17 +428,17 @@ Work through FAIL lines until they are gone. `doctor` is read-only by default: i
 
 Numbers marked **measured** come from the onboarding audit. Everything else is still an estimate. The README "Quickstart (5 minutes)" starts after these prerequisites.
 
-| Step                                                | Time                                    | Platform      | Notes                                                                                                                                  |
-| --------------------------------------------------- | --------------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js 24.11+ and pnpm                             | ~5 minutes (not timed)                  | macOS / Linux | Required by Paperclip; also covers Ebbgate                                                                                             |
-| Ollama install                                      | a few minutes (not timed)               | macOS / Linux | Install paths differ; see step 2                                                                                                       |
-| Ollama model download                               | **untimed**                             | macOS / Linux | Usually the longest step; bandwidth-bound (~2 GB for `llama3.2`). Called out because the audit did not time it                         |
-| Paperclip onboard (`npx paperclipai onboard --yes`) | **~1–2 min (71 s measured)**            | macOS / Linux | Plus company wizard and minting a board token (interactive; not separately timed). **Token expires in 30 days** — rotate before then   |
-| Ebbgate (`init`, `doctor`, `serve`, adapter)        | ~5–10 minutes (not timed)               | macOS / Linux | `npx ebbgate …` (no clone). Includes **allowlist**, hire, and **Test Environment** verification                                        |
-| Presence agent (`ebbgate agent install`)            | ~1 minute (not timed)                   | macOS / Linux | launchd on macOS; `ebbgate agent install --systemd` on Linux (loginctl/upower; mode-only fallback)                                     |
-| **Total from a clean machine**                      | dominated by the **untimed** model pull | macOS / Linux | Paperclip is no longer the unknown (~1–2 min). Without a model download, the rest is tens of minutes, not "about an hour" of guesswork |
-| Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min, init+doctor ≤5 min                    |
-| Demo only (`ebbgate demo`)                          | **~7 s measured**                       | macOS / Linux | No Paperclip, Ollama, or keys; onboarding CI asserts demo ≤60s; `npx ebbgate demo`                                                     |
+| Step                                                | Time                                    | Platform                | Notes                                                                                                                                  |
+| --------------------------------------------------- | --------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js 24.11+ and pnpm                             | ~5 minutes (not timed)                  | macOS / Linux           | Required by Paperclip; also covers Ebbgate                                                                                             |
+| Ollama install                                      | a few minutes (not timed)               | macOS / Linux           | Install paths differ; see step 2                                                                                                       |
+| Ollama model download                               | **untimed**                             | macOS / Linux           | Usually the longest step; bandwidth-bound (~2 GB for `llama3.2`). Called out because the audit did not time it                         |
+| Paperclip onboard (`npx paperclipai onboard --yes`) | **~1–2 min (71 s measured)**            | macOS / Linux           | Plus company wizard and minting a board token (interactive; not separately timed). **Token expires in 30 days** — rotate before then   |
+| Ebbgate (`init`, `doctor`, `serve`, adapter)        | ~5–10 minutes (not timed)               | macOS / Linux           | `npx ebbgate …` (no clone). Includes **allowlist**, hire, and **Test Environment** verification                                        |
+| Presence agent (`ebbgate agent install`)            | ~1 minute (not timed)                   | macOS / Linux / Windows | launchd; `--systemd` (loginctl/upower); `--schtasks` (Win32 last-input/CIM); mode-only fallback                                        |
+| **Total from a clean machine**                      | dominated by the **untimed** model pull | macOS / Linux           | Paperclip is no longer the unknown (~1–2 min). Without a model download, the rest is tens of minutes, not "about an hour" of guesswork |
+| Playground (`ebbgate try`)                          | **under 5 min** (CI-asserted)           | macOS / Linux           | No Paperclip, OpenClaw, config, or keys; onboarding CI (ubuntu + macOS) asserts try+task ≤5 min, init+doctor ≤5 min                    |
+| Demo only (`ebbgate demo`)                          | **~7 s measured**                       | macOS / Linux           | No Paperclip, Ollama, or keys; onboarding CI asserts demo ≤60s; `npx ebbgate demo`                                                     |
 
 Verified Paperclip steps (2026.1207.0) that the table's "adapter" row covers: private-endpoint **allowlist**, agent hire with the `http` adapter, **Test Environment** (`HEAD` probe → `405`), board-token wake/comment, and **30-day token expiry**. Details are in [Point Paperclip HTTP adapter at Ebbgate](#point-paperclip-http-adapter-at-ebbgate) and [Get `PAPERCLIP_API_KEY`](#get-paperclip_api_key).
 

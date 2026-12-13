@@ -64,13 +64,13 @@ The dispatcher sends a runner exactly these headers, and the local runner shim (
 
 ## Presence
 
-Each node runs `@ebbgate/agent`, which POSTs a `PresenceReport` every 30s (`ebbgate agent run`, `ebbgate agent install` on macOS / `ebbgate agent install --systemd` on Linux, or `ebbgate serve --with-agent`). The dispatcher derives `available` | `busy` | `offline` (`mode=busy` or `onBattery` → busy; no report past `offlineAfterSeconds` → offline).
+Each node runs `@ebbgate/agent`, which POSTs a `PresenceReport` every 30s (`ebbgate agent run`, `ebbgate agent install` on macOS / `--systemd` on Linux / `--schtasks` on Windows, or `ebbgate serve --with-agent`). The dispatcher derives `available` | `busy` | `offline` (`mode=busy` or `onBattery` → busy; no report past `offlineAfterSeconds` → offline).
 
 - **macOS:** idle via `ioreg`, battery via `pmset`, install via launchd.
 - **Linux:** idle/lock via `loginctl`, battery/AC via `upower` (or `/sys/class/power_supply`), install via a systemd user unit. Headless / container hosts without logind or power data fall back to **mode-only** (`ebbgate status` says so); heartbeats still mark the node online and `ebbgate busy on|off|auto` drives available vs busy.
-- **Windows:** presence agent still open ([#56](https://github.com/patilswapnilv/ebbgate/issues/56)).
+- **Windows:** idle via Win32 `GetLastInputInfo`, battery/AC via `Win32_Battery` CIM, install via a current-user Task Scheduler task at logon. Headless / non-interactive sessions fall back to **mode-only** the same way.
 
-See [Linux presence](./getting-started.md#linux-presence).
+See [Linux / Windows presence](./getting-started.md#linux-presence).
 
 Transitions:
 

@@ -39,6 +39,12 @@ export async function main(argv: string[]): Promise<void> {
         console.log(`config=${result.settings.configPath}`);
         console.log("check it: systemctl --user status ebbgate-agent.service");
         console.log("          ebbgate status");
+      } else if (result.kind === "schtasks") {
+        console.log(`installed Task Scheduler task → ${result.path}`);
+        console.log(`node=${node} dispatcher=${result.settings.dispatcherUrl}`);
+        console.log(`config=${result.settings.configPath}`);
+        console.log("check it: schtasks /Query /TN EbbgateAgent");
+        console.log("          ebbgate status");
       } else {
         console.log(`installed launch agent → ${result.path}`);
         console.log(`node=${node} dispatcher=${result.settings.dispatcherUrl}`);
@@ -55,7 +61,12 @@ export async function main(argv: string[]): Promise<void> {
     }
     if (sub === "uninstall") {
       const result = await uninstallAgent({});
-      const label = result.kind === "systemd" ? "systemd user service" : "launch agent";
+      const label =
+        result.kind === "systemd"
+          ? "systemd user service"
+          : result.kind === "schtasks"
+            ? "Task Scheduler task"
+            : "launch agent";
       console.log(
         result.removed
           ? `uninstalled ${label} (removed ${result.path})`
@@ -171,6 +182,8 @@ function parseFlags(args: string[]): {
       out.serviceManager = "systemd";
     } else if (a === "--launchd") {
       out.serviceManager = "launchd";
+    } else if (a === "--schtasks") {
+      out.serviceManager = "schtasks";
     }
   }
   return out;
@@ -181,14 +194,15 @@ function helpText(): string {
 
 Usage:
   ebbgate agent install [--node <id>] [--dispatcher URL] [--gateway URL] [--config PATH]
-                        [--runner-host HOST] [--env-file PATH] [--systemd]
-                        (macOS launchd; Linux systemd user service — default on Linux,
-                         or pass --systemd)
+                        [--runner-host HOST] [--env-file PATH] [--systemd|--schtasks|--launchd]
+                        (macOS launchd; Linux systemd — default on Linux / --systemd;
+                         Windows Task Scheduler — default on Windows / --schtasks)
   ebbgate agent uninstall
   ebbgate agent run [--node <id>]   presence loop (infers node from a one-node config)
   ebbgate busy on|off|auto
-  ebbgate status                    idle/battery via ioreg+pmset (macOS) or loginctl+upower
-                                    (Linux); mode-only fallback when collectors are missing
+  ebbgate status                    idle/battery via ioreg+pmset (macOS), loginctl+upower
+                                    (Linux), or Win32 last-input+CIM (Windows); mode-only
+                                    fallback when collectors are missing
   ebbgate runner
 `;
 }

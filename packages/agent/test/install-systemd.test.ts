@@ -43,18 +43,16 @@ function fakeSystemctl(fail: string[] = []): { run: SystemctlRunner; calls: stri
 }
 
 describe("resolveServiceManager", () => {
-  it("defaults darwin→launchd and linux→systemd", () => {
+  it("defaults darwin→launchd, linux→systemd, win32→schtasks", () => {
     expect(resolveServiceManager("darwin")).toBe("launchd");
     expect(resolveServiceManager("linux")).toBe("systemd");
+    expect(resolveServiceManager("win32")).toBe("schtasks");
   });
 
   it("accepts explicit --systemd on linux and refuses it elsewhere", () => {
     expect(resolveServiceManager("linux", "systemd")).toBe("systemd");
     expect(() => resolveServiceManager("darwin", "systemd")).toThrow(/only supported on Linux/);
-  });
-
-  it("refuses unsupported platforms with a pointer at #56", () => {
-    expect(() => resolveServiceManager("win32")).toThrow(/#56|issues\/56/);
+    expect(() => resolveServiceManager("win32", "systemd")).toThrow(/only supported on Linux/);
   });
 });
 
