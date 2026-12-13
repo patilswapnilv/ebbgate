@@ -182,7 +182,21 @@ ebbgate task add "summarise my notes"             # --agent ID, --label L (repea
 
 It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` puts labels on the wake body so you can try `match.label` rules without a Paperclip round-trip; real Paperclip wakes omit labels, and `/run` fetches them from the issue API when your config has label rules (fail closed on lookup failure — see [`policy.md`](./policy.md)).
 
-The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, `ebbgate agent install --systemd` on Linux, `ebbgate agent install --schtasks` on Windows, or `ebbgate serve --with-agent` / `ebbgate agent run` — see [Linux / Windows presence](#linux-presence)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
+The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, `ebbgate agent install --systemd` on Linux, `ebbgate agent install --schtasks` on Windows, or `ebbgate serve --with-agent` / `ebbgate agent run` — see [Linux / Windows presence](#linux-presence)) and point Paperclip at Ebbgate. On **macOS**, optionally install the [SwiftBar menu-bar plugin](#macos-menu-bar-swiftbar). The next section is that last step in more detail.
+
+## macOS menu bar (SwiftBar)
+
+**macOS only.** After `ebbgate serve` and `ebbgate agent install`, the SwiftBar plugin shows live presence, held-queue count, battery/AC and idle, and one-click `busy` / `away` / `back` / `doctor` actions. Details: [Explainability → SwiftBar](./explainability.md#swiftbar-macos-menu-bar).
+
+```bash
+# Install SwiftBar from https://github.com/swiftbar/SwiftBar, then:
+npm i -g ebbgate
+ebbgate swiftbar install
+# preview the menu without SwiftBar:
+ebbgate status --swiftbar
+```
+
+Put `EG_PAPERCLIP_SECRET` in SwiftBar's environment (or keep a mode-600 `.env` where `status` can load it). If the dispatcher is down, the title shows `○ ebbgate stopped` instead of crashing the menu bar. Uninstall with `ebbgate swiftbar uninstall`.
 
 ## Linux / Windows presence
 

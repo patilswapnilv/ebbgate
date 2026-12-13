@@ -3,24 +3,30 @@ import { resolve } from "node:path";
 import {
   formatDecisionLine,
   formatDispatcherStatus,
+  formatSwiftBarMenu,
   formatWhy,
   loadEnvFile,
   printStatus,
   readMode,
+  readNodeId,
   type StatusDecision,
+  type SwiftBarDispatcherState,
 } from "@ebbgate/agent";
 import { SECRETS_FILE } from "./generate/secrets-file.js";
 
 /**
  * Explainability commands against the dispatcher (all read-only, all behind the
  * shared secret):
- *   ebbgate status [--json]            presence, queue counts, why each task waits
+ *   ebbgate status [--json|--swiftbar] presence, queue counts, why each task waits
  *   ebbgate why <taskId> [--json]      every decision for one task, and why
  *   ebbgate decisions [filters] [--json]  the audit log, newest first
  *
  * The secret is resolved like `ebbgate serve` / `task add`: EG_PAPERCLIP_SECRET
  * from the process environment or ./.env (environment wins), or `--secret-file`
  * / `--env`. Never argv, never printed.
+ *
+ * `--swiftbar` prints a SwiftBar / xbar plugin document and always exits 0 so a
+ * missing dispatcher never crashes the menu bar.
  */
 
 export const EXPLAIN_EXIT = { ok: 0, notFound: 1, error: 2 } as const;
@@ -44,6 +50,7 @@ interface Common {
   dispatcher: string;
   secret: string | null;
   json: boolean;
+  swiftbar: boolean;
   rest: string[];
   flags: Map<string, string>;
 }
@@ -102,6 +109,7 @@ export function parseExplainArgs(
   const flags = new Map<string, string>();
   const rest: string[] = [];
   let json = false;
+  let swiftbar = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
     if (!a.startsWith("--")) {
@@ -113,6 +121,13 @@ export function parseExplainArgs(
       json = true;
       continue;
     }
+    if (name === "--swiftbar") {
+      if (!allowed.includes("--swiftbar")) {
+        throw new ExplainUsageError(`unknown flag ${name}`);
+      }
+      swiftbar = true;
+      continue;
+    }
     if (!VALUE_FLAGS.has(name) || !allowed.includes(name)) {
       throw new ExplainUsageError(`unknown flag ${name}`);
     }
@@ -120,6 +135,9 @@ export function parseExplainArgs(
     if (value === undefined || value.startsWith("--"))
       throw new ExplainUsageError(`${name} needs a value`);
     flags.set(name, value);
+  }
+  if (json && swiftbar) {
+    throw new ExplainUsageError("use either --json or --swiftbar, not both");
   }
   const dispatcher = (
     flags.get("--dispatcher") ??
@@ -134,7 +152,7 @@ export function parseExplainArgs(
   const cwd = opts.cwd ?? process.cwd();
   const warn = opts.warn ?? (() => {});
   const secret = resolveExplainSecret(flags, env, cwd, readFile, warn);
-  return { dispatcher, secret: secret || null, json, rest, flags };
+  return { dispatcher, secret: secret || null, json, swiftbar, rest, flags };
 }
 
 async function getJson(
@@ -185,19 +203,68 @@ function resolveDeps(deps: ExplainDeps) {
 
 const SECRET_FLAGS = ["--dispatcher", "--secret-file", "--env", "--env-file"] as const;
 
+function readLocalMode(): string {
+  try {
+    return readMode();
+  } catch {
+    return "auto";
+  }
+}
+
+function emitSwiftBar(
+  out: (line: string) => void,
+  env: NodeJS.ProcessEnv,
+  dispatcher: SwiftBarDispatcherState,
+  now: Date,
+): number {
+  const menu = formatSwiftBarMenu({
+    localMode: readLocalMode(),
+    nodeId: readNodeId(env) ?? null,
+    ebbgateBin: env.EBBGATE_BIN?.trim() || "ebbgate",
+    dispatcher,
+    now,
+  });
+  // formatSwiftBarMenu already ends with a newline; write once without an extra blank line.
+  out(menu.endsWith("\n") ? menu.slice(0, -1) : menu);
+  return EXPLAIN_EXIT.ok;
+}
+
+function classifyStatusFailure(message: string): SwiftBarDispatcherState {
+  if (/no EG_PAPERCLIP_SECRET/i.test(message)) return { kind: "no-secret" };
+  if (/HTTP 401/.test(message)) return { kind: "unauthorized" };
+  if (/unreachable|did not answer/i.test(message)) return { kind: "stopped" };
+  return { kind: "error", message };
+}
+
 /** `ebbgate status`. Without a dispatcher secret, falls back to the node-local view. */
 export async function runStatusCommand(argv: string[], deps: ExplainDeps = {}): Promise<number> {
   const d = resolveDeps(deps);
   let c: Common;
   try {
-    c = parseExplainArgs(argv, d.env, d.readFile, SECRET_FLAGS, {
+    c = parseExplainArgs(argv, d.env, d.readFile, [...SECRET_FLAGS, "--swiftbar"], {
       cwd: d.cwd,
       warn: d.err,
     });
   } catch (e) {
+    // SwiftBar must never crash the menu bar on a bad flag / path.
+    if (argv.includes("--swiftbar")) {
+      return emitSwiftBar(d.out, d.env, { kind: "error", message: (e as Error).message }, d.now());
+    }
     d.err(`ebbgate status: ${(e as Error).message}`);
     return EXPLAIN_EXIT.error;
   }
+
+  if (c.swiftbar) {
+    if (!c.secret) {
+      return emitSwiftBar(d.out, d.env, { kind: "no-secret" }, d.now());
+    }
+    const r = await getJson(c, "/status", d.fetchFn);
+    if (!r.ok) {
+      return emitSwiftBar(d.out, d.env, classifyStatusFailure(r.message), d.now());
+    }
+    return emitSwiftBar(d.out, d.env, { kind: "ok", body: r.body }, d.now());
+  }
+
   if (!c.secret && !c.json) {
     d.out(await (deps.localStatus ?? (() => printStatus(d.env)))());
     return EXPLAIN_EXIT.ok;
@@ -211,16 +278,10 @@ export async function runStatusCommand(argv: string[], deps: ExplainDeps = {}): 
     d.out(JSON.stringify(r.body, null, 2));
     return EXPLAIN_EXIT.ok;
   }
-  let mode = "auto";
-  try {
-    mode = readMode();
-  } catch {
-    // no local mode file: fine on the dispatcher host
-  }
   d.out(
     [
       `dispatcher: ${c.dispatcher}`,
-      `local mode: ${mode}`,
+      `local mode: ${readLocalMode()}`,
       ...formatDispatcherStatus(r.body, d.now()),
     ].join("\n"),
   );

@@ -69,3 +69,14 @@ export {
   type StatusDecision,
   type StatusWaiting,
 } from "./status-format.js";
+export {
+  formatSwiftBarMenu,
+  parseSwiftBarStatus,
+  SWIFTBAR_DOCS_URL,
+  SWIFTBAR_TEXT_MAX,
+  SWIFTBAR_WAITING_LIMIT,
+  type SwiftBarDispatcherState,
+  type SwiftBarFormatOptions,
+  scrubSwiftBarIdent,
+  scrubSwiftBarText,
+} from "./swiftbar-format.js";

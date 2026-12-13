@@ -157,6 +157,8 @@ npx ebbgate init && npx ebbgate doctor
 
    Or use `ebbgate serve --with-agent` / `ebbgate agent run` without installing a service.
 
+   On **macOS**, optional menu bar: `ebbgate swiftbar install` (needs [SwiftBar](https://github.com/swiftbar/SwiftBar)). Preview with `ebbgate status --swiftbar`. See [Explainability → SwiftBar](./docs/explainability.md#swiftbar-macos-menu-bar).
+
 3. **Point Paperclip at it** — prefer `ebbgate connect paperclip --yes`, or set the adapter to the `/run` URL `serve` printed. Details: [Getting started](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate).
 
 4. **Run `ebbgate doctor` again**: all PASS.
