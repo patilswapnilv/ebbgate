@@ -6,8 +6,9 @@ import type { TaskContextInput } from "./types.js";
  * Verified against Paperclip 2026.1207.0 (fixtures/paperclip/http-adapter-run.json):
  * runId, agentId, context.taskId (the issue id; absent on on-demand wakes) and
  * context.wakeReason. Paperclip sends neither context.companyId nor context.labels;
- * they are still read when present (e.g. from `ebbgate task add`), otherwise
- * companyId is "" and labels are empty, so `match.label` rules never match a real wake.
+ * they are still read when present (e.g. from `ebbgate task add`). When labels are
+ * empty, `/run` may fetch them via `PaperclipClient.getIssueLabels` if the config
+ * has `match.label` rules (fail closed on lookup failure).
  */
 export function parseRun(body: unknown, _headers: Headers): TaskContextInput {
   if (body === null || typeof body !== "object" || Array.isArray(body)) {

@@ -180,7 +180,7 @@ To check the dispatcher before Paperclip is connected, submit a task from the sa
 ebbgate task add "summarise my notes"             # --agent ID, --label L (repeatable), --dispatcher URL
 ```
 
-It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` lets you try `match.label` rules locally; real Paperclip does not send labels.
+It posts the same body as Paperclip's `http` adapter, signed with `EG_PAPERCLIP_SECRET` from `./.env` (the environment wins; the secret is never a flag), then prints the routing decision and the outcome: the runner's answer, or that the task is deferred until a local node is back. The default agent, `ebbgate-cli`, is not listed under `agents`, so it is treated as private. `--label` puts labels on the wake body so you can try `match.label` rules without a Paperclip round-trip; real Paperclip wakes omit labels, and `/run` fetches them from the issue API when your config has label rules (fail closed on lookup failure — see [`policy.md`](./policy.md)).
 
 The Quickstart then has you start the presence agent (`ebbgate agent install` on macOS, `ebbgate agent install --systemd` on Linux, or `ebbgate serve --with-agent` / `ebbgate agent run` — see [Linux presence](#linux-presence)) and point Paperclip at Ebbgate. The next section is that last step in more detail.
 
@@ -378,7 +378,7 @@ invented field set. If wakes fail auth after switching, check that TODO before
 falling back to plaintext (and rotate `EG_PAPERCLIP_SECRET` if it was ever
 stored as plaintext).
 
-What Paperclip sends: each wake is a JSON body with `runId`, `agentId`, `context` and `connectionInstructions` (a redacted real example is [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). On a wake for an assigned issue, `context.taskId` is the issue id. Paperclip does **not** send the issue's labels or the company id, so policy rules that match on a label never match a real wake (see [`policy.md`](./policy.md)). Paperclip counts any `2xx` as success, so a deferred run shows as succeeded in Paperclip, and Paperclip may wake the same issue again later; each wake is a new run.
+What Paperclip sends: each wake is a JSON body with `runId`, `agentId`, `context` and `connectionInstructions` (a redacted real example is [`fixtures/paperclip/http-adapter-run.json`](../fixtures/paperclip/http-adapter-run.json)). On a wake for an assigned issue, `context.taskId` is the issue id. Paperclip does **not** send the issue's labels or the company id in the wake body; when your config has `match.label` rules, Ebbgate fetches labels from the Paperclip issue API before routing (fail closed on failure — see [`policy.md`](./policy.md)). Paperclip counts any `2xx` as success, so a deferred run shows as succeeded in Paperclip, and Paperclip may wake the same issue again later; each wake is a new run.
 
 Paperclip expects a **2xx** from `/run` when the wake was accepted, not when the work has finished. Ebbgate returns 2xx (including `202` when a task is deferred).
 

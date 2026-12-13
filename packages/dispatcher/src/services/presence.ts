@@ -32,6 +32,7 @@ import {
   releaseOwnClaims,
   releaseStaleClaims,
 } from "./queue.js";
+import { annotateFailClosedDefer, applyResolvedLabels } from "./resolve-labels.js";
 import { forwardToRunner, idempotencyKeyFor } from "./runner.js";
 import {
   claimInterruptedRuns,
@@ -236,9 +237,14 @@ export function createPresenceService(deps: {
       interrupted_reason: "node_offline",
       http_status: null,
     };
-    const task = recoveryTask(synthetic, payload);
     const nodes = listNodeStatuses();
+    const recovered = await recoveryTask(synthetic, payload);
+    const task = recovered.task;
+    payload = recovered.storeBody;
     let decision: Decision = decide(task, nodes, config);
+    if (recovered.failClosedError) {
+      decision = annotateFailClosedDefer(decision, recovered.failClosedError);
+    }
     if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
       logger.error({ runId: row.run_id }, "refusing cloud replay for private tier");
       decision = {
@@ -255,6 +261,7 @@ export function createPresenceService(deps: {
     }
     if (decision.action === "defer") {
       // Still no local capacity: leave the claim to fail/retry like a failed wake.
+      // Label-lookup fail-closed also lands here so the drain backs off instead of cloud.
       throw new Error(`replay still deferred: ${decision.reason}`);
     }
     const decidedAt = now().toISOString();
@@ -369,12 +376,22 @@ export function createPresenceService(deps: {
     }
   }
 
-  /** Labels and tier for a recovered run, parsed exactly as ingress does. Fails closed. */
-  function recoveryTask(run: RunRow, payload: unknown): TaskContext {
+  /**
+   * Labels and tier for a recovered run, matching ingress (including N4 label
+   * fetch). Parse failures and label-lookup failures fail closed as private.
+   */
+  async function recoveryTask(
+    run: RunRow,
+    payload: unknown,
+  ): Promise<{ task: TaskContext; storeBody: unknown; failClosedError?: string }> {
     let labels: string[] = [];
+    let wakeReason: string | undefined;
     let tier: Tier = resolveTier(run.agent_id, config);
+    let parseFailed = false;
     try {
-      labels = paperclip.parseRun(payload, new Headers()).labels;
+      const parsed = paperclip.parseRun(payload, new Headers());
+      labels = parsed.labels;
+      wakeReason = parsed.wakeReason;
     } catch (err) {
       // Without labels we cannot know whether a label rule (e.g. local-files)
       // applies, so treat the task as private: it can wait, but never leak.
@@ -383,15 +400,36 @@ export function createPresenceService(deps: {
         "could not re-parse stored payload; treating as private",
       );
       tier = "private";
+      parseFailed = true;
     }
-    return {
+    const task: TaskContext = {
       runId: run.run_id,
       agentId: run.agent_id,
       companyId: run.company_id,
       ...(run.issue_id ? { issueId: run.issue_id } : {}),
+      ...(wakeReason ? { wakeReason } : {}),
       tier,
       labels,
     };
+    if (parseFailed) return { task, storeBody: payload };
+
+    const resolved = await applyResolvedLabels({
+      task,
+      body: payload,
+      policies: config.policies,
+      paperclip,
+    });
+    if (resolved.failClosed) {
+      logger.warn(
+        { runId: run.run_id, issueId: run.issue_id, err: resolved.failClosed.error },
+        "label lookup failed closed on recovery; treating as private",
+      );
+      task.tier = "private";
+      task.labels = [];
+      return { task, storeBody: payload, failClosedError: resolved.failClosed.error };
+    }
+    task.labels = resolved.labels;
+    return { task, storeBody: resolved.storeBody };
   }
 
   let recovering: Promise<void> | null = null;
@@ -433,14 +471,19 @@ export function createPresenceService(deps: {
       return;
     }
 
-    const task = recoveryTask(run, payload);
     // Re-decide with every node's live state. If the run was lost because its node
     // dropped, that node also counts as offline even if a heartbeat is still fresh.
     const nodeDropped = run.interrupted_reason !== "dispatcher_restart";
     const nodes = listNodeStatuses().map((n) =>
       nodeDropped && n.node === nodeId ? { ...n, state: "offline" as const } : n,
     );
+    const recovered = await recoveryTask(run, payload);
+    const task = recovered.task;
+    const storeBody = recovered.storeBody;
     let decision: Decision = decide(task, nodes, config);
+    if (recovered.failClosedError) {
+      decision = annotateFailClosedDefer(decision, recovered.failClosedError);
+    }
     if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
       // Defense in depth, as on ingress: unreachable while decide() guards, but a
       // replayed private run must never be the one path that skips the check.
@@ -478,7 +521,7 @@ export function createPresenceService(deps: {
           companyId: run.company_id,
           tier: task.tier,
           reason: decision.reason,
-          payload,
+          payload: storeBody,
           createdAt: decidedAt,
           ...withExpiry(deferExpiry(run.agent_id, decidedAt)),
         });
@@ -531,7 +574,7 @@ export function createPresenceService(deps: {
           ? { nodeId: decision.node, priority: decision.priority }
           : {}),
         startedAt: decidedAt,
-        payload,
+        payload: storeBody,
         origin: "replacement",
       });
       markRecovered(db, run.run_id, decidedAt);
@@ -544,7 +587,7 @@ export function createPresenceService(deps: {
 
     try {
       markDispatched(db, replacementId, now().toISOString());
-      const result = await forwardToRunner(runnerUrl, payload, new Headers(), fetchFn, {
+      const result = await forwardToRunner(runnerUrl, storeBody, new Headers(), fetchFn, {
         timeoutMs: config.server.runnerTimeoutMs,
         idempotencyKey: idempotencyKeyFor(run.run_id),
         forwardAuthorization: decision.action !== "cloud",

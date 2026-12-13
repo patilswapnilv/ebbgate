@@ -1,4 +1,4 @@
-import { decide, mayRunInCloud, resolveTier, type TaskContext } from "@ebbgate/core";
+import { type Decision, decide, mayRunInCloud, resolveTier, type TaskContext } from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-types.js";
 import { bearerMatches } from "../auth.js";
@@ -7,6 +7,7 @@ import { ParseError } from "../paperclip/parse.js";
 import { annotateDeferral } from "../services/annotate.js";
 import { expiryFor, getDeferredByRunId, persistDeferred } from "../services/queue.js";
 import { relayResponse } from "../services/relay.js";
+import { annotateFailClosedDefer, applyResolvedLabels } from "../services/resolve-labels.js";
 import { forwardToRunner, idempotencyKeyFor } from "../services/runner.js";
 import {
   finishRun,
@@ -102,18 +103,39 @@ export function runRoutes(): Hono<AppEnv> {
     }
 
     // Invariant: private / unknown never go to cloud (enforced again in decide()).
+    // When match.label rules exist and the wake has no labels, fetch them from
+    // Paperclip (N4). Any lookup failure fails closed: treat as private (never cloud).
     const nodes = presence.listNodeStatuses();
-    const decision = decide(task, nodes, config);
+    const resolved = await applyResolvedLabels({
+      task,
+      body,
+      policies: config.policies,
+      paperclip,
+    });
+    task.labels = resolved.labels;
+    const effectiveTier = resolved.failClosed?.tier ?? tier;
+    task.tier = effectiveTier;
+    const storeBody = resolved.storeBody;
+    if (resolved.failClosed) {
+      logger.warn(
+        { runId: task.runId, issueId: task.issueId, err: resolved.failClosed.error },
+        "label lookup failed closed; treating as private",
+      );
+    }
+    let decision: Decision = decide(task, nodes, config);
+    if (resolved.failClosed) {
+      decision = annotateFailClosedDefer(decision, resolved.failClosed.error);
+    }
     const decidedAt = now().toISOString();
     recordDecision(db, {
       runId: task.runId,
       agentId: task.agentId,
       ...(task.issueId ? { issueId: task.issueId } : {}),
-      tier,
+      tier: effectiveTier,
       decision,
       decidedAt,
     });
-    logDemoDecision(c.get("demo"), { task, tier, nodes, decision });
+    logDemoDecision(c.get("demo"), { task, tier: effectiveTier, nodes, decision });
 
     if (decision.action === "defer") {
       // CLI-origin tasks (`wakeReason: ebbgate_cli`) have no Paperclip issue/agent
@@ -126,9 +148,9 @@ export function runRoutes(): Hono<AppEnv> {
         ...(task.issueId ? { issueId: task.issueId } : {}),
         agentId: task.agentId,
         companyId: task.companyId,
-        tier,
+        tier: effectiveTier,
         reason: decision.reason,
-        payload: body,
+        payload: storeBody,
         createdAt: decidedAt,
         resumeVia,
         ...ttl(expiryFor(decidedAt, config.agents[task.agentId]?.deferTtlHours)),
@@ -180,11 +202,12 @@ export function runRoutes(): Hono<AppEnv> {
         companyId: task.companyId,
         target: "cloud",
         startedAt: decidedAt,
-        payload: body,
+        payload: storeBody,
       });
       if (!fresh) return c.json({ error: "duplicate run" }, 409);
       try {
         markDispatched(db, task.runId, now().toISOString());
+        // Forward the original wake body unchanged; storeBody may carry fetched labels.
         const result = await forwardToRunner(cloudRunner, body, c.req.raw.headers, fetchFn, {
           timeoutMs: config.server.runnerTimeoutMs,
           idempotencyKey: idempotencyKeyFor(task.runId),
@@ -216,7 +239,7 @@ export function runRoutes(): Hono<AppEnv> {
       nodeId,
       priority: decision.priority,
       startedAt: decidedAt,
-      payload: body,
+      payload: storeBody,
     });
     if (!fresh) return c.json({ error: "duplicate run" }, 409);
     try {

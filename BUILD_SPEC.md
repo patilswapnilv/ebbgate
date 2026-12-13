@@ -246,6 +246,8 @@ interface PaperclipClient {
   wakeAgent(args: { agentId: string; issueId?: string; reason: string }): Promise<void>;
   commentOnIssue(issueId: string, body: string): Promise<void>;
   addLabel(issueId: string, label: string): Promise<void>;
+  /** Issue label names for match.label routing when the wake omitted them (N4). */
+  getIssueLabels(issueId: string): Promise<string[]>;
 }
 ```
 

@@ -66,6 +66,7 @@ describe("ebbgate admit against the real dispatcher", () => {
         wakeAgent: async () => {},
         commentOnIssue: async () => {},
         addLabel: async () => {},
+        getIssueLabels: async () => [],
       },
       now: () => clock.now,
       demo: false,

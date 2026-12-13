@@ -80,8 +80,9 @@ export function parseTaskAddArgs(argv: string[]): TaskAddArgs {
  * The body Paperclip's `http` adapter POSTs, as verified against Paperclip
  * 2026.1207.0: `{...payloadTemplate, agentId, runId, context, connectionInstructions}`.
  * On an assignment wake `context.taskId` and `context.issueId` are both the issue id.
- * Real Paperclip sends neither `context.labels` nor the issue text: labels are
- * here to try `match.label` rules locally, and the text travels as a `prompt`
+ * Real Paperclip wakes omit `context.labels` (and the issue text): `--label` is
+ * here to try `match.label` rules without a Paperclip round-trip, and the text
+ * travels as a `prompt`
  * field, the way a key from the agent's `payloadTemplate` would.
  */
 export function buildRunPayload(args: {
