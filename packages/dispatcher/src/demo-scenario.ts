@@ -90,6 +90,9 @@ export function createDemoPaperclip(write?: (line: string) => void): PaperclipCl
     async addLabel(issueId, label) {
       log(`  🏷  paperclip: label ${issueId} +${label}`);
     },
+    async getIssueLabels() {
+      return [];
+    },
   };
 }
 

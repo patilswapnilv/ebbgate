@@ -24,6 +24,8 @@ export const REASON_CODES = {
   HELD_MAC_BUSY: "held until your Mac is free, because the policy says to wait",
   HELD_POLICY: "held because the policy says to wait",
   HELD_NO_RULE: "held because no policy rule matched (safe fallback)",
+  HELD_LABEL_LOOKUP_FAILED:
+    "held because issue label lookup failed (fail closed for match.label rules)",
   // Admission (Paperclip admissionCommand)
   ADMIT_NODE: "admitted: the policy runs this task on this node",
   ADMIT_REMOTE: "admitted: the policy allows this task to run remotely",

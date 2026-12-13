@@ -69,6 +69,7 @@ describe("privacy guarantee: no Paperclip API key (degraded mode)", () => {
     await expect(client.wakeAgent({ agentId: "a", reason: "r" })).rejects.toThrow(/skipped/);
     await expect(client.commentOnIssue("i", "b")).rejects.toThrow(/skipped/);
     await expect(client.addLabel("i", "l")).rejects.toThrow(/skipped/);
+    await expect(client.getIssueLabels("i")).rejects.toThrow(/skipped/);
     expect(h.net.sent).toEqual([]);
   });
 

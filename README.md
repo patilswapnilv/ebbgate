@@ -83,7 +83,7 @@ Ebbgate decides where a task runs; it doesn't run agents or call models. A local
 | label `local-files` | local              | local-low | defer     |
 | unknown agent       | treated as private |           |           |
 
-Details: [`docs/architecture.md`](./docs/architecture.md), [`docs/policy.md`](./docs/policy.md), [`docs/durable-queue.md`](./docs/durable-queue.md).
+Details: [`docs/architecture.md`](./docs/architecture.md), [`docs/policy.md`](./docs/policy.md), [`docs/durable-queue.md`](./docs/durable-queue.md). Real Paperclip wakes omit labels; when `match.label` rules are configured, `/run` fetches them from the issue API (fail closed on failure).
 
 ### Two-axis routing (proposed for `v0.2.0`)
 

@@ -52,6 +52,7 @@ describe("privacy guarantee: ebbgate admit", () => {
         wakeAgent: async () => {},
         commentOnIssue: async () => {},
         addLabel: async () => {},
+        getIssueLabels: async () => [],
       },
       now: () => new Date("2026-11-23T10:00:00.000Z"),
       demo: false,

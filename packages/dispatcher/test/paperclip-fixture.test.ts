@@ -20,7 +20,7 @@ describe("real Paperclip http adapter body (2026.1207.0)", () => {
   it("is a real capture, not the old assumed shape", () => {
     expect(realWake._paperclipVersion).toBe("2026.1207.0");
     expect(realWake.context.taskId).toBe(realWake.context.issueId);
-    // Real wakes carry neither; label rules cannot match them (docs/policy.md).
+    // Real wakes carry neither; /run fetches labels when match.label rules exist (N4).
     expect(realWake.context).not.toHaveProperty("companyId");
     expect(realWake.context).not.toHaveProperty("labels");
     expect(JSON.stringify(realWake)).not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/);
