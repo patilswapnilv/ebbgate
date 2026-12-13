@@ -323,8 +323,8 @@ macOS collectors, launchd install/uninstall, `busy` CLI, runner shim.
 _Acceptance:_ on a Mac, `ebbgate agent install` → dispatcher `/status` shows the node available; `ebbgate busy on` → busy within 30 s; stopping the agent → offline after 90 s.
 
 **M4 — CLI wizard + compose quickstart**
-`npx ebbgate init`, LiteLLM config generator, `examples/compose` (dispatcher + LiteLLM + Paperclip with a seeded demo company if feasible).
-_Acceptance:_ from a clean machine with Docker, the README quickstart works in under 10 minutes.
+`npx ebbgate init`, LiteLLM config generator, `examples/compose` (dispatcher + LiteLLM + Paperclip pinned to 2026.1207.0 with a seeded demo company; see `docs/compose-m4.md`).
+_Acceptance:_ from a clean machine with Docker, the README quickstart works in under 10 minutes (`seed` + `accept.mjs`).
 
 **M5 — Docs + README**
 README per the outline in §12, docs folder, demo-mode flag (`EG_DEMO=1`) that logs decisions in a readable, screen-recording-friendly format.

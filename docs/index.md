@@ -45,6 +45,7 @@ node examples/orchestra/orchestra.mjs
 | Guide | What it covers |
 | --- | --- |
 | [Getting started](./getting-started.md) | From-zero install through Paperclip and a green `doctor` (`v0.1.x`) |
+| [Compose M4 stack](./compose-m4.md) | Pinned Paperclip image + seeded company (`examples/compose`) |
 | [Architecture](./architecture.md) | Presence → dispatcher → local / cloud / defer |
 | [Privacy guarantee](./privacy-guarantee.md) | The tested promise and threat model |
 | [Two-axis routing](./two-axis-routing.md) | Proposed `v0.2.0` design: intensity × capability, probe, `POST /tasks` |

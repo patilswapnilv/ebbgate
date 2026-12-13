@@ -29,6 +29,8 @@ Ebbgate is a presence-aware router for [Paperclip](https://paperclip.ing) agent 
 
 **Tested with Paperclip 2026.1207.0** (`npx paperclipai onboard --yes`, `local_trusted` mode on loopback; onboard measured at 71 s). The Paperclip steps on this page that say "verified" were run against that version; newer versions may differ.
 
+For a reproducible Docker stack with that same pinned image and a seeded demo company (M4 acceptance), see [Compose M4 stack](./compose-m4.md) (`examples/compose`).
+
 Follow Paperclip's own docs — do not invent commands, and if a step below is marked `TODO(verify-paperclip)`, treat the official page as the source of truth:
 
 - [Installation (local or self-hosted)](https://docs.paperclip.ing/guides/getting-started/installation/)
