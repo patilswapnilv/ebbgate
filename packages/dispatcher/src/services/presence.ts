@@ -18,6 +18,14 @@ import { type DemoWriter, logDemoDecision, logDemoPresence } from "../demo.js";
 import type { Logger } from "../logger.js";
 import type { PaperclipClient } from "../paperclip/types.js";
 import { annotateDeferral, postPendingAnnotations } from "./annotate.js";
+import {
+  type EventBus,
+  emitPresenceChanged,
+  emitTaskQueued,
+  emitTaskRouted,
+  emitTaskStarted,
+  emitTaskTerminal,
+} from "./events.js";
 import type { Notifier } from "./notifier.js";
 import {
   clearSkippedReasons,
@@ -117,12 +125,13 @@ export function createPresenceService(deps: {
   config: EbbgateConfig;
   paperclip: PaperclipClient;
   notifier: Notifier;
+  events: EventBus;
   logger: Logger;
   now: () => Date;
   fetch?: typeof fetch;
   demo?: DemoWriter;
 }): PresenceService {
-  const { db, config, paperclip, notifier, logger, now } = deps;
+  const { db, config, paperclip, notifier, events, logger, now } = deps;
   const fetchFn = deps.fetch ?? fetch;
   const demo = deps.demo ?? (() => {});
   const owner = newLeaseOwner();
@@ -283,6 +292,13 @@ export function createPresenceService(deps: {
       decision,
       decidedAt,
     });
+    emitTaskRouted(events, {
+      taskId: row.run_id,
+      agentId: row.agent_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      decision,
+      ts: decidedAt,
+    });
     const inserted = insertRunning(db, {
       runId: replacementId,
       ...(row.issue_id ? { issueId: row.issue_id } : {}),
@@ -304,6 +320,17 @@ export function createPresenceService(deps: {
       return;
     }
     markDispatched(db, replacementId, now().toISOString());
+    emitTaskStarted(events, {
+      taskId: replacementId,
+      agentId: row.agent_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      tier: task.tier,
+      target: decision.action,
+      ...(decision.action === "local"
+        ? { nodeId: decision.node, priority: decision.priority }
+        : {}),
+      ts: now().toISOString(),
+    });
     const result = await forwardToRunner(runnerUrl, payload, new Headers(), fetchFn, {
       timeoutMs: config.server.runnerTimeoutMs,
       idempotencyKey: idempotencyKeyFor(row.run_id),
@@ -311,6 +338,17 @@ export function createPresenceService(deps: {
     });
     const ok = result.status >= 200 && result.status < 300;
     finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
+    emitTaskTerminal(events, {
+      outcome: ok ? "completed" : "failed",
+      taskId: replacementId,
+      agentId: row.agent_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      tier: task.tier,
+      target: decision.action,
+      ...(decision.action === "local" ? { nodeId: decision.node } : {}),
+      httpStatus: result.status,
+      ts: now().toISOString(),
+    });
     if (!ok) {
       throw new Error(`replay runner returned HTTP ${result.status}`);
     }
@@ -359,6 +397,12 @@ export function createPresenceService(deps: {
   ): Promise<void> {
     if (prev === next) return;
     logDemoPresence(demo, { node: nodeId, from: prev, to: next });
+    emitPresenceChanged(events, {
+      nodeId,
+      from: prev,
+      to: next,
+      ts: now().toISOString(),
+    });
 
     if (next === "offline") {
       // Claim the affected attempts synchronously, before any await, so runs
@@ -527,6 +571,22 @@ export function createPresenceService(deps: {
         });
         markRecovered(db, run.run_id, decidedAt);
       })();
+      emitTaskRouted(events, {
+        taskId: run.run_id,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        decision,
+        ts: decidedAt,
+      });
+      emitTaskQueued(events, {
+        taskId: `${run.run_id}:redecide`,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        tier: task.tier,
+        code: decision.why.code,
+        text: decision.why.text,
+        ts: decidedAt,
+      });
       if (decision.notify) {
         await notifier.notify("task_deferred", nodeId, `re-deferred ${run.run_id}`);
       }
@@ -580,6 +640,13 @@ export function createPresenceService(deps: {
       markRecovered(db, run.run_id, decidedAt);
       return fresh;
     })();
+    emitTaskRouted(events, {
+      taskId: run.run_id,
+      agentId: run.agent_id,
+      ...(run.issue_id ? { issueId: run.issue_id } : {}),
+      decision,
+      ts: decidedAt,
+    });
     if (!inserted) {
       logger.info({ runId: replacementId }, "replacement already exists; not dispatched again");
       return;
@@ -587,6 +654,17 @@ export function createPresenceService(deps: {
 
     try {
       markDispatched(db, replacementId, now().toISOString());
+      emitTaskStarted(events, {
+        taskId: replacementId,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        tier: task.tier,
+        target: decision.action,
+        ...(decision.action === "local"
+          ? { nodeId: decision.node, priority: decision.priority }
+          : {}),
+        ts: now().toISOString(),
+      });
       const result = await forwardToRunner(runnerUrl, storeBody, new Headers(), fetchFn, {
         timeoutMs: config.server.runnerTimeoutMs,
         idempotencyKey: idempotencyKeyFor(run.run_id),
@@ -600,9 +678,31 @@ export function createPresenceService(deps: {
         );
       }
       finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
+      emitTaskTerminal(events, {
+        outcome: ok ? "completed" : "failed",
+        taskId: replacementId,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        tier: task.tier,
+        target: decision.action,
+        ...(decision.action === "local" ? { nodeId: decision.node } : {}),
+        httpStatus: result.status,
+        ts: now().toISOString(),
+      });
     } catch (err) {
       logger.warn({ err: String(err), runId: replacementId }, "replacement forward failed");
       finishRun(db, replacementId, "failed", now().toISOString(), 502);
+      emitTaskTerminal(events, {
+        outcome: "failed",
+        taskId: replacementId,
+        agentId: run.agent_id,
+        ...(run.issue_id ? { issueId: run.issue_id } : {}),
+        tier: task.tier,
+        target: decision.action,
+        ...(decision.action === "local" ? { nodeId: decision.node } : {}),
+        httpStatus: 502,
+        ts: now().toISOString(),
+      });
     }
   }
 
