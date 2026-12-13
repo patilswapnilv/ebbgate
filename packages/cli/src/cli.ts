@@ -8,6 +8,7 @@ import { runDemoCommand } from "./demo.js";
 import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
 import { runInit } from "./init.js";
+import { runProbeCommand } from "./probe.js";
 import { runServeCommand } from "./serve.js";
 import { runSwiftBarCommand } from "./swiftbar.js";
 import { runTaskCommand } from "./task.js";
@@ -31,10 +32,12 @@ async function main(argv: string[]): Promise<void> {
     const cloudRunner = flag(args, "--cloud-runner");
     const paperclipApiUrl = flag(args, "--paperclip-url");
     const model = flag(args, "--model");
+    const skipSmoke = args.includes("--skip-smoke") || process.env.EBBGATE_SKIP_SMOKE === "1";
     const result = await runInit({
       yes,
       force,
       ollama: ollamaMode(args, yes),
+      ...(skipSmoke ? { smoke: false } : {}),
       answers: {
         ...(node ? { nodes: [{ id: node, prefer: true }] } : {}),
         ...(publicUrl ? { publicUrl } : {}),
@@ -53,6 +56,11 @@ async function main(argv: string[]): Promise<void> {
 
   if (cmd === "doctor") {
     process.exitCode = await runDoctorCommand(argv.slice(1));
+    return;
+  }
+
+  if (cmd === "probe") {
+    process.exitCode = await runProbeCommand(argv.slice(1));
     return;
   }
 
@@ -124,18 +132,23 @@ Usage:
                                  (Ollama or labelled echo) + in-process presence; no config
   ebbgate demo [--fast]          60-second simulation, no setup needed
   ebbgate init [--yes] [--force] [--node ID] [--public-url URL] [--cloud-runner URL]
-               [--paperclip-url URL] [--model NAME] [--no-ollama]
+               [--paperclip-url URL] [--model NAME] [--no-ollama] [--skip-smoke]
                                  write ebbgate.yaml + .env (secrets, mode 600); offers to
-                                 install Ollama and pull a small model (--yes accepts)
+                                 install Ollama and pull a small model (--yes accepts);
+                                 probes installed-but-stopped runtimes and 1-token smokes
   ebbgate serve [--config PATH] [--env PATH] [--with-runner [--gateway URL]]
                [--with-agent] [--node ID] [--json-logs]
                                  run the dispatcher here (loads ./ebbgate.yaml + ./.env);
                                  --with-runner also runs the runner shim (one machine);
                                  --with-agent also runs presence in-process (any OS)
-  ebbgate doctor [--json] [--fix] [--config PATH]
+  ebbgate doctor [--json] [--fix] [--config PATH] [--skip-smoke]
                                  check the setup (read-only); --fix applies safe
                                  repairs (chmod 600 on .env, create SQLite dirs);
+                                 distinguishes installed-but-stopped runtimes; 1-token
+                                 smokes (opt out with --skip-smoke / EBBGATE_SKIP_SMOKE);
                                  exit 1 on any failure after optional fixes
+  ebbgate probe [--json|--yaml] [--include-slow]
+                                 hardware tier + local model fit/speed (AgentBar)
   ebbgate admit --node <id> | --remote [--agent <id>] [--private]
                                  experimental admission probe for paperclip#17402
                                  (exit 0 admit, non-zero refuse; see admit --help)

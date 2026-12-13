@@ -583,6 +583,13 @@ export async function drainDeferred(args: {
    * wake-only drains may omit it.
    */
   replayTask?: (row: DeferredRow) => Promise<void>;
+  /**
+   * Dry-run placeability check before claiming a row. When it returns false,
+   * the row stays `pending` with **no attempt spent** (provider-held private
+   * work, capability holds, etc.). The post-claim replay/wake path remains as
+   * a race backstop.
+   */
+  isPlaceable?: (row: DeferredRow) => boolean | Promise<boolean>;
 }): Promise<DrainResult> {
   const { db, paperclip, notifier, logger, clock, deferredMaxAgeHours, drainConcurrency } = args;
   const policy: QueuePolicy = { ...DEFAULT_QUEUE_POLICY, ...args.policy };
@@ -715,6 +722,14 @@ export async function drainDeferred(args: {
         if (claimAt.getTime() > expiryMs(row, maxAgeMs)) {
           await expire(row, claimAt);
           return; // covered rows stay pending and get their own chance
+        }
+        if (args.isPlaceable) {
+          const placeable = await args.isPlaceable(row);
+          if (!placeable) {
+            // Still unplaceable (e.g. private with no local provider): leave
+            // pending, spend no attempt, try again on a later drain.
+            return;
+          }
         }
         if (!claim(db, row.id, owner, claimAt, policy.leaseMs)) return;
         try {

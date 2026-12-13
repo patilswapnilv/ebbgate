@@ -52,12 +52,41 @@ paperclip:
 # control:
 #   stopGraceMs: 5000
 
-# Optional. The local model `ebbgate init` set up. The dispatcher does not route on it;
+# Optional. The local model `ebbgate init` set up. When `providers` omits an Ollama
+# entry, this still synthesizes a local `ollama` provider (backwards compatible).
 # `ebbgate doctor` checks that Ollama answers at ollamaUrl and has this model pulled.
 # EBBGATE_OLLAMA_URL in the environment overrides ollamaUrl.
 local:
   ollamaUrl: http://127.0.0.1:11434
   model: "llama3.2"
+
+# Optional multi-provider registry (local runtimes + hosted LLM APIs) for AgentBar.
+# API keys never appear in /status, /providers, /events or logs. Private tasks may
+# only use location: local providers (fail closed). Cursor / GitHub Copilot are
+# agents — not LLM providers — and must not be listed here.
+# providers:
+#   ollama:
+#     kind: ollama
+#     baseUrl: http://127.0.0.1:11434
+#   lmstudio:
+#     kind: openai-compat
+#     baseUrl: http://127.0.0.1:1234/v1
+#     location: local
+#   anthropic:
+#     kind: anthropic
+#     apiKey: "${ANTHROPIC_API_KEY}"
+#   openai:
+#     kind: openai
+#     apiKey: "${OPENAI_API_KEY}"
+#   xai:
+#     kind: xai
+#     apiKey: "${XAI_API_KEY}"
+#   openrouter:
+#     kind: openrouter
+#     apiKey: "${OPENROUTER_API_KEY}"
+# discovery:
+#   includeSlowModels: false   # hide models predicted <10 tok/s
+#   probeTimeoutMs: 2000
 
 # Tier is decided here, never by the caller. Unknown agents are treated as private.
 agents:

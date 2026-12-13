@@ -1,6 +1,8 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
-import { TIERS } from "./types.js";
+import { PRESENCE_LIMITS } from "./presence.js";
+import { providersRecordSchema, validateProviderPrivacy } from "./providers.js";
+import { INTENSITIES, TIERS } from "./types.js";
 
 /* ------------------------------------------------------------------ */
 /* Schema                                                              */
@@ -11,6 +13,29 @@ const nodeIdSchema = z
   .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "node ids must be lowercase letters, digits or dashes");
 
 const tierSchema = z.enum(TIERS as unknown as ["private", "internal", "public"]);
+const intensitySchema = z.enum(INTENSITIES as unknown as ["light", "medium", "heavy"]);
+
+/** Model names: same shape as `local.model`, capped like presence reports. */
+const modelNameSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/, "invalid model name");
+
+const capabilitySchema = z
+  .object({
+    ramGb: z.number().finite().nonnegative().optional(),
+    vramGb: z.number().finite().nonnegative().optional(),
+    memory: z.enum(["unified", "discrete", "system"]).optional(),
+    gpu: z.string().min(1).max(128).optional(),
+    modelBudgetGb: z.number().finite().nonnegative().optional(),
+    /** Required inside `capability`: max intensity this node can run. */
+    maxIntensity: intensitySchema,
+    runtimes: z
+      .array(z.enum(["ollama", "lmstudio", "llamacpp", "openai-compat"]))
+      .max(16)
+      .default([]),
+    models: z.array(modelNameSchema).max(PRESENCE_LIMITS.maxModels).default([]),
+  })
+  .strict();
 
 const actionSchema = z.enum(["local", "local-low", "cloud", "defer"]);
 const offlineActionSchema = z.enum(["cloud", "defer"], {
@@ -113,6 +138,17 @@ export const configSchema = z
             runner: z.url(),
             token: secretSchema,
             prefer: z.boolean().default(false),
+            /**
+             * Optional. Tiers this node accepts. Omitted means every tier.
+             * Use e.g. `tiers: [private]` to reserve a strong node for spillover.
+             */
+            tiers: z.array(tierSchema).min(1).optional(),
+            /**
+             * Optional static hardware / model profile. Absent means unbounded
+             * (legacy single-node assumption). Only consulted when
+             * `routing.mode` is `two-axis`.
+             */
+            capability: capabilitySchema.optional(),
           })
           .strict(),
       )
@@ -129,6 +165,25 @@ export const configSchema = z
          * Trusted config only — never taken from task payloads.
          */
         provider: z.string().min(1).max(64).optional(),
+        /** Optional per-intensity model hints for cloud runners (placement only). */
+        models: z
+          .object({
+            light: modelNameSchema.optional(),
+            medium: modelNameSchema.optional(),
+            heavy: modelNameSchema.optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    /**
+     * Optional. Omitted (or `presence-only`) keeps today's single-axis behaviour.
+     * Set `mode: two-axis` to filter candidates by capability / intensity.
+     */
+    routing: z
+      .object({
+        mode: z.enum(["presence-only", "two-axis"]).default("presence-only"),
       })
       .strict()
       .optional(),
@@ -167,6 +222,24 @@ export const configSchema = z
               .number()
               .positive()
               .max(24 * 365)
+              .optional(),
+            /**
+             * Task intensity for two-axis routing. Default when omitted: `medium`
+             * (`resolveIntensity`). A payload hint may only raise it.
+             */
+            intensity: intensitySchema.optional(),
+            /** Informational role label (≤64 chars). */
+            role: z.string().min(1).max(64).optional(),
+            /**
+             * Model hints for local / cloud placement. A private agent may not
+             * set `cloud` (rejected by `validateAgentModels`).
+             */
+            models: z
+              .object({
+                local: modelNameSchema.optional(),
+                cloud: modelNameSchema.optional(),
+              })
+              .strict()
               .optional(),
           })
           .strict(),
@@ -265,6 +338,8 @@ export const configSchema = z
     /**
      * Optional. The local model setup written by `ebbgate init`. Informational for
      * the dispatcher; `ebbgate doctor` uses it to check Ollama and the model.
+     * When `providers` omits an Ollama entry, `local.ollamaUrl` still synthesizes
+     * a local `ollama` provider (backwards compatible).
      */
     local: z
       .object({
@@ -273,6 +348,24 @@ export const configSchema = z
           .string()
           .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/, "invalid model name")
           .optional(),
+      })
+      .strict()
+      .optional(),
+    /**
+     * Optional multi-provider registry (local runtimes + hosted LLM APIs).
+     * Secrets in `apiKey` never leave the process via /status, /decisions,
+     * /events or logs. Cursor / GitHub Copilot are agents, not providers.
+     */
+    providers: providersRecordSchema.optional(),
+    /**
+     * Discovery defaults for local model listing (AgentBar / GET /providers).
+     * Slow models (<10 tok/s) are hidden unless `includeSlowModels` is true.
+     */
+    discovery: z
+      .object({
+        includeSlowModels: z.boolean().default(false),
+        /** Probe timeout for local OpenAI-compatible / Ollama discovery (ms). */
+        probeTimeoutMs: z.number().int().min(200).max(30_000).default(2_000),
       })
       .strict()
       .optional(),
@@ -449,6 +542,43 @@ export function validateRunnerSeparation(
   return issues;
 }
 
+/**
+ * I9: a private agent may not name a cloud model. Capability never weakens
+ * `validatePrivacy`; this check is independent of routing mode.
+ */
+export function validateAgentModels(config: Pick<EbbgateConfig, "agents">): ConfigIssue[] {
+  const issues: ConfigIssue[] = [];
+  for (const [id, agent] of Object.entries(config.agents)) {
+    if (agent.tier === "private" && agent.models?.cloud !== undefined) {
+      issues.push({
+        path: `agents.${id}.models.cloud`,
+        message: "a private agent may not name a cloud model",
+      });
+    }
+  }
+  return issues;
+}
+
+/**
+ * At least one node must accept `private` (`tiers` omitted or includes it),
+ * otherwise every private task is held forever. Pinned `models.local` that are
+ * not yet installed are a doctor warning, not a load error.
+ */
+export function validateCapability(config: Pick<EbbgateConfig, "nodes">): ConfigIssue[] {
+  const issues: ConfigIssue[] = [];
+  const acceptsPrivate = Object.values(config.nodes).some(
+    (n) => !n.tiers || n.tiers.includes("private"),
+  );
+  if (!acceptsPrivate) {
+    issues.push({
+      path: "nodes",
+      message:
+        "no node accepts private tasks (every node sets tiers that exclude private), so they could never run",
+    });
+  }
+  return issues;
+}
+
 function validateStructure(config: EbbgateConfig): ConfigIssue[] {
   const issues: ConfigIssue[] = [];
   const defaults = config.policies.map((r, i) => ({ r, i })).filter(({ r }) => isDefaultRule(r));
@@ -495,6 +625,13 @@ function validateNoCloudRunner(policies: readonly PolicyRule[]): ConfigIssue[] {
  */
 export const OPTIONAL_ENV_PATHS: ReadonlySet<string> = new Set(["paperclip.apiKey"]);
 
+/** True when a missing `${VAR}` may be left unset instead of failing the load. */
+export function isOptionalEnvPath(path: string): boolean {
+  if (OPTIONAL_ENV_PATHS.has(path)) return true;
+  // providers.<id>.apiKey — hosted keys may be absent in degraded / local-only setups.
+  return /^providers\.[^.]+\.apiKey$/.test(path);
+}
+
 function unsetPath(value: unknown, path: string): void {
   const keys = path.split(".");
   const last = keys.pop();
@@ -515,7 +652,7 @@ export function parseConfig(
 ): EbbgateConfig {
   const missing: ConfigIssue[] = [];
   const interpolated = interpolateEnv(raw, env, [], missing);
-  const required = missing.filter((i) => !OPTIONAL_ENV_PATHS.has(i.path));
+  const required = missing.filter((i) => !isOptionalEnvPath(i.path));
   if (required.length > 0) throw new ConfigError(required);
   for (const i of missing) unsetPath(interpolated, i.path);
 
@@ -533,6 +670,9 @@ export function parseConfig(
     ...validateStructure(result.data),
     ...validatePrivacy(result.data.policies),
     ...validateRunnerSeparation(result.data),
+    ...validateAgentModels(result.data),
+    ...validateCapability(result.data),
+    ...validateProviderPrivacy(result.data.providers),
   ];
   if (issues.length > 0) throw new ConfigError(issues);
 

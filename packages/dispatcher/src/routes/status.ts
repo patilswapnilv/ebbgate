@@ -32,6 +32,8 @@ export function statusRoutes(): Hono<AppEnv> {
     const nodes = presence.listNodeStatuses();
     const waiting = listWaiting(db, GROUPING_SCAN_LIMIT);
     const byReason = heldByReason(waiting);
+    const includeSlow = c.req.query("includeSlow") === "1" || c.req.query("includeSlow") === "true";
+    const discovery = c.get("discovery").getSnapshot({ includeSlow });
     return c.json({
       generatedAt: c.get("now")().toISOString(),
       presence: presenceSummary(nodes),
@@ -47,6 +49,10 @@ export function statusRoutes(): Hono<AppEnv> {
       // Payloads never leave the dispatcher through /status.
       inFlight: listInFlightRuns(db).map(({ payload_json: _payload, ...run }) => run),
       recentDecisions: listRecentDecisions(db, 20),
+      // AgentBar: hardware + redacted providers (never apiKey).
+      hardware: discovery.hardware,
+      providers: discovery.providers,
+      localModels: discovery.models,
     });
   });
 

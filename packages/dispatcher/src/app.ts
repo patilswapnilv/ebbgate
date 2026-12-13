@@ -1,4 +1,4 @@
-import type { EbbgateConfig } from "@ebbgate/core";
+import { type EbbgateConfig, probeHardware } from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "./app-types.js";
 import type { Db } from "./db/index.js";
@@ -7,6 +7,7 @@ import { createLogger, type Logger } from "./logger.js";
 import type { PaperclipClient } from "./paperclip/types.js";
 import { admitRoutes } from "./routes/admit.js";
 import { controlRoutes } from "./routes/control.js";
+import { discoveryRoutes } from "./routes/discovery.js";
 import { eventsRoutes } from "./routes/events.js";
 import { healthzRoutes } from "./routes/healthz.js";
 import { nodesRoutes } from "./routes/nodes.js";
@@ -15,6 +16,7 @@ import { runRoutes } from "./routes/run.js";
 import { statusRoutes } from "./routes/status.js";
 import { tasksRoutes } from "./routes/tasks.js";
 import { auditRetention, pruneAudit } from "./services/audit.js";
+import { createDiscoveryService, type DiscoveryService } from "./services/discovery.js";
 import {
   createEventBus,
   EVENT_HEARTBEAT_MS,
@@ -45,6 +47,8 @@ export interface CreateAppOptions {
   inflight?: InflightRegistry;
   /** Override process ops for safe stop (tests). */
   processOps?: ProcessOps;
+  /** Override discovery service (tests). */
+  discovery?: DiscoveryService;
   /** Override EG_DEMO detection; mainly for tests / try. */
   demo?: boolean;
   demoWrite?: DemoWriter;
@@ -59,6 +63,7 @@ export interface CreateAppOptions {
 export interface AppHandle {
   app: Hono<AppEnv>;
   presence: PresenceService;
+  discovery: DiscoveryService;
   notifier: Notifier;
   events: EventBus;
   tick: () => Promise<void>;
@@ -77,6 +82,16 @@ export function createApp(opts: CreateAppOptions): AppHandle {
   const inflight = opts.inflight ?? createInflightRegistry();
   const processOps = opts.processOps ?? createProcessOps();
   const notifier = opts.notifier ?? createNotifier(opts.config, logger, fetchFn);
+  const discovery =
+    opts.discovery ??
+    createDiscoveryService({
+      config: opts.config,
+      events,
+      now,
+      fetch: fetchFn,
+      // Real host probe; falls back to CPU-only inside discovery on failure.
+      probeHardware: () => probeHardware({ fetch: fetchFn, now }),
+    });
   const presence = createPresenceService({
     db: opts.db,
     config: opts.config,
@@ -89,6 +104,10 @@ export function createApp(opts: CreateAppOptions): AppHandle {
     demo,
   });
   presence.ensureConfiguredNodes();
+  // Best-effort initial discovery; failures stay on the CPU fallback profile.
+  void discovery.refresh().catch(() => {
+    /* probed on demand via /discovery/refresh */
+  });
 
   const app = new Hono<AppEnv>();
 
@@ -97,6 +116,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
     c.set("db", opts.db);
     c.set("paperclip", opts.paperclip);
     c.set("presence", presence);
+    c.set("discovery", discovery);
     c.set("notifier", notifier);
     c.set("events", events);
     c.set("logger", logger);
@@ -112,6 +132,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
 
   app.route("/", healthzRoutes());
   app.route("/", statusRoutes());
+  app.route("/", discoveryRoutes());
   app.route("/", eventsRoutes());
   app.route("/", presenceRoutes());
   app.route("/", nodesRoutes());
@@ -154,6 +175,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
   return {
     app,
     presence,
+    discovery,
     notifier,
     events,
     tick: async () => {

@@ -9,7 +9,9 @@ import {
   type PresenceReport,
   type PresenceState,
   reasonFor,
+  resolveProviders,
   resolveTier,
+  selectProvidersForTier,
   type TaskContext,
   type Tier,
 } from "@ebbgate/core";
@@ -372,6 +374,52 @@ export function createPresenceService(deps: {
     }
   }
 
+  /**
+   * Pre-claim placeability so drains do not burn attempts on still-unplaceable work.
+   *
+   * - Private + configured providers with no eligible local entry: never placeable
+   *   (wake or replay) — avoids attempt burn and wake loops while hosted-only.
+   * - `resume_via = wake`: otherwise placeable even if the Mac is offline; waking
+   *   Paperclip does not require a live local node (presence ticks call drain when
+   *   a node returns; empty/offline drains must still succeed for wake rows).
+   * - `resume_via = replay`: requires a fresh decide() that is not defer (needs a
+   *   live eligible target to forward).
+   */
+  function isDeferredPlaceable(row: DeferredRow): boolean {
+    const tier = resolveTier(row.agent_id, config);
+    const providers = resolveProviders(config);
+    if (tier === "private" && providers.length > 0) {
+      const { local } = selectProvidersForTier(tier, providers);
+      if (local.length === 0) return false;
+    }
+    if (row.resume_via !== "replay") return true;
+
+    const labels: string[] = [];
+    try {
+      const body = JSON.parse(row.payload_json) as {
+        context?: { labels?: unknown };
+        labels?: unknown;
+      };
+      const raw = body.context?.labels ?? body.labels;
+      if (Array.isArray(raw)) {
+        for (const l of raw) {
+          if (typeof l === "string" && l.length > 0) labels.push(l);
+        }
+      }
+    } catch {
+      // Payload parse failure: decide with empty labels (fail closed on match.label).
+    }
+    const task: TaskContext = {
+      runId: row.run_id,
+      agentId: row.agent_id,
+      companyId: row.company_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      tier,
+      labels,
+    };
+    return decide(task, listNodeStatuses(), config).action !== "defer";
+  }
+
   function drain(): Promise<void> {
     if (stopping) return Promise.resolve();
     drainRequested = true;
@@ -395,6 +443,7 @@ export function createPresenceService(deps: {
             owner,
             stopping: () => stopping,
             replayTask: replayDeferredTask,
+            isPlaceable: isDeferredPlaceable,
           });
         }
       } finally {

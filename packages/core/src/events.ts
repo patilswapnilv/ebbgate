@@ -25,6 +25,8 @@ export const EVENT_TYPES = [
   "run.stop",
   "presence.changed",
   "daemon.heartbeat",
+  "hardware.updated",
+  "providers.updated",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -170,6 +172,40 @@ const daemonHeartbeatDataSchema = z
   })
   .strict();
 
+/** Hardware profile summary for AgentBar (no free-form host paths or secrets). */
+const hardwareUpdatedDataSchema = z
+  .object({
+    tier: z.enum(["t1", "t2", "t3", "t4", "t5"]),
+    accelerator: z.enum(["metal", "cuda", "rocm", "cpu"]),
+    memory: z.enum(["unified", "discrete", "system"]),
+    ramGb: z.number().nonnegative(),
+    vramGb: z.number().nonnegative(),
+    modelBudgetGb: z.number().nonnegative(),
+    /** Count of local models that fit and are not hidden as slow. */
+    localModelsVisible: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/** Provider registry summary — ids/kinds/locations only; never apiKey. */
+const providersUpdatedDataSchema = z
+  .object({
+    providers: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1),
+            kind: z.enum(["ollama", "openai-compat", "anthropic", "openai", "xai", "openrouter"]),
+            location: z.enum(["local", "hosted"]),
+            modelCount: z.number().int().nonnegative(),
+            hasApiKey: z.boolean(),
+          })
+          .strict(),
+      )
+      // Match config: providers record has no hard cap; keep events from throwing.
+      .max(512),
+  })
+  .strict();
+
 const eventBase = z.object({
   schemaVersion: z.literal(EVENT_SCHEMA_VERSION),
   /** Monotonic stream id (decimal string). Used as SSE `id` / `Last-Event-ID`. */
@@ -189,6 +225,8 @@ export const ebbgateEventSchema = z.discriminatedUnion("type", [
   eventBase.extend({ type: z.literal("run.stop"), data: runStopDataSchema }),
   eventBase.extend({ type: z.literal("presence.changed"), data: presenceChangedDataSchema }),
   eventBase.extend({ type: z.literal("daemon.heartbeat"), data: daemonHeartbeatDataSchema }),
+  eventBase.extend({ type: z.literal("hardware.updated"), data: hardwareUpdatedDataSchema }),
+  eventBase.extend({ type: z.literal("providers.updated"), data: providersUpdatedDataSchema }),
 ]);
 
 export type EbbgateEventV1 = z.infer<typeof ebbgateEventSchema>;
@@ -203,6 +241,8 @@ export type BudgetExceededEvent = Extract<EbbgateEventV1, { type: "budget.exceed
 export type RunStopEvent = Extract<EbbgateEventV1, { type: "run.stop" }>;
 export type PresenceChangedEvent = Extract<EbbgateEventV1, { type: "presence.changed" }>;
 export type DaemonHeartbeatEvent = Extract<EbbgateEventV1, { type: "daemon.heartbeat" }>;
+export type HardwareUpdatedEvent = Extract<EbbgateEventV1, { type: "hardware.updated" }>;
+export type ProvidersUpdatedEvent = Extract<EbbgateEventV1, { type: "providers.updated" }>;
 export type RoutingDecisionData = z.infer<typeof routingDecisionDataSchema>;
 export type BudgetAlertData = z.infer<typeof budgetAlertDataSchema>;
 export type RunStopData = z.infer<typeof runStopDataSchema>;
