@@ -183,6 +183,26 @@ describe("decideAdmission (two-axis capability)", () => {
       ).admit,
     ).toBe(true);
   });
+
+  it("refuses a node that does not carry the agent's pinned local model", () => {
+    const config = twoAxisConfig();
+    const nodes = [node("laptop", "available"), node("studio", "available")];
+    // `draft` pins m-medium: the laptop carries it, the studio (m-heavy only) does not.
+    expect(
+      decideAdmission(
+        { agentId: "draft", labels: [], target: { kind: "node", node: "laptop" } },
+        nodes,
+        config,
+      ).admit,
+    ).toBe(true);
+    expect(
+      decideAdmission(
+        { agentId: "draft", labels: [], target: { kind: "node", node: "studio" } },
+        nodes,
+        config,
+      ).admit,
+    ).toBe(false);
+  });
 });
 
 /* Property test: random valid configs and presence. */

@@ -138,6 +138,25 @@ const MUTANTS = [
     from: '  if (decision.action === "local" || decision.action === "cloud") {\n    const check = assertRouteProvidersAllowed(task.tier, decision.action, providers);',
     to: '  if (false && (decision.action === "local" || decision.action === "cloud")) {\n    const check = assertRouteProvidersAllowed(task.tier, decision.action, providers);',
   },
+  // --- two-axis routing (PR B): mutants 8–10 ---
+  {
+    name: "payload intensity hint allowed to lower the configured intensity",
+    file: "packages/dispatcher/src/services/task-capability.ts",
+    from: "  const fields = capabilityFields(agentId, config);\n  return { ...fields, intensity: applyIntensityHint(fields.intensity, hint) };",
+    to: "  const fields = capabilityFields(agentId, config);\n  return { ...fields, intensity: (hint as never) ?? fields.intensity };",
+  },
+  {
+    name: "recovery resolves intensity from the stored payload instead of config",
+    file: "packages/dispatcher/src/services/presence.ts",
+    from: "      labels,\n      // Intensity/role/models always come from config, never from the stored\n      // payload — same rule as tier (I8 / mutant 9).\n      ...capabilityFields(run.agent_id, config),",
+    to: "      labels,\n      ...capabilityFields(run.agent_id, config),\n      ...((payload as { intensity?: never } | null)?.intensity !== undefined\n        ? { intensity: (payload as { intensity?: never }).intensity }\n        : {}),",
+  },
+  {
+    name: "drain pre-check treats a still-defer decision as placeable",
+    file: "packages/dispatcher/src/services/presence.ts",
+    from: '    return decide(task, listNodeStatuses(), config).action !== "defer";',
+    to: "    return decide(task, listNodeStatuses(), config) !== undefined;",
+  },
 ];
 
 const originals = new Map();
