@@ -13,6 +13,7 @@ import {
 import { getDeferredByRunId, resolveCoveringRunId } from "../services/queue.js";
 import { routeAndDispatch } from "../services/route-task.js";
 import { getRun, getRunOutcome, listInFlightRuns, listRecentDecisions } from "../services/runs.js";
+import { capabilityFieldsWithHint } from "../services/task-capability.js";
 
 const ID = /^[A-Za-z0-9._:-]{1,160}$/;
 
@@ -86,6 +87,8 @@ export function tasksRoutes(): Hono<AppEnv> {
       wakeReason: DIRECT_WAKE_REASON,
       tier,
       labels: input.labels,
+      // Intensity/role/models from config; the body's intensity may only raise.
+      ...capabilityFieldsWithHint(input.agent, config, input.intensity),
     };
     const storeBody = directTaskPayload(input);
     const nodes = presence.listNodeStatuses();

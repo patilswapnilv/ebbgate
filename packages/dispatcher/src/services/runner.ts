@@ -1,3 +1,5 @@
+import type { Decision, TaskContext } from "@ebbgate/core";
+
 export interface RunnerResult {
   status: number;
   headers: Headers;
@@ -24,6 +26,31 @@ export interface ForwardOptions {
    * registry). Combined with the timeout via AbortSignal.any when available.
    */
   abortSignal?: AbortSignal;
+  /**
+   * Placement hints for the runner. Ids, enums and a stable reason code only —
+   * never payloads, prompts or secrets. Ebbgate chooses placement, not models
+   * (D4): the runner shim / LiteLLM maps the model hint to a real model.
+   */
+  model?: string;
+  intensity?: string;
+  role?: string;
+  /** Stable reason code for this placement (e.g. `RUN_LOCAL`). */
+  decision?: string;
+}
+
+/** Placement hint headers derived from a decision and its task. */
+export function ebbgateHints(
+  task: Pick<TaskContext, "intensity" | "role">,
+  decision: Decision,
+): Pick<ForwardOptions, "model" | "intensity" | "role" | "decision"> {
+  const model =
+    decision.action === "local" || decision.action === "cloud" ? decision.model : undefined;
+  return {
+    ...(model !== undefined ? { model } : {}),
+    ...(task.intensity !== undefined ? { intensity: task.intensity } : {}),
+    ...(task.role !== undefined ? { role: task.role } : {}),
+    decision: decision.why.code,
+  };
 }
 
 /** Forward the original Paperclip payload to a local or cloud runner. */
@@ -39,6 +66,10 @@ export async function forwardToRunner(
   if (auth && opts.forwardAuthorization !== false) out.set("authorization", auth);
   out.set("content-type", "application/json");
   if (opts.idempotencyKey) out.set("idempotency-key", opts.idempotencyKey);
+  if (opts.model) out.set("x-ebbgate-model", opts.model);
+  if (opts.intensity) out.set("x-ebbgate-intensity", opts.intensity);
+  if (opts.role) out.set("x-ebbgate-role", opts.role);
+  if (opts.decision) out.set("x-ebbgate-decision", opts.decision);
   // TODO(verify-paperclip): which headers runners expect beyond Authorization.
 
   // One signal covers the request and the body read: a runner that sends headers

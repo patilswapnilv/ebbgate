@@ -19,6 +19,7 @@ import {
 import { annotateFailClosedDefer, applyResolvedLabels } from "../services/resolve-labels.js";
 import { routeAndDispatch } from "../services/route-task.js";
 import { getRun, recordDecision } from "../services/runs.js";
+import { capabilityFieldsWithHint, intensityHintFrom } from "../services/task-capability.js";
 
 export function runRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -70,6 +71,9 @@ export function runRoutes(): Hono<AppEnv> {
       ...(input.wakeReason ? { wakeReason: input.wakeReason } : {}),
       tier,
       labels: input.labels,
+      // Intensity/role/models come from config; a payload hint may only raise
+      // intensity (never lower it, never touch tier) — I8 / mutant 8.
+      ...capabilityFieldsWithHint(input.agentId, config, intensityHintFrom(body)),
     };
 
     // Idempotent ingress: a re-submit of a run Ebbgate already holds is answered

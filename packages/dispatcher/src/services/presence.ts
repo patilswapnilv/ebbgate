@@ -3,6 +3,7 @@ import {
   decide,
   deriveState,
   type EbbgateConfig,
+  isTwoAxisMode,
   mayRunInCloud,
   type NodeStatus,
   type PresenceMode,
@@ -45,7 +46,7 @@ import {
   releaseStaleClaims,
 } from "./queue.js";
 import { annotateFailClosedDefer, applyResolvedLabels } from "./resolve-labels.js";
-import { forwardToRunner, idempotencyKeyFor } from "./runner.js";
+import { ebbgateHints, forwardToRunner, idempotencyKeyFor } from "./runner.js";
 import {
   claimInterruptedRuns,
   finishRun,
@@ -58,6 +59,7 @@ import {
   reconcileOrphanedRuns,
   recordDecision,
 } from "./runs.js";
+import { capabilityFields } from "./task-capability.js";
 
 export interface NodeRow {
   id: string;
@@ -355,6 +357,7 @@ export function createPresenceService(deps: {
       timeoutMs: config.server.runnerTimeoutMs,
       idempotencyKey: idempotencyKeyFor(row.run_id),
       forwardAuthorization: decision.action !== "cloud",
+      ...ebbgateHints(task, decision),
     });
     const ok = result.status >= 200 && result.status < 300;
     finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
@@ -375,28 +378,13 @@ export function createPresenceService(deps: {
   }
 
   /**
-   * Pre-claim placeability so drains do not burn attempts on still-unplaceable work.
-   *
-   * - Private + configured providers with no eligible local entry: never placeable
-   *   (wake or replay) — avoids attempt burn and wake loops while hosted-only.
-   * - `resume_via = wake`: otherwise placeable even if the Mac is offline; waking
-   *   Paperclip does not require a live local node (presence ticks call drain when
-   *   a node returns; empty/offline drains must still succeed for wake rows).
-   * - `resume_via = replay`: requires a fresh decide() that is not defer (needs a
-   *   live eligible target to forward).
+   * Labels for a dry-run decision, read from a stored payload. A parse failure
+   * yields no labels (fail closed on match.label). Never used for tier/intensity.
    */
-  function isDeferredPlaceable(row: DeferredRow): boolean {
-    const tier = resolveTier(row.agent_id, config);
-    const providers = resolveProviders(config);
-    if (tier === "private" && providers.length > 0) {
-      const { local } = selectProvidersForTier(tier, providers);
-      if (local.length === 0) return false;
-    }
-    if (row.resume_via !== "replay") return true;
-
+  function labelsFromPayload(payloadJson: string): string[] {
     const labels: string[] = [];
     try {
-      const body = JSON.parse(row.payload_json) as {
+      const body = JSON.parse(payloadJson) as {
         context?: { labels?: unknown };
         labels?: unknown;
       };
@@ -409,13 +397,40 @@ export function createPresenceService(deps: {
     } catch {
       // Payload parse failure: decide with empty labels (fail closed on match.label).
     }
+    return labels;
+  }
+
+  /**
+   * Pre-claim placeability so drains do not burn attempts on still-unplaceable work.
+   *
+   * - Private + configured providers with no eligible local entry: never placeable
+   *   (wake or replay) — avoids attempt burn and wake loops while hosted-only.
+   * - Legacy (presence-only) `resume_via = wake`: always placeable even if the Mac
+   *   is offline; waking Paperclip does not require a live local node, and the
+   *   re-decide happens on `/run`. Kept byte-identical to the one-axis behaviour.
+   * - Two-axis `resume_via = wake`: a fresh decide() that would still defer (the
+   *   laptop is up but only the studio is capable) is skipped, so a capability
+   *   hold does not loop wake -> /run -> defer (3.7).
+   * - `resume_via = replay`: requires a fresh decide() that is not defer (needs a
+   *   live capable target to forward). Capability fields come from config (I8).
+   */
+  function isDeferredPlaceable(row: DeferredRow): boolean {
+    const tier = resolveTier(row.agent_id, config);
+    const providers = resolveProviders(config);
+    if (tier === "private" && providers.length > 0) {
+      const { local } = selectProvidersForTier(tier, providers);
+      if (local.length === 0) return false;
+    }
+    if (row.resume_via !== "replay" && !isTwoAxisMode(config.routing)) return true;
+
     const task: TaskContext = {
       runId: row.run_id,
       agentId: row.agent_id,
       companyId: row.company_id,
       ...(row.issue_id ? { issueId: row.issue_id } : {}),
       tier,
-      labels,
+      labels: labelsFromPayload(row.payload_json),
+      ...capabilityFields(row.agent_id, config),
     };
     return decide(task, listNodeStatuses(), config).action !== "defer";
   }
@@ -521,6 +536,9 @@ export function createPresenceService(deps: {
       ...(wakeReason ? { wakeReason } : {}),
       tier,
       labels,
+      // Intensity/role/models always come from config, never from the stored
+      // payload — same rule as tier (I8 / mutant 9).
+      ...capabilityFields(run.agent_id, config),
     };
     if (parseFailed) return { task, storeBody: payload };
 
@@ -751,6 +769,7 @@ export function createPresenceService(deps: {
         timeoutMs: config.server.runnerTimeoutMs,
         idempotencyKey: idempotencyKeyFor(run.run_id),
         forwardAuthorization: decision.action !== "cloud",
+        ...ebbgateHints(task, decision),
       });
       const ok = result.status >= 200 && result.status < 300;
       if (!ok) {
