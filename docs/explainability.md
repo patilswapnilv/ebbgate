@@ -49,7 +49,9 @@ saw and the matched `rule` (index or `default`).
 Table `decision_audit` (migration `006_decision_audit.sql`), separate from the queue.
 One row per decision: kind (`route` / `admission`), task (run) id, agent id, issue id,
 environment id (admission), decision, target (node id, `cloud`, `queue`, `remote`),
-tier, reason code and text, rule, presence state, timestamp.
+tier, reason code and text, rule, presence state, timestamp. Migration
+`014_two_axis_audit.sql` adds nullable `intensity` and `model` columns, recorded when
+two-axis routing contributed to the placement.
 
 - **No payloads, prompts or secrets** are ever written to it.
 - **Append-only:** a trigger rejects every `UPDATE`.
@@ -70,11 +72,13 @@ Read endpoints accept a Bearer token with `read` scope, or the legacy
 
 - `GET /status` — `presence` (overall + per node), `queue` counts (`pending`, `waking`,
   `done`, `expired`, `held`), `waiting` (oldest first, up to 100, each with `code`,
-  `text`, and when wakes are retrying: `attempts`, `nextAttemptAt`, `lastErrorClass`),
+  `text`, `intensity`/`model` when a two-axis capability hold applies, and when wakes
+  are retrying: `attempts`, `nextAttemptAt`, `lastErrorClass`),
   `heldByReason`, `topReason`. The v0.1 fields (`nodes`, `queueDepth`,
   `inFlight`, `recentDecisions`) are kept; `inFlight` no longer includes payloads.
 - `GET /decisions?taskId=&agentId=&kind=route|admission&limit=1..500` — audit entries,
-  newest first. With `taskId`, also `waiting` (the task's queue entry, or `null`) and
+  newest first, each with `intensity`/`model` when two-axis routing applied. With
+  `taskId`, also `waiting` (the task's queue entry, or `null`) and
   `outcome` (`{ status, httpStatus }` for a finished run, or `null`).
   A run id matches its derived ids (`<run>:redecide`, `<run>:local`, `<run>:cloud`).
 - `GET /events` — live Server-Sent Events stream of the same decision surface
