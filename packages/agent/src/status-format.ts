@@ -14,6 +14,10 @@ export interface StatusWaiting {
   since?: string;
   code: string;
   text: string;
+  /** Resolved task intensity when two-axis routing held it. */
+  intensity?: string | null;
+  /** Model hint the placement needs, if any. */
+  model?: string | null;
   attempts?: number;
   nextAttemptAt?: string | null;
   lastErrorClass?: string | null;
@@ -28,6 +32,10 @@ export interface StatusDecision {
   decision?: string;
   target?: string | null;
   tier?: string;
+  /** Resolved task intensity when two-axis routing contributed. */
+  intensity?: string | null;
+  /** Model hint chosen for the placement, if any. */
+  model?: string | null;
   code?: string;
   text?: string;
   rule?: string;
@@ -104,7 +112,14 @@ export function formatRetryState(
 }
 
 function formatWaitingLine(w: Record<string, unknown>, now: Date): string {
-  const base = `  ${str(w.taskId, "?")}  ${str(w.agentId, "?")}  ${str(w.tier, "?")}  ${formatAge(str(w.since), now)}  ${str(w.code, "?")}: ${str(w.text)}`;
+  const text = str(w.text);
+  const intensity = str(w.intensity);
+  const model = str(w.model);
+  // Say what a capability-held task needs ("needs heavy") unless the reason text
+  // already does. Ids/enums/model names only — never payloads.
+  const needs =
+    intensity && !/needs /.test(text) ? `  needs ${intensity}${model ? ` (${model})` : ""}` : "";
+  const base = `  ${str(w.taskId, "?")}  ${str(w.agentId, "?")}  ${str(w.tier, "?")}  ${formatAge(str(w.since), now)}  ${str(w.code, "?")}: ${text}${needs}`;
   const retryInput: {
     attempts?: number;
     nextAttemptAt?: string | null;
@@ -162,7 +177,8 @@ export function formatDecisionLine(d: StatusDecision): string {
   const who =
     d.kind === "admission" ? `admission ${d.environmentId ?? ""}`.trim() : (d.taskId ?? "?");
   const target = d.target ? ` -> ${d.target}` : "";
-  return `${d.decidedAt ?? "?"}  ${who}  ${d.agentId ?? "-"}  ${d.decision ?? "?"}${target}  [${d.tier ?? "?"}, ${d.presence ?? "?"}, rule ${d.rule ?? "?"}]  ${d.code ?? "?"}: ${d.text ?? ""}`;
+  const intensity = d.intensity ? `${d.intensity}, ` : "";
+  return `${d.decidedAt ?? "?"}  ${who}  ${d.agentId ?? "-"}  ${d.decision ?? "?"}${target}  [${d.tier ?? "?"}, ${intensity}${d.presence ?? "?"}, rule ${d.rule ?? "?"}]  ${d.code ?? "?"}: ${d.text ?? ""}`;
 }
 
 function parseOutcome(raw: unknown): StatusOutcome | null {

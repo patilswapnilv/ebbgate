@@ -45,8 +45,8 @@ export function recordDecision(
   },
 ): void {
   db.prepare(
-    `INSERT INTO decisions (run_id, agent_id, issue_id, tier, action, node_id, reason, rule_ref, decided_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO decisions (run_id, agent_id, issue_id, tier, action, node_id, reason, rule_ref, decided_at, intensity, model)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     args.runId,
     args.agentId,
@@ -57,6 +57,10 @@ export function recordDecision(
     args.decision.reason,
     String(args.decision.rule),
     args.decidedAt,
+    args.decision.why.intensity ?? null,
+    args.decision.action === "local" || args.decision.action === "cloud"
+      ? (args.decision.model ?? null)
+      : null,
   );
   // Same call, same transaction as the caller: every recorded decision is audited.
   auditRoute(db, {

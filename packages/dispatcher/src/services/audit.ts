@@ -39,6 +39,10 @@ export interface AuditRow {
   rule_ref: string;
   presence: PresenceState;
   decided_at: string;
+  /** Resolved task intensity when two-axis routing contributed; else null. */
+  intensity: string | null;
+  /** Model hint chosen for the placement, if any; else null. */
+  model: string | null;
 }
 
 /** The public (JSON) shape of an audit entry. */
@@ -57,6 +61,8 @@ export interface AuditEntry {
   rule: string;
   presence: PresenceState;
   decidedAt: string;
+  intensity: string | null;
+  model: string | null;
 }
 
 export function toEntry(r: AuditRow): AuditEntry {
@@ -75,20 +81,23 @@ export function toEntry(r: AuditRow): AuditEntry {
     rule: r.rule_ref,
     presence: r.presence,
     decidedAt: r.decided_at,
+    intensity: r.intensity ?? null,
+    model: r.model ?? null,
   };
 }
 
 function insert(
   db: Db,
-  row: Omit<AuditRow, "id" | "reason_code" | "reason_text" | "rule_ref" | "presence" | "tier"> & {
-    why: DecisionReason;
-  },
+  row: Omit<
+    AuditRow,
+    "id" | "reason_code" | "reason_text" | "rule_ref" | "presence" | "tier" | "intensity" | "model"
+  > & { why: DecisionReason; model?: string | null },
 ): void {
   db.prepare(
     `INSERT INTO decision_audit
        (kind, task_id, agent_id, issue_id, environment_id, decision, target, tier,
-        reason_code, reason_text, rule_ref, presence, decided_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        reason_code, reason_text, rule_ref, presence, decided_at, intensity, model)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.kind,
     row.task_id,
@@ -103,6 +112,8 @@ function insert(
     String(row.why.rule),
     row.why.presence,
     row.decided_at,
+    row.why.intensity ?? null,
+    row.model ?? null,
   );
 }
 
@@ -121,6 +132,7 @@ export function auditRoute(
     decision: d.action,
     target: d.action === "local" ? d.node : d.action === "cloud" ? "cloud" : "queue",
     why: d.why,
+    model: d.action === "local" || d.action === "cloud" ? (d.model ?? null) : null,
     decided_at: args.decidedAt,
   });
 }
@@ -270,6 +282,10 @@ export interface WaitingTask {
   rule: string | null;
   /** Presence when the task was held. */
   presenceAtDecision: string | null;
+  /** Resolved intensity when two-axis routing held it; null otherwise. */
+  intensity: string | null;
+  /** Model hint the placement needs, if any. */
+  model: string | null;
   /** Wake attempts claimed so far (0 until the first drain). */
   attempts: number;
   /** Earliest next wake attempt; null means due now. */
@@ -336,6 +352,8 @@ export function listWaiting(db: Db, limit = 100): WaitingTask[] {
       text: a?.reason_text ?? `held: ${r.reason}`,
       rule: a?.rule_ref ?? null,
       presenceAtDecision: a?.presence ?? null,
+      intensity: a?.intensity ?? null,
+      model: a?.model ?? null,
       attempts: r.attempts,
       nextAttemptAt: r.next_attempt_at,
       lastErrorClass: classifyWakeError(r.last_error),
