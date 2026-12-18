@@ -104,4 +104,24 @@ describe("ebbgate placement hint headers", () => {
     );
     expect(calls[0]?.headers.authorization).toBeUndefined();
   });
+
+  it("omits a header-unsafe role instead of throwing, and still dispatches", async () => {
+    for (const role of ["财务", "finance\nteam", "a\rb", "a\0b"]) {
+      const { fn, calls } = captureFetch();
+      await forwardToRunner(
+        "http://studio.invalid:8787/run",
+        { runId: "r1", agentId: "payroll-agent" },
+        new Headers(),
+        fn,
+        {
+          timeoutMs: 1_000,
+          ...ebbgateHints({ intensity: "heavy", role }, localDecision()),
+        },
+      );
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.headers["x-ebbgate-role"]).toBeUndefined();
+      // The safe hints still go out.
+      expect(calls[0]?.headers["x-ebbgate-intensity"]).toBe("heavy");
+    }
+  });
 });

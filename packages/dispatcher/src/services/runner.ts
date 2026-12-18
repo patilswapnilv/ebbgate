@@ -1,4 +1,4 @@
-import type { Decision, TaskContext } from "@ebbgate/core";
+import { type Decision, isHeaderSafe, type TaskContext } from "@ebbgate/core";
 
 export interface RunnerResult {
   status: number;
@@ -68,7 +68,9 @@ export async function forwardToRunner(
   if (opts.idempotencyKey) out.set("idempotency-key", opts.idempotencyKey);
   if (opts.model) out.set("x-ebbgate-model", opts.model);
   if (opts.intensity) out.set("x-ebbgate-intensity", opts.intensity);
-  if (opts.role) out.set("x-ebbgate-role", opts.role);
+  // Config load rejects a header-unsafe role, but never let a stale or hand-made
+  // config make header construction throw and fail the dispatch: omit it instead.
+  if (opts.role && isHeaderSafe(opts.role)) out.set("x-ebbgate-role", opts.role);
   if (opts.decision) out.set("x-ebbgate-decision", opts.decision);
   // TODO(verify-paperclip): which headers runners expect beyond Authorization.
 

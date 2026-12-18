@@ -15,6 +15,26 @@ const nodeIdSchema = z
 const tierSchema = z.enum(TIERS as unknown as ["private", "internal", "public"]);
 const intensitySchema = z.enum(INTENSITIES as unknown as ["light", "medium", "heavy"]);
 
+/**
+ * True when `value` is safe to place in an HTTP header value: no CR, LF or NUL
+ * and no code point above U+00FF. Node's `Headers.set` accepts exactly this
+ * range and throws a `TypeError` outside it (e.g. `财务` or `finance\nteam`).
+ * Header construction must never throw, so this is validated at config load
+ * and re-checked before the `x-ebbgate-role` header is set.
+ */
+export function isHeaderSafe(value: string): boolean {
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code === 0x00 || code === 0x0a || code === 0x0d || code > 0xff) return false;
+  }
+  return true;
+}
+
+/** A role label may be sent as an HTTP header value, so it must be header-safe. */
+const roleSchema = z.string().min(1).max(64).refine(isHeaderSafe, {
+  message: "must be safe in an HTTP header value (no CR, LF, NUL or characters above U+00FF)",
+});
+
 /** Model names: same shape as `local.model`, capped like presence reports. */
 const modelNameSchema = z
   .string()
@@ -228,8 +248,11 @@ export const configSchema = z
              * (`resolveIntensity`). A payload hint may only raise it.
              */
             intensity: intensitySchema.optional(),
-            /** Informational role label (≤64 chars). */
-            role: z.string().min(1).max(64).optional(),
+            /**
+             * Informational role label, sent as `x-ebbgate-role` when set. Must
+             * be header-safe: no CR, LF, NUL or characters above U+00FF.
+             */
+            role: roleSchema.optional(),
             /**
              * Model hints for local / cloud placement. A private agent may not
              * set `cloud` (rejected by `validateAgentModels`).

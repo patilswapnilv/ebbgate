@@ -30,6 +30,7 @@ export {
   type EbbgateConfig,
   interpolateEnv,
   isDefaultRule,
+  isHeaderSafe,
   isOptionalEnvPath,
   loadConfig,
   type MatchRule,
