@@ -1,0 +1,116 @@
+/**
+ * Incremental SSE usage tap for streaming completions.
+ *
+ * Ebbgate asks upstream for `stream_options.include_usage = true` so the final
+ * chunk carries token usage. Lines may be split across chunks, so we buffer and
+ * process only complete lines. The usage-only chunk (`choices: []`) is dropped
+ * unless the client itself asked for usage; everything else is relayed as-is.
+ */
+
+import type { UsageSource } from "./pricing.js";
+
+export interface StreamUsage {
+  promptTokens: number;
+  completionTokens: number;
+  /** Provider-reported USD cost, when present (e.g. OpenRouter). */
+  costUsd?: number;
+  source: UsageSource;
+}
+
+export interface TapResult {
+  stream: ReadableStream<Uint8Array>;
+  /** Resolves with the captured usage, or null when none arrived. */
+  usage: Promise<StreamUsage | null>;
+  /** Bytes relayed so far (for token estimation when usage is missing). */
+  byteLength: () => number;
+}
+
+interface ParsedChunk {
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; cost?: unknown };
+  choices?: unknown;
+}
+
+function parseDataLine(line: string): ParsedChunk | null {
+  if (!line.startsWith("data:")) return null;
+  const data = line.slice(5).trim();
+  if (data === "" || data === "[DONE]") return null;
+  try {
+    const parsed = JSON.parse(data) as unknown;
+    if (parsed !== null && typeof parsed === "object") return parsed as ParsedChunk;
+  } catch {
+    /* not JSON: relay unchanged */
+  }
+  return null;
+}
+
+function isUsageOnly(chunk: ParsedChunk): boolean {
+  return Array.isArray(chunk.choices) && chunk.choices.length === 0 && chunk.usage !== undefined;
+}
+
+function extractUsage(chunk: ParsedChunk): StreamUsage | null {
+  const u = chunk.usage;
+  if (!u || typeof u !== "object") return null;
+  const promptTokens = typeof u.prompt_tokens === "number" ? u.prompt_tokens : 0;
+  const completionTokens = typeof u.completion_tokens === "number" ? u.completion_tokens : 0;
+  const usage: StreamUsage = {
+    promptTokens,
+    completionTokens,
+    source: "provider",
+  };
+  if (typeof u.cost === "number" && Number.isFinite(u.cost)) usage.costUsd = u.cost;
+  return usage;
+}
+
+/**
+ * Wrap an upstream SSE stream. When `clientRequestedUsage` is false, the
+ * usage-only chunk is removed before relaying.
+ */
+export function tapUsageStream(
+  source: ReadableStream<Uint8Array>,
+  clientRequestedUsage: boolean,
+): TapResult {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = "";
+  let captured: StreamUsage | null = null;
+  let bytes = 0;
+  let resolveUsage: (usage: StreamUsage | null) => void = () => {};
+  const usage = new Promise<StreamUsage | null>((resolve) => {
+    resolveUsage = resolve;
+  });
+
+  const processLine = (line: string): string | null => {
+    const chunk = parseDataLine(line);
+    if (chunk) {
+      const parsedUsage = extractUsage(chunk);
+      if (parsedUsage) captured = parsedUsage;
+      if (isUsageOnly(chunk) && !clientRequestedUsage) return null;
+    }
+    return line;
+  };
+
+  const transform = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      buffer += decoder.decode(chunk, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        const out = processLine(line);
+        if (out !== null) controller.enqueue(encoder.encode(`${out}\n`));
+        newline = buffer.indexOf("\n");
+      }
+    },
+    flush(controller) {
+      if (buffer.length > 0) {
+        const out = processLine(buffer);
+        if (out !== null) controller.enqueue(encoder.encode(out));
+        buffer = "";
+      }
+      resolveUsage(captured);
+    },
+  });
+
+  return { stream: source.pipeThrough(transform), usage, byteLength: () => bytes };
+}

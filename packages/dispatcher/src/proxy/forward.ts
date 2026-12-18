@@ -1,0 +1,451 @@
+/**
+ * Forward one chat completion to the resolved upstream provider and settle it
+ * (actual spend row + `proxy_requests` row). The client's Authorization and every
+ * `x-ebbgate-*` header are stripped; upstream auth comes from the key resolver.
+ */
+
+import type { EbbgateConfig, ResolvedProvider, Tier } from "@ebbgate/core";
+import { DEFAULT_PROVIDER_BASE_URLS } from "@ebbgate/core";
+import type { Db } from "../db/index.js";
+import type { Logger } from "../logger.js";
+import { recordSpend } from "../services/budgets.js";
+import { errors } from "./errors.js";
+import {
+  estimateTokensFromBytes,
+  hostedCost,
+  localCostMicroUsd,
+  MICRO_USD,
+  type UsageSource,
+} from "./pricing.js";
+import { insertProxyRequest, type ProxyOutcome } from "./store.js";
+import { type StreamUsage, tapUsageStream } from "./stream-usage.js";
+
+const EMPTY_PRICING = {
+  models: {},
+  unknownModelUsdPerMTok: null,
+  local: { mode: "zero" as const, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
+};
+
+const warnedUnpriced = new Set<string>();
+
+export interface ForwardArgs {
+  provider: ResolvedProvider;
+  model: string;
+  requestedModel: string;
+  tier: Tier;
+  project: string;
+  runId: string;
+  stream: boolean;
+  body: Record<string, unknown>;
+  requestBytes: number;
+  config: EbbgateConfig;
+  db: Db;
+  logger: Logger;
+  fetchFn: typeof fetch;
+  now: () => Date;
+  apiKey: string | null;
+  abort: AbortController;
+  reroutedLocal: boolean;
+  /**
+   * The client's raw Authorization header, kept only so it can be explicitly
+   * *dropped*. It is never forwarded upstream.
+   */
+  clientAuthorization?: string | null;
+  /** Called once when the request is settled (release the abort registration). */
+  onSettled?: () => void;
+}
+
+/** Build the upstream `/chat/completions` URL from the provider base URL. */
+export function chatCompletionsUrl(provider: ResolvedProvider): string {
+  const base = provider.baseUrl ?? DEFAULT_PROVIDER_BASE_URLS[provider.kind] ?? "";
+  const u = new URL(base);
+  const path = u.pathname.replace(/\/+$/, "");
+  u.pathname = `${path}/chat/completions`;
+  return u.toString();
+}
+
+/** Hosted providers need a key; Ollama does not. */
+export function needsKey(provider: ResolvedProvider): boolean {
+  return provider.kind !== "ollama";
+}
+
+/** Anthropic's native API is not OpenAI-shaped. Only a custom base URL is usable. */
+export function isAnthropicNative(provider: ResolvedProvider): boolean {
+  if (provider.kind !== "anthropic") return false;
+  if (!provider.baseUrl) return true;
+  return provider.baseUrl.replace(/\/+$/, "") === DEFAULT_PROVIDER_BASE_URLS.anthropic;
+}
+
+function abortOnCancel(
+  stream: ReadableStream<Uint8Array>,
+  onCancel: () => void,
+): ReadableStream<Uint8Array> {
+  const reader = stream.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(value);
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel(reason) {
+      onCancel();
+      return reader.cancel(reason);
+    },
+  });
+}
+
+export async function forwardChat(args: ForwardArgs): Promise<Response> {
+  const { provider, model, config, logger } = args;
+  const pricing = config.pricing ?? EMPTY_PRICING;
+  const location: "local" | "hosted" = provider.location === "local" ? "local" : "hosted";
+  const started = args.now().getTime();
+  let settled = false;
+
+  const record = (fields: {
+    outcome: ProxyOutcome;
+    status: number | null;
+    tokensIn: number;
+    tokensOut: number;
+    usageSource: UsageSource;
+    costMicroUsd: number;
+    localCostMicroUsd: number;
+    costSource: string;
+    latencyMs: number | null;
+    ttfbMs: number | null;
+    blockReason?: string | null;
+  }): void => {
+    if (settled) return;
+    settled = true;
+    const createdAt = args.now().toISOString();
+    recordSpend(args.db, {
+      runId: args.runId,
+      agentId: args.project,
+      provider: provider.id,
+      target: location === "local" ? "local" : "paid",
+      kind: "actual",
+      tokensIn: fields.tokensIn,
+      tokensOut: fields.tokensOut,
+      costUsd: fields.costMicroUsd / MICRO_USD,
+      createdAt,
+    });
+    insertProxyRequest(args.db, {
+      id: args.runId,
+      project: args.project,
+      tier: args.tier,
+      provider: provider.id,
+      model,
+      requestedModel: args.requestedModel,
+      location,
+      stream: args.stream,
+      status: fields.status,
+      outcome: fields.outcome,
+      blockReason: fields.blockReason ?? null,
+      reroutedLocal: args.reroutedLocal,
+      tokensIn: fields.tokensIn,
+      tokensOut: fields.tokensOut,
+      usageSource: fields.usageSource,
+      costMicroUsd: fields.costMicroUsd,
+      localCostMicroUsd: fields.localCostMicroUsd,
+      costSource: fields.costSource,
+      latencyMs: fields.latencyMs,
+      ttfbMs: fields.ttfbMs,
+      createdAt,
+    });
+    args.onSettled?.();
+  };
+
+  if (isAnthropicNative(provider)) {
+    record({
+      outcome: "upstream_error",
+      status: 501,
+      tokensIn: 0,
+      tokensOut: 0,
+      usageSource: "none",
+      costMicroUsd: 0,
+      localCostMicroUsd: 0,
+      costSource: "unpriced",
+      latencyMs: 0,
+      ttfbMs: null,
+    });
+    return errors.notImplemented(
+      "Anthropic's native API is not OpenAI-compatible; configure an OpenAI-compatible baseUrl.",
+    );
+  }
+
+  if (needsKey(provider) && !args.apiKey) {
+    record({
+      outcome: "upstream_error",
+      status: 503,
+      tokensIn: 0,
+      tokensOut: 0,
+      usageSource: "none",
+      costMicroUsd: 0,
+      localCostMicroUsd: 0,
+      costSource: "unpriced",
+      latencyMs: 0,
+      ttfbMs: null,
+    });
+    return errors.providerKeyMissing(provider.id);
+  }
+
+  const upstreamBody: Record<string, unknown> = { ...args.body, model };
+  const clientRequestedUsage =
+    isRecord(args.body.stream_options) && args.body.stream_options.include_usage === true;
+  if (args.stream) {
+    upstreamBody.stream_options = {
+      ...(asRecord(args.body.stream_options) ?? {}),
+      include_usage: true,
+    };
+  }
+
+  const headers = new Headers({ "content-type": "application/json", accept: "application/json" });
+  if (needsKey(provider) && args.apiKey) headers.set("authorization", `Bearer ${args.apiKey}`);
+
+  const timeout = AbortSignal.timeout(config.proxy?.upstreamTimeoutMs ?? 600_000);
+  const signal = AbortSignal.any([args.abort.signal, timeout]);
+
+  let upstream: Response;
+  try {
+    upstream = await args.fetchFn(chatCompletionsUrl(provider), {
+      method: "POST",
+      headers,
+      body: JSON.stringify(upstreamBody),
+      signal,
+    });
+  } catch (err) {
+    const aborted = args.abort.signal.aborted;
+    record({
+      outcome: aborted ? "client_abort" : "upstream_error",
+      status: aborted ? 499 : 502,
+      tokensIn: 0,
+      tokensOut: 0,
+      usageSource: "none",
+      costMicroUsd: 0,
+      localCostMicroUsd: 0,
+      costSource: "unpriced",
+      latencyMs: args.now().getTime() - started,
+      ttfbMs: null,
+    });
+    if (aborted) return errors.upstreamError("Client disconnected.");
+    return errors.upstreamError(safeMessage(err));
+  }
+
+  const ttfbMs = args.now().getTime() - started;
+  const contentType = upstream.headers.get("content-type") ?? "";
+
+  if (args.stream && contentType.includes("text/event-stream") && upstream.body) {
+    const tapped = tapUsageStream(upstream.body, clientRequestedUsage);
+    const settleStream = (usage: StreamUsage | null): void => {
+      const latencyMs = args.now().getTime() - started;
+      if (usage) {
+        const cost = hostedCost(pricing, provider.id, model, {
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          costUsd: usage.costUsd,
+        });
+        warnIfUnpriced(logger, provider.id, model, cost.costSource);
+        record({
+          outcome: "ok",
+          status: upstream.status,
+          tokensIn: usage.promptTokens,
+          tokensOut: usage.completionTokens,
+          usageSource: usage.source,
+          costMicroUsd: cost.costMicroUsd,
+          localCostMicroUsd: location === "local" ? localCostMicroUsd(pricing, latencyMs) : 0,
+          costSource: cost.costSource,
+          latencyMs,
+          ttfbMs,
+        });
+      } else {
+        const tokensIn = estimateTokensFromBytes(args.requestBytes);
+        const tokensOut = estimateTokensFromBytes(tapped.byteLength());
+        const cost =
+          location === "hosted"
+            ? hostedCost(pricing, provider.id, model, {
+                promptTokens: tokensIn,
+                completionTokens: tokensOut,
+              })
+            : { costMicroUsd: 0, costSource: "local" as const };
+        warnIfUnpriced(logger, provider.id, model, cost.costSource);
+        record({
+          outcome: "ok",
+          status: upstream.status,
+          tokensIn,
+          tokensOut,
+          usageSource: "estimated",
+          costMicroUsd: cost.costMicroUsd,
+          localCostMicroUsd: location === "local" ? localCostMicroUsd(pricing, latencyMs) : 0,
+          costSource: cost.costSource,
+          latencyMs,
+          ttfbMs,
+        });
+      }
+    };
+
+    void tapped.usage.then(settleStream);
+    const onAbort = (): void => {
+      record({
+        outcome: "client_abort",
+        status: 499,
+        tokensIn: 0,
+        tokensOut: 0,
+        usageSource: "none",
+        costMicroUsd: 0,
+        localCostMicroUsd: 0,
+        costSource: "unpriced",
+        latencyMs: args.now().getTime() - started,
+        ttfbMs,
+      });
+    };
+    args.abort.signal.addEventListener("abort", onAbort, { once: true });
+
+    const outStream = abortOnCancel(tapped.stream, () => args.abort.abort());
+    return new Response(outStream, {
+      status: upstream.status,
+      headers: streamHeaders(upstream),
+    });
+  }
+
+  // Non-streaming (or an upstream that ignored stream: true).
+  const text = await upstream.text();
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    const candidate = JSON.parse(text) as unknown;
+    if (candidate !== null && typeof candidate === "object" && !Array.isArray(candidate)) {
+      parsed = candidate as Record<string, unknown>;
+    }
+  } catch {
+    /* relay the raw text */
+  }
+
+  const latencyMs = args.now().getTime() - started;
+
+  if (!upstream.ok) {
+    record({
+      outcome: "upstream_error",
+      status: upstream.status,
+      tokensIn: 0,
+      tokensOut: 0,
+      usageSource: "none",
+      costMicroUsd: 0,
+      localCostMicroUsd: 0,
+      costSource: "unpriced",
+      latencyMs,
+      ttfbMs,
+    });
+    return new Response(text, { status: upstream.status, headers: relayHeaders(upstream) });
+  }
+
+  const usage = parsed ? extractUsage(parsed) : null;
+  if (usage) {
+    const cost = hostedCost(pricing, provider.id, model, usage);
+    warnIfUnpriced(logger, provider.id, model, cost.costSource);
+    record({
+      outcome: "ok",
+      status: upstream.status,
+      tokensIn: usage.promptTokens,
+      tokensOut: usage.completionTokens,
+      usageSource: "provider",
+      costMicroUsd: cost.costMicroUsd,
+      localCostMicroUsd: location === "local" ? localCostMicroUsd(pricing, latencyMs) : 0,
+      costSource: cost.costSource,
+      latencyMs,
+      ttfbMs,
+    });
+  } else {
+    const tokensIn = estimateTokensFromBytes(args.requestBytes);
+    const tokensOut = estimateTokensFromBytes(text.length);
+    const cost =
+      location === "hosted"
+        ? hostedCost(pricing, provider.id, model, {
+            promptTokens: tokensIn,
+            completionTokens: tokensOut,
+          })
+        : { costMicroUsd: 0, costSource: "local" as const };
+    warnIfUnpriced(logger, provider.id, model, cost.costSource);
+    record({
+      outcome: "ok",
+      status: upstream.status,
+      tokensIn,
+      tokensOut,
+      usageSource: "estimated",
+      costMicroUsd: cost.costMicroUsd,
+      localCostMicroUsd: location === "local" ? localCostMicroUsd(pricing, latencyMs) : 0,
+      costSource: cost.costSource,
+      latencyMs,
+      ttfbMs,
+    });
+  }
+
+  return new Response(text, { status: upstream.status, headers: relayHeaders(upstream) });
+}
+
+function extractUsage(parsed: Record<string, unknown>): {
+  promptTokens: number;
+  completionTokens: number;
+  costUsd?: number;
+} | null {
+  const usage = parsed.usage;
+  if (!isRecord(usage)) return null;
+  const promptTokens = typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : null;
+  const completionTokens =
+    typeof usage.completion_tokens === "number" ? usage.completion_tokens : null;
+  if (promptTokens === null && completionTokens === null) return null;
+  const out: { promptTokens: number; completionTokens: number; costUsd?: number } = {
+    promptTokens: promptTokens ?? 0,
+    completionTokens: completionTokens ?? 0,
+  };
+  if (typeof usage.cost === "number" && Number.isFinite(usage.cost)) out.costUsd = usage.cost;
+  return out;
+}
+
+function streamHeaders(upstream: Response): Headers {
+  const headers = relayHeaders(upstream);
+  headers.set("content-type", "text/event-stream");
+  headers.set("cache-control", "no-cache");
+  headers.set("connection", "keep-alive");
+  return headers;
+}
+
+function relayHeaders(upstream: Response): Headers {
+  const headers = new Headers();
+  const type = upstream.headers.get("content-type");
+  if (type) headers.set("content-type", type);
+  return headers;
+}
+
+function warnIfUnpriced(
+  logger: Logger,
+  providerId: string,
+  model: string,
+  costSource: string,
+): void {
+  if (costSource !== "unpriced") return;
+  const key = `${providerId}/${model}`;
+  if (warnedUnpriced.has(key)) return;
+  warnedUnpriced.add(key);
+  logger.warn(
+    { provider: providerId, model },
+    "proxy: hosted model has no price (recorded unpriced)",
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return isRecord(value) ? value : null;
+}
+
+function safeMessage(err: unknown): string {
+  if (err instanceof Error && err.name === "TimeoutError") return "Upstream provider timed out.";
+  return "Upstream provider request failed.";
+}

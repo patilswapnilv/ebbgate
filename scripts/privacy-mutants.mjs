@@ -163,6 +163,37 @@ const MUTANTS = [
     from: "      const combined = strongestIntensityHint(\n        storedIntensityHint(run.payload_json),\n        run.inherited_intensity,\n      );",
     to: "      const combined = strongestIntensityHint(\n        storedIntensityHint(run.payload_json),\n      );",
   },
+  // --- localhost proxy (PR 1): mutants 23–26 ---
+  {
+    name: "proxy privacy gate drops the mayUseProvider check",
+    file: "packages/dispatcher/src/proxy/gate.ts",
+    from: "  if (!mayUseProvider(tier, provider)) {",
+    to: "  if (false) {",
+  },
+  {
+    name: "x-ebbgate-privacy is allowed to lower the effective tier",
+    file: "packages/dispatcher/src/proxy/privacy.ts",
+    from: "  return mostRestrictive(declaredTier, callerTier, projectTier, agentTier);",
+    to: "  return declaredTier ?? mostRestrictive(callerTier, projectTier, agentTier);",
+  },
+  {
+    name: "unknown proxy caller defaults to public",
+    file: "packages/dispatcher/src/proxy/auth.ts",
+    from: '  return { ok: true, caller: { project: "default", tier: defaultTier, matched: false } };',
+    to: '  return { ok: true, caller: { project: "default", tier: "public", matched: false } };',
+  },
+  {
+    name: "proxy forwards the client Authorization upstream",
+    file: "packages/dispatcher/src/proxy/forward.ts",
+    from:
+      '  if (needsKey(provider) && args.apiKey) headers.set("authorization", `Bearer ' +
+      "${" +
+      "args.apiKey}`);",
+    to:
+      '  if (needsKey(provider) && args.apiKey) headers.set("authorization", args.clientAuthorization ?? `Bearer ' +
+      "${" +
+      "args.apiKey}`);",
+  },
 ];
 
 const originals = new Map();

@@ -1,0 +1,252 @@
+/**
+ * The localhost OpenAI-compatible proxy app (Hono). Endpoints:
+ *   GET  /healthz
+ *   GET  /v1/models
+ *   POST /v1/chat/completions  (JSON and SSE)
+ *
+ * It shares the dispatcher's SQLite database, config and logger, and enforces
+ * the privacy, pause and budget gates before anything is forwarded.
+ */
+
+import { randomUUID } from "node:crypto";
+import {
+  type EbbgateConfig,
+  type ResolvedProvider,
+  resolveProviders,
+  type Tier,
+} from "@ebbgate/core";
+import { Hono } from "hono";
+import type { Db } from "../db/index.js";
+import type { Logger } from "../logger.js";
+import { identifyCaller } from "./auth.js";
+import { errors } from "./errors.js";
+import { forwardChat } from "./forward.js";
+import { type GateBlock, runGates } from "./gate.js";
+import { createKeyResolver, type KeyResolver } from "./keys.js";
+import { agentTier, parseDeclaredTier, resolveEffectiveTier } from "./privacy.js";
+import { listModelsForTier } from "./routing.js";
+import { AbortRegistry } from "./state.js";
+import { insertProxyRequest } from "./store.js";
+
+const DEFAULT_MAX_TOKENS = 1024;
+const MAX_MAX_TOKENS = 1_000_000;
+
+export interface ProxyOptions {
+  config: EbbgateConfig;
+  db: Db;
+  logger: Logger;
+  fetch?: typeof fetch;
+  now?: () => Date;
+  keyResolver?: KeyResolver;
+  providers?: readonly ResolvedProvider[];
+}
+
+export interface ProxyAppHandle {
+  app: Hono;
+  providers: readonly ResolvedProvider[];
+  keyResolver: KeyResolver;
+  aborts: AbortRegistry;
+}
+
+export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
+  const logger = opts.logger;
+  const now = opts.now ?? (() => new Date());
+  const fetchFn = opts.fetch ?? fetch;
+  const providers = opts.providers ?? resolveProviders(opts.config);
+  const keyResolver = opts.keyResolver ?? createKeyResolver();
+  const aborts = new AbortRegistry();
+  const routes = opts.config.proxy?.routes ?? {};
+  const agents = opts.config.agents;
+
+  const app = new Hono();
+
+  app.get("/healthz", (c) => c.json({ ok: true, proxy: true }));
+
+  app.get("/v1/models", (c) => {
+    const identified = identifyCaller(c.req.header("authorization"), opts.config);
+    if (!identified.ok) return errors.unauthorized(identified.message);
+    const tier = effectiveTierForRequest(opts.config, {
+      callerTier: identified.caller.tier,
+      callerMatched: identified.caller.matched,
+      project: identified.caller.project,
+      headerPrivacy: c.req.header("x-ebbgate-privacy"),
+      agentHeader: c.req.header("x-ebbgate-agent"),
+      bodyPrivacy: undefined,
+    });
+    const data = listModelsForTier(tier, providers, routes).map((m) => ({
+      id: m.id,
+      object: "model" as const,
+      owned_by: m.owned_by,
+    }));
+    return c.json({ object: "list", data });
+  });
+
+  app.post("/v1/chat/completions", async (c) => {
+    const raw = await c.req.text();
+    const requestBytes = Buffer.byteLength(raw);
+
+    let body: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return errors.invalidRequest("The request body must be a JSON object.");
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return errors.invalidRequest("The request body must be valid JSON.");
+    }
+
+    const model = body.model;
+    if (typeof model !== "string" || model.length === 0) {
+      return errors.invalidRequest("'model' is required and must be a string.");
+    }
+    if (!Array.isArray(body.messages)) {
+      return errors.invalidRequest("'messages' is required and must be an array.");
+    }
+    const stream = body.stream === true;
+
+    const identified = identifyCaller(c.req.header("authorization"), opts.config);
+    if (!identified.ok) return errors.unauthorized(identified.message);
+
+    const tier = effectiveTierForRequest(opts.config, {
+      callerTier: identified.caller.tier,
+      callerMatched: identified.caller.matched,
+      project: identified.caller.project,
+      headerPrivacy: c.req.header("x-ebbgate-privacy"),
+      agentHeader: c.req.header("x-ebbgate-agent"),
+      bodyPrivacy: typeof body.privacy === "string" ? body.privacy : undefined,
+    });
+
+    const runId = `proxy:${randomUUID()}`;
+    const maxTokens = clampMaxTokens(body.max_tokens);
+
+    const gated = runGates({
+      requestedModel: model,
+      tier,
+      project: identified.caller.project,
+      providers,
+      config: opts.config,
+      db: opts.db,
+      now: now(),
+      bodyBytes: requestBytes,
+      maxTokens,
+      runId,
+    });
+
+    if (!gated.ok) {
+      recordBlock(opts.db, gated, {
+        project: identified.caller.project,
+        tier,
+        stream,
+        requestedModel: model,
+        createdAt: now().toISOString(),
+      });
+      return gated.response;
+    }
+
+    const apiKey = await keyResolver.resolve(gated.provider);
+    const abort = new AbortController();
+    aborts.register(runId, abort);
+
+    const response = await forwardChat({
+      provider: gated.provider,
+      model: gated.model,
+      requestedModel: gated.requestedModel,
+      tier,
+      project: identified.caller.project,
+      runId,
+      stream,
+      body,
+      requestBytes,
+      config: opts.config,
+      db: opts.db,
+      logger,
+      fetchFn,
+      now,
+      apiKey,
+      abort,
+      reroutedLocal: gated.reroutedLocal,
+      clientAuthorization: c.req.header("authorization") ?? null,
+      onSettled: () => aborts.release(runId),
+    });
+
+    return response;
+  });
+
+  return { app, providers, keyResolver, aborts };
+}
+
+interface EffectiveTierInput {
+  callerTier: Tier;
+  callerMatched: boolean;
+  project: string;
+  headerPrivacy: string | undefined;
+  agentHeader: string | undefined;
+  bodyPrivacy: string | undefined;
+}
+
+function effectiveTierForRequest(config: EbbgateConfig, input: EffectiveTierInput): Tier {
+  const proxy = config.proxy;
+  const defaultTier: Tier = proxy?.defaultTier ?? "private";
+  // For a matched client, the project's configured tier applies. For an unknown
+  // caller, the caller tier already is `defaultTier`, so it stands in for the
+  // project signal (and no second private default is needed).
+  const projectTier: Tier = input.callerMatched
+    ? (proxy?.projects[input.project]?.tier ?? defaultTier)
+    : input.callerTier;
+  const declared = mostOf(
+    parseDeclaredTier(input.headerPrivacy),
+    parseDeclaredTier(input.bodyPrivacy),
+  );
+  const agent = agentTier(config.agents, input.agentHeader);
+  return resolveEffectiveTier(declared, input.callerTier, projectTier, agent);
+}
+
+function mostOf(...tiers: Array<Tier | undefined>): Tier | undefined {
+  let best: Tier | undefined;
+  for (const t of tiers) {
+    if (t === undefined) continue;
+    if (best === undefined || rank(t) < rank(best)) best = t;
+  }
+  return best;
+}
+
+function rank(tier: Tier): number {
+  return tier === "private" ? 0 : tier === "internal" ? 1 : 2;
+}
+
+function clampMaxTokens(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return DEFAULT_MAX_TOKENS;
+  return Math.min(Math.floor(value), MAX_MAX_TOKENS);
+}
+
+function recordBlock(
+  db: Db,
+  block: GateBlock,
+  meta: { project: string; tier: Tier; stream: boolean; requestedModel: string; createdAt: string },
+): void {
+  if (!block.outcome) return;
+  insertProxyRequest(db, {
+    id: `proxy:${randomUUID()}`,
+    project: meta.project,
+    tier: meta.tier,
+    provider: block.provider?.id ?? "unknown",
+    model: block.model ?? meta.requestedModel,
+    requestedModel: block.requestedModel ?? meta.requestedModel,
+    location: block.location ?? "hosted",
+    stream: meta.stream,
+    status: block.response.status,
+    outcome: block.outcome,
+    blockReason: block.blockReason ?? null,
+    reroutedLocal: false,
+    tokensIn: 0,
+    tokensOut: 0,
+    usageSource: "none",
+    costMicroUsd: 0,
+    localCostMicroUsd: 0,
+    costSource: "unpriced",
+    latencyMs: null,
+    ttfbMs: null,
+    createdAt: meta.createdAt,
+  });
+}
