@@ -2,6 +2,7 @@ import {
   type Decision,
   decide,
   type EbbgateConfig,
+  isTwoAxisMode,
   mayRunInCloud,
   type NodeStatus,
   type TaskContext,
@@ -106,6 +107,9 @@ export async function routeAndDispatch(
     tier: input.task.tier,
     decision,
     decidedAt,
+    // Two-axis: a capability hold's reason may not carry intensity, so record the
+    // intensity the task was placed with. Presence-only mode stores null.
+    ...(isTwoAxisMode(config.routing) ? { intensity: input.task.intensity } : {}),
   });
   emitTaskRouted(events, {
     taskId: input.task.runId,

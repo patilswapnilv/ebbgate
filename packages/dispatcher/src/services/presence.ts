@@ -59,7 +59,7 @@ import {
   reconcileOrphanedRuns,
   recordDecision,
 } from "./runs.js";
-import { capabilityFields } from "./task-capability.js";
+import { capabilityFieldsWithHint, intensityHintFrom } from "./task-capability.js";
 
 export interface NodeRow {
   id: string;
@@ -313,6 +313,8 @@ export function createPresenceService(deps: {
       tier: task.tier,
       decision,
       decidedAt,
+      // Two-axis: record the intensity the replay placed with.
+      ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
     });
     emitTaskRouted(events, {
       taskId: row.run_id,
@@ -401,6 +403,19 @@ export function createPresenceService(deps: {
   }
 
   /**
+   * The stored payload's raise-only intensity hint, or `undefined`. Payload JSON
+   * that cannot be parsed (or is not an object) yields no hint, so replay and
+   * recovery fall back to the configured intensity. Never used for tier.
+   */
+  function storedIntensityHint(payloadJson: string): unknown {
+    try {
+      return intensityHintFrom(JSON.parse(payloadJson));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Pre-claim placeability so drains do not burn attempts on still-unplaceable work.
    *
    * - Private + configured providers with no eligible local entry: never placeable
@@ -430,7 +445,10 @@ export function createPresenceService(deps: {
       ...(row.issue_id ? { issueId: row.issue_id } : {}),
       tier,
       labels: labelsFromPayload(row.payload_json),
-      ...capabilityFields(row.agent_id, config),
+      // Config is the source of truth (I8); the stored intensity hint is
+      // re-applied raise-only so a capability hold is not pre-checked as
+      // placeable on a node too weak for it (D9 / mutant 8).
+      ...capabilityFieldsWithHint(row.agent_id, config, storedIntensityHint(row.payload_json)),
     };
     return decide(task, listNodeStatuses(), config).action !== "defer";
   }
@@ -537,8 +555,10 @@ export function createPresenceService(deps: {
       tier,
       labels,
       // Intensity/role/models always come from config, never from the stored
-      // payload — same rule as tier (I8 / mutant 9).
-      ...capabilityFields(run.agent_id, config),
+      // payload — same rule as tier (I8 / mutant 9). The stored intensity hint
+      // is re-applied raise-only (D9 / mutant 8), so a task held for a stronger
+      // node is not silently downgraded when it is replayed or recovered.
+      ...capabilityFieldsWithHint(run.agent_id, config, storedIntensityHint(run.payload_json)),
     };
     if (parseFailed) return { task, storeBody: payload };
 
@@ -656,6 +676,7 @@ export function createPresenceService(deps: {
           tier: task.tier,
           decision,
           decidedAt,
+          ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
         });
         persistDeferred(db, {
           runId: `${run.run_id}:redecide`,
@@ -723,6 +744,7 @@ export function createPresenceService(deps: {
         tier: task.tier,
         decision,
         decidedAt,
+        ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
       });
       const fresh = insertRunning(db, {
         runId: replacementId,

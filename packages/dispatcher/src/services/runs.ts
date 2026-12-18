@@ -1,4 +1,4 @@
-import type { Decision, Tier } from "@ebbgate/core";
+import type { Decision, Intensity, Tier } from "@ebbgate/core";
 import type { Db } from "../db/index.js";
 import { auditRoute, baseTaskId } from "./audit.js";
 
@@ -42,6 +42,13 @@ export function recordDecision(
     tier: Tier;
     decision: Decision;
     decidedAt: string;
+    /**
+     * Resolved task intensity, only when two-axis routing contributed (the
+     * caller passes it in two-axis mode, omits it in presence-only mode). Used
+     * as a fallback when the reason itself does not carry one, so a capability
+     * hold records what it needs. Presence-only decisions stay null.
+     */
+    intensity?: Intensity;
   },
 ): void {
   db.prepare(
@@ -57,7 +64,7 @@ export function recordDecision(
     args.decision.reason,
     String(args.decision.rule),
     args.decidedAt,
-    args.decision.why.intensity ?? null,
+    args.decision.why.intensity ?? args.intensity ?? null,
     args.decision.action === "local" || args.decision.action === "cloud"
       ? (args.decision.model ?? null)
       : null,
@@ -69,6 +76,7 @@ export function recordDecision(
     ...(args.issueId ? { issueId: args.issueId } : {}),
     decision: args.decision,
     decidedAt: args.decidedAt,
+    ...(args.intensity !== undefined ? { intensity: args.intensity } : {}),
   });
 }
 

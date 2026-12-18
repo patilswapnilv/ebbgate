@@ -1,4 +1,4 @@
-import { type Decision, decide, resolveTier, type TaskContext } from "@ebbgate/core";
+import { type Decision, decide, isTwoAxisMode, resolveTier, type TaskContext } from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-types.js";
 import { authorizeApi } from "../auth.js";
@@ -130,6 +130,9 @@ export function runRoutes(): Hono<AppEnv> {
               why: probe.why,
             },
             decidedAt,
+            // Two-axis: the probe reason may not carry intensity; record what the
+            // task resolves to. Presence-only mode stores null.
+            ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
           });
           // Info only — never error. Ids and wake class; no payload/secrets (I4).
           logger.info(

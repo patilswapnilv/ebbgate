@@ -91,7 +91,7 @@ function insert(
   row: Omit<
     AuditRow,
     "id" | "reason_code" | "reason_text" | "rule_ref" | "presence" | "tier" | "intensity" | "model"
-  > & { why: DecisionReason; model?: string | null },
+  > & { why: DecisionReason; model?: string | null; intensity?: string | null },
 ): void {
   db.prepare(
     `INSERT INTO decision_audit
@@ -112,7 +112,7 @@ function insert(
     String(row.why.rule),
     row.why.presence,
     row.decided_at,
-    row.why.intensity ?? null,
+    row.why.intensity ?? row.intensity ?? null,
     row.model ?? null,
   );
 }
@@ -120,7 +120,15 @@ function insert(
 /** Record a routing decision (POST /run or a recovery re-decision). */
 export function auditRoute(
   db: Db,
-  args: { runId: string; agentId: string; issueId?: string; decision: Decision; decidedAt: string },
+  args: {
+    runId: string;
+    agentId: string;
+    issueId?: string;
+    decision: Decision;
+    decidedAt: string;
+    /** Resolved task intensity fallback when the reason carries none (two-axis only). */
+    intensity?: string | null;
+  },
 ): void {
   const d = args.decision;
   insert(db, {
@@ -133,6 +141,7 @@ export function auditRoute(
     target: d.action === "local" ? d.node : d.action === "cloud" ? "cloud" : "queue",
     why: d.why,
     model: d.action === "local" || d.action === "cloud" ? (d.model ?? null) : null,
+    intensity: args.intensity ?? null,
     decided_at: args.decidedAt,
   });
 }

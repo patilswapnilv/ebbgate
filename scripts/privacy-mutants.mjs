@@ -148,8 +148,8 @@ const MUTANTS = [
   {
     name: "recovery resolves intensity from the stored payload instead of config",
     file: "packages/dispatcher/src/services/presence.ts",
-    from: "      labels,\n      // Intensity/role/models always come from config, never from the stored\n      // payload — same rule as tier (I8 / mutant 9).\n      ...capabilityFields(run.agent_id, config),",
-    to: "      labels,\n      ...capabilityFields(run.agent_id, config),\n      ...((payload as { intensity?: never } | null)?.intensity !== undefined\n        ? { intensity: (payload as { intensity?: never }).intensity }\n        : {}),",
+    from: "      labels,\n      // Intensity/role/models always come from config, never from the stored\n      // payload — same rule as tier (I8 / mutant 9). The stored intensity hint\n      // is re-applied raise-only (D9 / mutant 8), so a task held for a stronger\n      // node is not silently downgraded when it is replayed or recovered.\n      ...capabilityFieldsWithHint(run.agent_id, config, storedIntensityHint(run.payload_json)),",
+    to: "      labels,\n      // Intensity/role/models always come from config, never from the stored\n      // payload — same rule as tier (I8 / mutant 9). The stored intensity hint\n      // is re-applied raise-only (D9 / mutant 8), so a task held for a stronger\n      // node is not silently downgraded when it is replayed or recovered.\n      ...capabilityFields(run.agent_id, config),\n      ...((JSON.parse(run.payload_json) as { intensity?: never })?.intensity !== undefined\n        ? { intensity: (JSON.parse(run.payload_json) as { intensity?: never }).intensity }\n        : {}),",
   },
   {
     name: "drain pre-check treats a still-defer decision as placeable",
