@@ -112,7 +112,12 @@ function insert(
     String(row.why.rule),
     row.why.presence,
     row.decided_at,
-    row.why.intensity ?? row.intensity ?? null,
+    // Admission probes resolve intensity from the reason (there is no task).
+    // Route rows use only the caller's resolved value: presence-only must not
+    // pick up a `why.intensity` the provider guard happens to carry.
+    row.kind === "admission"
+      ? (row.why.intensity ?? row.intensity ?? null)
+      : (row.intensity ?? null),
     row.model ?? null,
   );
 }
@@ -126,7 +131,10 @@ export function auditRoute(
     issueId?: string;
     decision: Decision;
     decidedAt: string;
-    /** Resolved task intensity fallback when the reason carries none (two-axis only). */
+    /**
+     * Resolved task intensity for this route, already gated on two-axis mode by
+     * the caller (`null` in presence-only). Not read from `why` for route rows.
+     */
     intensity?: string | null;
   },
 ): void {

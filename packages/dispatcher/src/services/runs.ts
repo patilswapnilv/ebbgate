@@ -51,6 +51,11 @@ export function recordDecision(
     intensity?: Intensity;
   },
 ): void {
+  // Presence-only mode passes no intensity, so a `why` that carries one (for
+  // example the provider guard) must not leak it into the ledger: the route
+  // records only what the two-axis caller supplied.
+  const intensity =
+    args.intensity !== undefined ? (args.decision.why.intensity ?? args.intensity) : null;
   db.prepare(
     `INSERT INTO decisions (run_id, agent_id, issue_id, tier, action, node_id, reason, rule_ref, decided_at, intensity, model)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -64,7 +69,7 @@ export function recordDecision(
     args.decision.reason,
     String(args.decision.rule),
     args.decidedAt,
-    args.decision.why.intensity ?? args.intensity ?? null,
+    intensity,
     args.decision.action === "local" || args.decision.action === "cloud"
       ? (args.decision.model ?? null)
       : null,
@@ -76,7 +81,7 @@ export function recordDecision(
     ...(args.issueId ? { issueId: args.issueId } : {}),
     decision: args.decision,
     decidedAt: args.decidedAt,
-    ...(args.intensity !== undefined ? { intensity: args.intensity } : {}),
+    intensity,
   });
 }
 

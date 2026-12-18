@@ -207,6 +207,12 @@ describe("privacy-guarantee: drain does not burn capability-held attempts", () =
     const held = statusBody.waiting.find((w) => w.taskId === "hold-1");
     expect(held?.code).toBe("HELD_PRIVATE_MAC_OFFLINE");
     expect(held?.intensity).toBe("heavy");
+
+    // The append-only audit records the hold's intensity too (two-axis only).
+    const routeAudit = h.db
+      .prepare(`SELECT intensity FROM decision_audit WHERE kind = 'route' AND task_id = ?`)
+      .all("hold-1") as Array<{ intensity: string | null }>;
+    expect(routeAudit.some((a) => a.intensity === "heavy")).toBe(true);
   });
 
   it("keeps audit intensity null in presence-only (legacy) mode", async () => {
@@ -235,6 +241,42 @@ describe("privacy-guarantee: drain does not burn capability-held attempts", () =
       waiting: Array<{ taskId: string; intensity: string | null }>;
     };
     expect(statusBody.waiting.find((w) => w.taskId === "legacy-1")?.intensity).toBeNull();
+  });
+
+  it("records no route intensity in presence-only mode even under the provider guard", async () => {
+    h.close();
+    // Presence-only (default) + a hosted-only provider: the private task is held
+    // by the provider guard, whose reason carries the task intensity.
+    h = harness(
+      config({
+        providers: { anthropic: { kind: "anthropic", apiKey: "sk-ant-audit-test-0123456789" } },
+      }),
+    );
+    await postPresence(h, "mini");
+    const res = await postTasks(h, {
+      agent: "agent_inbox",
+      task: "reconcile the accounts",
+      id: "prov-1",
+      intensity: "heavy",
+    });
+    expect(res.status).toBe(202);
+    expect(((await res.json()) as { action: string }).action).toBe("defer");
+
+    const decisions = h.db
+      .prepare(`SELECT intensity FROM decisions WHERE run_id = ?`)
+      .all("prov-1") as Array<{ intensity: string | null }>;
+    expect(decisions.length).toBeGreaterThan(0);
+    expect(decisions.every((d) => d.intensity === null)).toBe(true);
+
+    const audit = h.db
+      .prepare(
+        `SELECT reason_code, intensity FROM decision_audit WHERE kind = 'route' AND task_id = ?`,
+      )
+      .all("prov-1") as Array<{ reason_code: string; intensity: string | null }>;
+    expect(audit.length).toBeGreaterThan(0);
+    // The provider guard really was the reason, and no intensity was recorded.
+    expect(audit.some((a) => a.reason_code === "HELD_PRIVATE_NO_LOCAL_PROVIDER")).toBe(true);
+    expect(audit.every((a) => a.intensity === null)).toBe(true);
   });
 
   it("holds a Paperclip wake for capability, then wakes the studio when it returns", async () => {
