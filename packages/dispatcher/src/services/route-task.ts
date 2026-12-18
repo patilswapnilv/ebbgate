@@ -2,6 +2,7 @@ import {
   type Decision,
   decide,
   type EbbgateConfig,
+  type Intensity,
   isTwoAxisMode,
   mayRunInCloud,
   type NodeStatus,
@@ -52,6 +53,12 @@ export interface RouteTaskInput {
   resumeVia: ResumeVia;
   /** Optional cloud provider id for budget accounting. */
   provider?: string;
+  /**
+   * Two-axis raise-only intensity inherited from an earlier hold on the issue.
+   * Carried onto the persisted deferral / run row separately from the payload.
+   * Omitted outside two-axis mode.
+   */
+  inheritedIntensity?: Intensity;
 }
 
 export type RouteTaskResult =
@@ -130,6 +137,7 @@ export async function routeAndDispatch(
       payload: input.storeBody,
       createdAt: decidedAt,
       resumeVia: input.resumeVia,
+      ...(input.inheritedIntensity ? { inheritedIntensity: input.inheritedIntensity } : {}),
       ...ttl(expiryFor(decidedAt, deps.deferTtlHours)),
     });
     if (!persisted.created) {
@@ -175,6 +183,7 @@ export async function routeAndDispatch(
       target: "cloud",
       startedAt: decidedAt,
       payload: input.storeBody,
+      ...(input.inheritedIntensity ? { inheritedIntensity: input.inheritedIntensity } : {}),
     });
     if (!fresh) return { kind: "error", status: 409, error: "duplicate run", decision };
 
@@ -246,6 +255,7 @@ export async function routeAndDispatch(
     priority: decision.priority,
     startedAt: decidedAt,
     payload: input.storeBody,
+    ...(input.inheritedIntensity ? { inheritedIntensity: input.inheritedIntensity } : {}),
   });
   if (!fresh) return { kind: "error", status: 409, error: "duplicate run", decision };
 

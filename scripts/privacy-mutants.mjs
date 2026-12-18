@@ -157,6 +157,12 @@ const MUTANTS = [
     from: '    return decide(task, listNodeStatuses(), config).action !== "defer";',
     to: "    return decide(task, listNodeStatuses(), config) !== undefined;",
   },
+  {
+    name: "recovery drops the persisted inherited_intensity (raised need lost)",
+    file: "packages/dispatcher/src/services/presence.ts",
+    from: "      const combined = strongestIntensityHint(\n        storedIntensityHint(run.payload_json),\n        run.inherited_intensity,\n      );",
+    to: "      const combined = strongestIntensityHint(\n        storedIntensityHint(run.payload_json),\n      );",
+  },
 ];
 
 const originals = new Map();

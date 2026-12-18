@@ -2,6 +2,8 @@ import {
   applyIntensityHint,
   type Decision,
   decide,
+  INTENSITY_RANK,
+  type Intensity,
   isTwoAxisMode,
   resolveTier,
   type TaskContext,
@@ -20,8 +22,8 @@ import { annotateDeferral } from "../services/annotate.js";
 import {
   getActiveDeferredByIssueId,
   getDeferredByRunId,
-  getLatestDeferredByIssueId,
   linkRunAlias,
+  listEligibleDeferredByIssueId,
   supersedeActiveDeferral,
 } from "../services/queue.js";
 import { annotateFailClosedDefer, applyResolvedLabels } from "../services/resolve-labels.js";
@@ -31,6 +33,7 @@ import {
   capabilityFieldsWithHint,
   intensityHintFrom,
   storedIntensityHint,
+  strongestIntensityHint,
 } from "../services/task-capability.js";
 
 export function runRoutes(): Hono<AppEnv> {
@@ -91,19 +94,33 @@ export function runRoutes(): Hono<AppEnv> {
 
     // Two-axis: a hintless wake — a post-202 recovery, or the /run Paperclip
     // sends after a drain was closed as `woken` — must recover the raise-only
-    // intensity stored on the issue's deferral. Otherwise the task is rebuilt at
+    // intensity stored on the issue's deferrals. Otherwise the task is rebuilt at
     // config intensity and can be re-placed on a weaker node (I8 / mutant 8).
-    // Active hold first, else the latest eligible closed hold. Raise-only, and
-    // only from a row for the same agent. Presence-only mode is untouched.
+    //
+    // Consider *every* eligible hold for the issue (active rows plus closed ones
+    // eligible the same way as getLatestDeferredByIssueId) and take the strongest
+    // hint, so a newer active row can never mask an older stronger hold. Each
+    // row contributes both its payload hint and its persisted inherited_intensity.
+    // Raise-only; presence-only mode is untouched.
+    let inheritedIntensity: Intensity | undefined;
     if (isTwoAxisMode(config.routing) && task.issueId) {
-      const hold =
-        getActiveDeferredByIssueId(db, task.issueId) ??
-        getLatestDeferredByIssueId(db, task.issueId);
-      if (hold && hold.agent_id === task.agentId) {
-        task.intensity = applyIntensityHint(
-          capability.intensity,
+      let strongest: Intensity | undefined;
+      for (const hold of listEligibleDeferredByIssueId(db, task.issueId, task.agentId)) {
+        const hint = strongestIntensityHint(
           storedIntensityHint(hold.payload_json),
+          hold.inherited_intensity,
         );
+        if (hint && (!strongest || INTENSITY_RANK[hint] > INTENSITY_RANK[strongest])) {
+          strongest = hint;
+        }
+      }
+      // The intensity this request resolves to on its own (config + its own body
+      // hint). Anything above it is inherited and must be persisted separately, so
+      // a later hintless re-deferral or interrupted-run recovery cannot lose it.
+      const bodyResolved = capability.intensity;
+      if (strongest) task.intensity = applyIntensityHint(bodyResolved, strongest);
+      if (task.intensity && INTENSITY_RANK[task.intensity] > INTENSITY_RANK[bodyResolved]) {
+        inheritedIntensity = task.intensity;
       }
     }
 
@@ -260,6 +277,7 @@ export function runRoutes(): Hono<AppEnv> {
         decision,
         resumeVia,
         ...(provider ? { provider } : {}),
+        ...(inheritedIntensity ? { inheritedIntensity } : {}),
       },
     );
 

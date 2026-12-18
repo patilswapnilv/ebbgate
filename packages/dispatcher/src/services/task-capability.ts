@@ -1,7 +1,9 @@
 import {
   applyIntensityHint,
   type EbbgateConfig,
+  INTENSITY_RANK,
   type Intensity,
+  isIntensity,
   resolveAgentMeta,
   resolveIntensity,
   type TaskContext,
@@ -55,4 +57,19 @@ export function storedIntensityHint(payloadJson: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The strongest *valid* intensity among untrusted hints, or `undefined`. Used to
+ * combine a stored payload hint with a row's persisted `inherited_intensity`
+ * raise-only (I8): the result can only match or exceed each input, never lower
+ * it. Non-intensity values are ignored, so a corrupt cell cannot raise anything.
+ */
+export function strongestIntensityHint(...hints: unknown[]): Intensity | undefined {
+  let best: Intensity | undefined;
+  for (const hint of hints) {
+    if (!isIntensity(hint)) continue;
+    if (!best || INTENSITY_RANK[hint] > INTENSITY_RANK[best]) best = hint;
+  }
+  return best;
 }

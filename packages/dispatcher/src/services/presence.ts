@@ -1,8 +1,11 @@
 import {
+  applyIntensityHint,
   type Decision,
   decide,
   deriveState,
   type EbbgateConfig,
+  INTENSITY_RANK,
+  type Intensity,
   isTwoAxisMode,
   mayRunInCloud,
   type NodeStatus,
@@ -59,7 +62,11 @@ import {
   reconcileOrphanedRuns,
   recordDecision,
 } from "./runs.js";
-import { capabilityFieldsWithHint, storedIntensityHint } from "./task-capability.js";
+import {
+  capabilityFieldsWithHint,
+  storedIntensityHint,
+  strongestIntensityHint,
+} from "./task-capability.js";
 
 export interface NodeRow {
   id: string;
@@ -253,6 +260,7 @@ export function createPresenceService(deps: {
       http_status: null,
       pid: null,
       process_name: null,
+      inherited_intensity: row.inherited_intensity,
     };
     const nodes = listNodeStatuses();
     const recovered = await recoveryTask(synthetic, payload);
@@ -335,6 +343,7 @@ export function createPresenceService(deps: {
       startedAt: decidedAt,
       payload,
       origin: "replacement",
+      ...(recovered.inheritedIntensity ? { inheritedIntensity: recovered.inheritedIntensity } : {}),
     });
     if (!inserted) {
       logger.info(
@@ -432,10 +441,15 @@ export function createPresenceService(deps: {
       ...(row.issue_id ? { issueId: row.issue_id } : {}),
       tier,
       labels: labelsFromPayload(row.payload_json),
-      // Config is the source of truth (I8); the stored intensity hint is
-      // re-applied raise-only so a capability hold is not pre-checked as
-      // placeable on a node too weak for it (D9 / mutant 8).
-      ...capabilityFieldsWithHint(row.agent_id, config, storedIntensityHint(row.payload_json)),
+      // Config is the source of truth (I8); the stored intensity hint and any
+      // persisted inherited_intensity are re-applied raise-only so a capability
+      // hold is not pre-checked as placeable on a node too weak for it
+      // (D9 / mutant 8). Presence-only rows never carry inherited_intensity.
+      ...capabilityFieldsWithHint(
+        row.agent_id,
+        config,
+        strongestIntensityHint(storedIntensityHint(row.payload_json), row.inherited_intensity),
+      ),
     };
     return decide(task, listNodeStatuses(), config).action !== "defer";
   }
@@ -514,7 +528,13 @@ export function createPresenceService(deps: {
   async function recoveryTask(
     run: RunRow,
     payload: unknown,
-  ): Promise<{ task: TaskContext; storeBody: unknown; failClosedError?: string }> {
+  ): Promise<{
+    task: TaskContext;
+    storeBody: unknown;
+    failClosedError?: string;
+    /** Two-axis inherited intensity to carry onto the replacement row, if any. */
+    inheritedIntensity?: Intensity;
+  }> {
     let labels: string[] = [];
     let wakeReason: string | undefined;
     let tier: Tier = resolveTier(run.agent_id, config);
@@ -533,6 +553,11 @@ export function createPresenceService(deps: {
       tier = "private";
       parseFailed = true;
     }
+    // Intensity/role/models always come from config, never from the stored
+    // payload (I8 / mutant 9). The stored intensity hint and the row's persisted
+    // inherited_intensity are re-applied raise-only (D9 / mutant 8), so a task
+    // held for a stronger node is not silently downgraded when it is replayed or
+    // recovered.
     const task: TaskContext = {
       runId: run.run_id,
       agentId: run.agent_id,
@@ -547,7 +572,29 @@ export function createPresenceService(deps: {
       // node is not silently downgraded when it is replayed or recovered.
       ...capabilityFieldsWithHint(run.agent_id, config, storedIntensityHint(run.payload_json)),
     };
-    if (parseFailed) return { task, storeBody: payload };
+    // The row's persisted inherited_intensity is re-applied raise-only on top:
+    // this is what keeps a second deferral or an interrupted-run recovery from
+    // silently dropping a heavier need. Presence-only rows never carry one.
+    let inheritedIntensity: Intensity | undefined;
+    if (isTwoAxisMode(config.routing)) {
+      const base = task.intensity ?? "medium";
+      const combined = strongestIntensityHint(
+        storedIntensityHint(run.payload_json),
+        run.inherited_intensity,
+      );
+      const raised = combined ? applyIntensityHint(base, combined) : base;
+      if (INTENSITY_RANK[raised] > INTENSITY_RANK[base]) {
+        inheritedIntensity = raised;
+        task.intensity = raised;
+      }
+    }
+    if (parseFailed) {
+      return {
+        task,
+        storeBody: payload,
+        ...(inheritedIntensity ? { inheritedIntensity } : {}),
+      };
+    }
 
     const resolved = await applyResolvedLabels({
       task,
@@ -562,10 +609,19 @@ export function createPresenceService(deps: {
       );
       task.tier = "private";
       task.labels = [];
-      return { task, storeBody: payload, failClosedError: resolved.failClosed.error };
+      return {
+        task,
+        storeBody: payload,
+        failClosedError: resolved.failClosed.error,
+        ...(inheritedIntensity ? { inheritedIntensity } : {}),
+      };
     }
     task.labels = resolved.labels;
-    return { task, storeBody: resolved.storeBody };
+    return {
+      task,
+      storeBody: resolved.storeBody,
+      ...(inheritedIntensity ? { inheritedIntensity } : {}),
+    };
   }
 
   let recovering: Promise<void> | null = null;
@@ -675,6 +731,9 @@ export function createPresenceService(deps: {
           payload: storeBody,
           createdAt: decidedAt,
           resumeVia,
+          ...(recovered.inheritedIntensity
+            ? { inheritedIntensity: recovered.inheritedIntensity }
+            : {}),
           ...withExpiry(deferExpiry(run.agent_id, decidedAt)),
         });
         markRecovered(db, run.run_id, decidedAt);
@@ -745,6 +804,9 @@ export function createPresenceService(deps: {
         startedAt: decidedAt,
         payload: storeBody,
         origin: "replacement",
+        ...(recovered.inheritedIntensity
+          ? { inheritedIntensity: recovered.inheritedIntensity }
+          : {}),
       });
       markRecovered(db, run.run_id, decidedAt);
       return fresh;

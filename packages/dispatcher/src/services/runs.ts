@@ -27,6 +27,12 @@ export interface RunRow {
   pid: number | null;
   /** Short process name used with PID verification; never a payload. */
   process_name: string | null;
+  /**
+   * Two-axis raise-only intensity inherited from an earlier hold on the issue,
+   * kept apart from `payload_json` so an interrupted run recovers it. `null`
+   * outside two-axis mode. Ids/enums only — never a payload.
+   */
+  inherited_intensity: string | null;
 }
 
 /** `ingress`: a Paperclip request is waiting on it. `replacement`: created by recovery. */
@@ -104,18 +110,23 @@ export function insertRunning(
     startedAt: string;
     payload: unknown;
     origin?: RunOrigin;
+    /**
+     * Two-axis raise-only intensity inherited from an earlier hold, stored apart
+     * from the payload. Callers omit it outside two-axis mode (stays NULL).
+     */
+    inheritedIntensity?: Intensity;
   },
 ): boolean {
   return (
     db
       .prepare(
-        `INSERT INTO runs (run_id, issue_id, agent_id, company_id, target, node_id, priority, status, started_at, finished_at, payload_json, origin)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, NULL, ?, ?)
+        `INSERT INTO runs (run_id, issue_id, agent_id, company_id, target, node_id, priority, status, started_at, finished_at, payload_json, origin, inherited_intensity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, NULL, ?, ?, ?)
      ON CONFLICT(run_id) DO UPDATE SET
        target = excluded.target, node_id = excluded.node_id, priority = excluded.priority,
        status = 'running', started_at = excluded.started_at, finished_at = NULL, http_status = NULL,
        payload_json = excluded.payload_json, dispatched_at = NULL, interrupted_reason = NULL,
-       pid = NULL, process_name = NULL
+       pid = NULL, process_name = NULL, inherited_intensity = excluded.inherited_intensity
      WHERE runs.status = 'failed'`,
       )
       .run(
@@ -129,6 +140,7 @@ export function insertRunning(
         args.startedAt,
         JSON.stringify(args.payload),
         args.origin ?? "ingress",
+        args.inheritedIntensity ?? null,
       ).changes === 1
   );
 }

@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { EbbgateConfig, Tier } from "@ebbgate/core";
+import {
+  type EbbgateConfig,
+  type Intensity,
+  isIntensity,
+  raiseIntensity,
+  type Tier,
+} from "@ebbgate/core";
 import type { Db } from "../db/index.js";
 import type { Logger } from "../logger.js";
 import type { PaperclipClient } from "../paperclip/types.js";
@@ -53,6 +59,12 @@ export interface DeferredRow {
    * `replay`: re-decide and forward the stored payload (CLI-origin; no Paperclip issue).
    */
   resume_via: ResumeVia;
+  /**
+   * Two-axis raise-only intensity inherited from an earlier hold on the same
+   * issue, persisted *separately* from the (hintless) payload. `null` outside
+   * two-axis mode. Ids/enums only — never a payload.
+   */
+  inherited_intensity: string | null;
 }
 
 /** How long a `waking` claim is held before it is considered abandoned (crash, restart). */
@@ -139,6 +151,12 @@ export function persistDeferred(
     expiresAt?: string;
     /** Defaults to `wake`. CLI-origin tasks use `replay`. */
     resumeVia?: ResumeVia;
+    /**
+     * Two-axis raise-only intensity inherited from an earlier hold. Stored apart
+     * from the payload so a hintless re-deferral cannot lose it. Ignored (kept
+     * NULL) outside two-axis mode: callers pass nothing.
+     */
+    inheritedIntensity?: Intensity;
   },
 ): PersistResult {
   return db
@@ -146,16 +164,18 @@ export function persistDeferred(
       if (args.issueId) {
         const active = getActiveDeferredByIssueId(db, args.issueId);
         if (active) {
+          raiseActiveInheritedIntensity(db, active, args.inheritedIntensity);
           linkRunAlias(db, args.runId, active.run_id, args.createdAt);
-          return { created: false, row: active };
+          const raised = getDeferredByRunId(db, active.run_id) ?? active;
+          return { created: false, row: raised };
         }
       }
 
       const changes = db
         .prepare(
           `INSERT INTO deferred (run_id, issue_id, agent_id, company_id, tier, reason, payload_json,
-             created_at, status, wake_idempotency_key, expires_at, resume_via)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+             created_at, status, wake_idempotency_key, expires_at, resume_via, inherited_intensity)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
            ON CONFLICT DO NOTHING`,
         )
         .run(
@@ -170,6 +190,7 @@ export function persistDeferred(
           wakeKeyFor(args.runId),
           args.expiresAt ?? null,
           args.resumeVia ?? "wake",
+          args.inheritedIntensity ?? null,
         ).changes;
 
       const byRun = getDeferredByRunId(db, args.runId);
@@ -179,13 +200,35 @@ export function persistDeferred(
       if (args.issueId) {
         const active = getActiveDeferredByIssueId(db, args.issueId);
         if (active) {
+          raiseActiveInheritedIntensity(db, active, args.inheritedIntensity);
           linkRunAlias(db, args.runId, active.run_id, args.createdAt);
-          return { created: false, row: active };
+          const raised = getDeferredByRunId(db, active.run_id) ?? active;
+          return { created: false, row: raised };
         }
       }
       throw new Error(`deferred row for ${args.runId} missing after insert`);
     })
     .immediate();
+}
+
+/**
+ * A duplicate ingress for an issue whose deferral is still active must not lose a
+ * stronger inherited intensity: raise the active row's `inherited_intensity`
+ * raise-only. Never lowers the stored value.
+ */
+function raiseActiveInheritedIntensity(
+  db: Db,
+  active: DeferredRow,
+  incoming: Intensity | undefined,
+): void {
+  if (!incoming) return;
+  const current = isIntensity(active.inherited_intensity) ? active.inherited_intensity : undefined;
+  const next = current ? raiseIntensity(current, incoming) : incoming;
+  if (next === current) return;
+  db.prepare(
+    `UPDATE deferred SET inherited_intensity = ?
+     WHERE id = ? AND status IN ('pending', 'waking')`,
+  ).run(next, active.id);
 }
 
 /** Record that `runId` was acknowledged as a duplicate of `coveringRunId`. */
@@ -305,6 +348,31 @@ export function getLatestDeferredByIssueId(db: Db, issueId: string): DeferredRow
     )
     .get(issueId) as DeferredRow | undefined;
   return row ? normalizeDeferredRow(row) : undefined;
+}
+
+/**
+ * Every eligible hold for an issue (same rules as {@link getLatestDeferredByIssueId},
+ * plus an optional agent filter), oldest first. Two-axis `/run` uses it to find the
+ * *strongest* hint across all holds: a newer active row must not mask an older one
+ * that asked for a stronger node (I8 / mutant 8).
+ */
+export function listEligibleDeferredByIssueId(
+  db: Db,
+  issueId: string,
+  agentId?: string,
+): DeferredRow[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM deferred
+       WHERE issue_id = ? AND status <> 'cancelled'
+         AND (status IN ('pending', 'waking')
+              OR (status = 'done' AND (terminal_reason = 'woken'
+                                       OR terminal_reason LIKE 'superseded by paperclip%')))
+         AND (? IS NULL OR agent_id = ?)
+       ORDER BY created_at ASC, id ASC`,
+    )
+    .all(issueId, agentId ?? null, agentId ?? null) as DeferredRow[];
+  return rows.map(normalizeDeferredRow);
 }
 
 /**
