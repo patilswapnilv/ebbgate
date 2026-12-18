@@ -327,4 +327,48 @@ describe("privacy-guarantee: drain does not burn capability-held attempts", () =
     expect(local.some((s) => s.url === MINI_RUNNER)).toBe(false);
     expect(h.net.toCloud()).toHaveLength(0);
   });
+
+  it("(two-axis) drains a capability hold when the capable node returns busy", async () => {
+    // Laptop up, studio offline: the heavy private task is capability-held.
+    await postPresence(h, "mini");
+    const res = await postTasks(h, {
+      agent: "agent_finance",
+      task: "reconcile December payroll",
+      id: "busy-1",
+    });
+    expect(res.status).toBe(202);
+    expect(h.net.toLocal()).toHaveLength(0);
+
+    // The laptop drops and the studio returns *busy*; policy still permits it for
+    // private work (`busy: local-low`). The busy transition must drain.
+    await h.handle.presence.simulateAway("mini");
+    await postPresence(h, "mbp", { mode: "busy" });
+
+    const local = h.net.toLocal();
+    expect(local).toHaveLength(1);
+    expect(local[0]?.url).toBe(MBP_RUNNER);
+    expect(local[0]?.headers["x-ebbgate-decision"]).toBe("RUN_LOCAL_LOW_MAC_BUSY");
+    expect(h.net.toCloud()).toHaveLength(0);
+    expect(deferredRow(h, "busy-1").status).toBe("done");
+  });
+
+  it("(presence-only) a busy-only transition does not trigger the two-axis drain", async () => {
+    h.close();
+    h = harness(config());
+    // Both nodes offline: the private task is held.
+    const res = await postTasks(h, {
+      agent: "agent_inbox",
+      task: "reconcile the accounts",
+      id: "busy-legacy-1",
+    });
+    expect(res.status).toBe(202);
+    expect(h.net.toLocal()).toHaveLength(0);
+
+    // The studio returns busy. Presence-only keeps the available-only trigger, so
+    // the hold stays pending and nothing is dispatched.
+    await postPresence(h, "mbp", { mode: "busy" });
+    expect(deferredRow(h, "busy-legacy-1").status).toBe("pending");
+    expect(h.net.toLocal()).toHaveLength(0);
+    expect(h.net.toCloud()).toHaveLength(0);
+  });
 });

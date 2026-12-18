@@ -518,6 +518,16 @@ export function createPresenceService(deps: {
     if (next === "available") {
       await notifier.notify("node_online", nodeId, `node ${nodeId} is available`);
       await drain();
+      return;
+    }
+
+    // Two-axis: a capable node may enter `busy` and still be usable when policy
+    // permits `local-low` (for example the reserved studio when private work is
+    // held). Draining on that transition prevents a capability hold from staying
+    // pending while a node that could take it sits busy. Presence-only keeps the
+    // available-only trigger.
+    if (next === "busy" && isTwoAxisMode(config.routing)) {
+      await drain();
     }
   }
 
@@ -1074,8 +1084,13 @@ export function createPresenceService(deps: {
       // Retry wakes that failed earlier, and recover claims abandoned by a crash,
       // without waiting for another transition. Expired claims are released here
       // first, so a stranded `waking` row is retried even when nothing else is pending.
-      const anyAvailable = listNodeStatuses().some((n) => n.state === "available");
-      if (!anyAvailable) return;
+      // Two-axis also retries while a node is merely `busy` (policy may still allow
+      // `local-low`); the pre-check keeps unplaceable rows from burning attempts.
+      const twoAxis = isTwoAxisMode(config.routing);
+      const anyDrainable = listNodeStatuses().some(
+        (n) => n.state === "available" || (twoAxis && n.state === "busy"),
+      );
+      if (!anyDrainable) return;
       releaseStaleClaims(db, now(), policy.leaseMs, policy.maxAttempts);
       if (countPendingDeferred(db) > 0) await drain();
     },
