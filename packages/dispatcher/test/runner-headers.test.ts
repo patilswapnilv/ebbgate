@@ -1,6 +1,13 @@
 import type { Decision, TaskContext } from "@ebbgate/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ebbgateHints, forwardToRunner } from "../src/services/runner.js";
+import {
+  config,
+  type Harness,
+  harness,
+  postPresence,
+  postRun,
+} from "./privacy-guarantee/harness.js";
 
 const task: Pick<TaskContext, "intensity" | "role"> = { intensity: "heavy", role: "finance" };
 
@@ -40,12 +47,17 @@ function captureFetch() {
 
 describe("ebbgate placement hint headers", () => {
   it("derives model/intensity/role/decision from a local decision", () => {
-    expect(ebbgateHints(task, localDecision())).toEqual({
+    expect(ebbgateHints(task, localDecision(), { mode: "two-axis" })).toEqual({
       model: "qwen2.5:72b",
       intensity: "heavy",
       role: "finance",
       decision: "RUN_LOCAL_SPILLOVER",
     });
+  });
+
+  it("returns no hints in presence-only mode", () => {
+    expect(ebbgateHints(task, localDecision(), { mode: "presence-only" })).toEqual({});
+    expect(ebbgateHints(task, localDecision(), undefined)).toEqual({});
   });
 
   it("omits model on a defer decision but keeps the reason code", () => {
@@ -63,7 +75,7 @@ describe("ebbgate placement hint headers", () => {
         intensity: "heavy",
       },
     };
-    expect(ebbgateHints(task, defer)).toEqual({
+    expect(ebbgateHints(task, defer, { mode: "two-axis" })).toEqual({
       intensity: "heavy",
       role: "finance",
       decision: "HELD_PRIVATE_NO_CAPABLE_NODE",
@@ -77,7 +89,7 @@ describe("ebbgate placement hint headers", () => {
     await forwardToRunner("http://studio.invalid:8787/run", body, headers, fn, {
       timeoutMs: 1_000,
       idempotencyKey: "ebbgate-run-r1",
-      ...ebbgateHints(task, localDecision()),
+      ...ebbgateHints(task, localDecision(), { mode: "two-axis" }),
     });
     const call = calls[0];
     expect(call?.url).toBe("http://studio.invalid:8787/run");
@@ -99,7 +111,7 @@ describe("ebbgate placement hint headers", () => {
       {
         timeoutMs: 1_000,
         forwardAuthorization: false,
-        ...ebbgateHints({ intensity: "heavy" }, localDecision()),
+        ...ebbgateHints({ intensity: "heavy" }, localDecision(), { mode: "two-axis" }),
       },
     );
     expect(calls[0]?.headers.authorization).toBeUndefined();
@@ -115,7 +127,7 @@ describe("ebbgate placement hint headers", () => {
         fn,
         {
           timeoutMs: 1_000,
-          ...ebbgateHints({ intensity: "heavy", role }, localDecision()),
+          ...ebbgateHints({ intensity: "heavy", role }, localDecision(), { mode: "two-axis" }),
         },
       );
       expect(calls).toHaveLength(1);
@@ -123,5 +135,41 @@ describe("ebbgate placement hint headers", () => {
       // The safe hints still go out.
       expect(calls[0]?.headers["x-ebbgate-intensity"]).toBe("heavy");
     }
+  });
+});
+
+describe("presence-only mode sends no placement hint headers", () => {
+  let h: Harness | undefined;
+  afterEach(() => h?.close());
+
+  it("a dispatched /run carries none of the x-ebbgate-* placement headers", async () => {
+    h = harness(config());
+    await postPresence(h, "mini");
+    const body = {
+      runId: "hdr-1",
+      agentId: "agent_inbox",
+      intensity: "heavy",
+      context: {
+        taskId: "issue-hdr-1",
+        companyId: "company-test",
+        wakeReason: "issue_assigned",
+        labels: [],
+      },
+    };
+    const res = await postRun(h, body);
+    expect(res.status).toBe(200);
+    const local = h.net.toLocal();
+    expect(local).toHaveLength(1);
+    const headers = local[0]?.headers ?? {};
+    for (const name of [
+      "x-ebbgate-model",
+      "x-ebbgate-intensity",
+      "x-ebbgate-role",
+      "x-ebbgate-decision",
+    ]) {
+      expect(headers[name]).toBeUndefined();
+    }
+    // The forwarded body is byte-identical (no field injected/removed).
+    expect(local[0]?.body).toEqual(body);
   });
 });

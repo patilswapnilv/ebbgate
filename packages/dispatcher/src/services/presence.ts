@@ -368,7 +368,7 @@ export function createPresenceService(deps: {
       timeoutMs: config.server.runnerTimeoutMs,
       idempotencyKey: idempotencyKeyFor(row.run_id),
       forwardAuthorization: decision.action !== "cloud",
-      ...ebbgateHints(task, decision),
+      ...ebbgateHints(task, decision, config.routing),
     });
     const ok = result.status >= 200 && result.status < 300;
     finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
@@ -840,7 +840,7 @@ export function createPresenceService(deps: {
         timeoutMs: config.server.runnerTimeoutMs,
         idempotencyKey: idempotencyKeyFor(run.run_id),
         forwardAuthorization: decision.action !== "cloud",
-        ...ebbgateHints(task, decision),
+        ...ebbgateHints(task, decision, config.routing),
       });
       const ok = result.status >= 200 && result.status < 300;
       if (!ok) {

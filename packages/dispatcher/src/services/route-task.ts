@@ -209,7 +209,7 @@ export async function routeAndDispatch(
         idempotencyKey: idempotencyKeyFor(input.task.runId),
         forwardAuthorization: false,
         abortSignal: ac.signal,
-        ...ebbgateHints(input.task, decision),
+        ...ebbgateHints(input.task, decision, config.routing),
       });
       settle(db, events, logger, now, input, "cloud", result.status);
       maybeRecordCost(db, routed, result.headers, "cloud", now().toISOString());
@@ -283,7 +283,7 @@ export async function routeAndDispatch(
       timeoutMs: config.server.runnerTimeoutMs,
       idempotencyKey: idempotencyKeyFor(input.task.runId),
       abortSignal: ac.signal,
-      ...ebbgateHints(input.task, decision),
+      ...ebbgateHints(input.task, decision, config.routing),
     });
     settle(db, events, logger, now, input, "local", result.status, nodeId);
     maybeRecordCost(db, routed, result.headers, "local", now().toISOString());

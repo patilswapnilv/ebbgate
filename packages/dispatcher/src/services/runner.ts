@@ -1,4 +1,4 @@
-import { type Decision, isHeaderSafe, type TaskContext } from "@ebbgate/core";
+import { type Decision, isHeaderSafe, isTwoAxisMode, type TaskContext } from "@ebbgate/core";
 
 export interface RunnerResult {
   status: number;
@@ -38,11 +38,19 @@ export interface ForwardOptions {
   decision?: string;
 }
 
-/** Placement hint headers derived from a decision and its task. */
+/**
+ * Placement hint headers derived from a decision and its task.
+ *
+ * These are a two-axis feature: in presence-only (legacy) mode nothing may
+ * change unless a config opts in, so the function returns `{}` and the runner
+ * sees no `x-ebbgate-*` placement headers at all.
+ */
 export function ebbgateHints(
   task: Pick<TaskContext, "intensity" | "role">,
   decision: Decision,
+  routing: { mode?: string } | undefined,
 ): Pick<ForwardOptions, "model" | "intensity" | "role" | "decision"> {
+  if (!isTwoAxisMode(routing)) return {};
   const model =
     decision.action === "local" || decision.action === "cloud" ? decision.model : undefined;
   return {
