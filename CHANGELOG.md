@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-13
+
+AgentBar control plane, hardware-aware discovery & multi-provider registry, optional two-axis routing (PR A), and init/doctor runtime smoke on top of the `0.1.3` line.
+
+### Added
+
+- **Hardware-aware local discovery & multi-provider registry** — five hardware tiers with model fit/speed estimates; multi-provider registry (Ollama + OpenAI-compat local + hosted Anthropic/OpenAI/xAI/OpenRouter); read-scoped `GET /hardware` + `GET /providers`, `POST /discovery/refresh`, and `ebbgate probe`; fail-closed private→local-only provider enforcement with privacy-leak tests (#122).
+- **AgentBar control plane** — direct `POST /tasks` (shared privacy gate / audit / queue / SSE with `/run`); spend budgets with soft warnings and a hard cap on recorded spend, checked before dispatch (`budgets:` + `spend_ledger`); safe stop (`POST /runs/:id/stop`, SIGINT→grace→SIGTERM, never auto-SIGKILL) with append-only `control_audit` (#123).
+- **Two-axis routing (PR A)** — optional intensity / capability / tiers in the core decision engine; legacy presence-only configs keep identical behaviour; set `routing.mode: two-axis` to filter candidates by node capability before presence (#127).
+- **Init/doctor runtime smoke** — detect installed-but-stopped local runtimes (Ollama, LM Studio, LiteLLM) via PATH/app probes; optional privacy-safe 1-token smoke completions (`--skip-smoke` / `EBBGATE_SKIP_SMOKE` to opt out). `doctor --fix` still never starts services (#126).
+
 ## [0.1.3] - 2026-12-13
 
 Cross-platform presence, AgentBar-ready events, Paperclip label/disposition handling, and setup polish on top of the `0.1.2` `node:sqlite` line.
@@ -117,6 +128,7 @@ First usable release: M1–M5 from `BUILD_SPEC.md`.
 - `ebbgate admit` is **experimental** (decision D9): it targets an unmerged Paperclip PR (paperclipai/paperclip#17402, still open as of 13 Dec 2026), and Paperclip passes no run context to admission commands yet (`stdio: "ignore"`, static argv). Re-check the upstream contract when #17402 merges (#57).
 - The Paperclip integration was verified against Paperclip 2026.1207.0 (wake body, allowlist, adapter test, wake and comment with a board token); details still marked `TODO(verify-paperclip)` (label response shapes, wake idempotency, the OpenClaw path, nested `headers.Authorization` `secret_ref` resolution on wakes) are untested. Paperclip wakes omit issue labels; `/run` fetches them when `match.label` rules are configured (#26, #59).
 
+[0.2.0]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.2.0
 [0.1.3]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.3
 [0.1.2]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.2
 [0.1.1]: https://github.com/patilswapnilv/ebbgate/releases/tag/v0.1.1
