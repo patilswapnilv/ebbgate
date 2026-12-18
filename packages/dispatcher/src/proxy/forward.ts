@@ -55,11 +55,19 @@ export interface ForwardArgs {
   onSettled?: () => void;
 }
 
-/** Build the upstream `/chat/completions` URL from the provider base URL. */
+/**
+ * Build the upstream `/chat/completions` URL from the provider base URL.
+ *
+ * Ollama's base URL is the server *root* (`http://127.0.0.1:11434`), but it only
+ * serves the OpenAI-compatible endpoint at `/v1/chat/completions`, so add the
+ * `/v1` prefix unless the base path already ends in it. Other kinds already
+ * carry their vendor prefix (e.g. `https://openrouter.ai/api/v1`).
+ */
 export function chatCompletionsUrl(provider: ResolvedProvider): string {
   const base = provider.baseUrl ?? DEFAULT_PROVIDER_BASE_URLS[provider.kind] ?? "";
   const u = new URL(base);
-  const path = u.pathname.replace(/\/+$/, "");
+  let path = u.pathname.replace(/\/+$/, "");
+  if (provider.kind === "ollama" && !path.endsWith("/v1")) path = `${path}/v1`;
   u.pathname = `${path}/chat/completions`;
   return u.toString();
 }
