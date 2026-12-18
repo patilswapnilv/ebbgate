@@ -2,6 +2,8 @@ import {
   type Decision,
   decide,
   type EbbgateConfig,
+  type Intensity,
+  isTwoAxisMode,
   mayRunInCloud,
   type NodeStatus,
   type TaskContext,
@@ -20,8 +22,9 @@ import type { InflightRegistry } from "./inflight.js";
 import type { Notifier } from "./notifier.js";
 import { expiryFor, persistDeferred, type ResumeVia } from "./queue.js";
 import { relayResponse } from "./relay.js";
-import { forwardToRunner, idempotencyKeyFor } from "./runner.js";
+import { ebbgateHints, forwardToRunner, idempotencyKeyFor } from "./runner.js";
 import { finishRun, insertRunning, markDispatched, recordDecision } from "./runs.js";
+import { capabilityFieldsWithHint } from "./task-capability.js";
 
 export interface RouteTaskDeps {
   db: Db;
@@ -50,6 +53,12 @@ export interface RouteTaskInput {
   resumeVia: ResumeVia;
   /** Optional cloud provider id for budget accounting. */
   provider?: string;
+  /**
+   * Two-axis raise-only intensity inherited from an earlier hold on the issue.
+   * Carried onto the persisted deferral / run row separately from the payload.
+   * Omitted outside two-axis mode.
+   */
+  inheritedIntensity?: Intensity;
 }
 
 export type RouteTaskResult =
@@ -68,6 +77,17 @@ export async function routeAndDispatch(
 ): Promise<RouteTaskResult> {
   const { db, config, events, notifier, logger, now, fetch: fetchFn, inflight } = deps;
   const decidedAt = now().toISOString();
+
+  // Capability fields come from config on every path that reaches decide()
+  // (I8). Idempotent when the caller already resolved them: a payload hint can
+  // only raise intensity, never lower it.
+  input = {
+    ...input,
+    task: {
+      ...input.task,
+      ...capabilityFieldsWithHint(input.task.agentId, config, input.task.intensity),
+    },
+  };
 
   let decision: Decision = input.decision ?? decide(input.task, input.nodes, config);
   // Trusted provider id from config (never from task payloads).
@@ -94,6 +114,9 @@ export async function routeAndDispatch(
     tier: input.task.tier,
     decision,
     decidedAt,
+    // Two-axis: a capability hold's reason may not carry intensity, so record the
+    // intensity the task was placed with. Presence-only mode stores null.
+    ...(isTwoAxisMode(config.routing) ? { intensity: input.task.intensity } : {}),
   });
   emitTaskRouted(events, {
     taskId: input.task.runId,
@@ -114,6 +137,7 @@ export async function routeAndDispatch(
       payload: input.storeBody,
       createdAt: decidedAt,
       resumeVia: input.resumeVia,
+      ...(input.inheritedIntensity ? { inheritedIntensity: input.inheritedIntensity } : {}),
       ...ttl(expiryFor(decidedAt, deps.deferTtlHours)),
     });
     if (!persisted.created) {
@@ -159,6 +183,7 @@ export async function routeAndDispatch(
       target: "cloud",
       startedAt: decidedAt,
       payload: input.storeBody,
+      ...(input.inheritedIntensity ? { inheritedIntensity: input.inheritedIntensity } : {}),
     });
     if (!fresh) return { kind: "error", status: 409, error: "duplicate run", decision };
 
@@ -184,6 +209,7 @@ export async function routeAndDispatch(
         idempotencyKey: idempotencyKeyFor(input.task.runId),
         forwardAuthorization: false,
         abortSignal: ac.signal,
+        ...ebbgateHints(input.task, decision, config.routing),
       });
       settle(db, events, logger, now, input, "cloud", result.status);
       maybeRecordCost(db, routed, result.headers, "cloud", now().toISOString());
@@ -229,6 +255,7 @@ export async function routeAndDispatch(
     priority: decision.priority,
     startedAt: decidedAt,
     payload: input.storeBody,
+    ...(input.inheritedIntensity ? { inheritedIntensity: input.inheritedIntensity } : {}),
   });
   if (!fresh) return { kind: "error", status: 409, error: "duplicate run", decision };
 
@@ -256,6 +283,7 @@ export async function routeAndDispatch(
       timeoutMs: config.server.runnerTimeoutMs,
       idempotencyKey: idempotencyKeyFor(input.task.runId),
       abortSignal: ac.signal,
+      ...ebbgateHints(input.task, decision, config.routing),
     });
     settle(db, events, logger, now, input, "local", result.status, nodeId);
     maybeRecordCost(db, routed, result.headers, "local", now().toISOString());

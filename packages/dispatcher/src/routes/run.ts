@@ -1,4 +1,13 @@
-import { type Decision, decide, resolveTier, type TaskContext } from "@ebbgate/core";
+import {
+  applyIntensityHint,
+  type Decision,
+  decide,
+  INTENSITY_RANK,
+  type Intensity,
+  isTwoAxisMode,
+  resolveTier,
+  type TaskContext,
+} from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-types.js";
 import { authorizeApi } from "../auth.js";
@@ -14,11 +23,18 @@ import {
   getActiveDeferredByIssueId,
   getDeferredByRunId,
   linkRunAlias,
+  listEligibleDeferredByIssueId,
   supersedeActiveDeferral,
 } from "../services/queue.js";
 import { annotateFailClosedDefer, applyResolvedLabels } from "../services/resolve-labels.js";
 import { routeAndDispatch } from "../services/route-task.js";
 import { getRun, recordDecision } from "../services/runs.js";
+import {
+  capabilityFieldsWithHint,
+  intensityHintFrom,
+  storedIntensityHint,
+  strongestIntensityHint,
+} from "../services/task-capability.js";
 
 export function runRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -62,6 +78,9 @@ export function runRoutes(): Hono<AppEnv> {
 
     const wake = classifyPaperclipWake(input);
     const tier = resolveTier(input.agentId, config);
+    // Intensity/role/models come from config; a payload hint may only raise
+    // intensity (never lower it, never touch tier) — I8 / mutant 8.
+    const capability = capabilityFieldsWithHint(input.agentId, config, intensityHintFrom(body));
     const task: TaskContext = {
       runId: input.runId,
       agentId: input.agentId,
@@ -70,7 +89,40 @@ export function runRoutes(): Hono<AppEnv> {
       ...(input.wakeReason ? { wakeReason: input.wakeReason } : {}),
       tier,
       labels: input.labels,
+      ...capability,
     };
+
+    // Two-axis: a hintless wake — a post-202 recovery, or the /run Paperclip
+    // sends after a drain was closed as `woken` — must recover the raise-only
+    // intensity stored on the issue's deferrals. Otherwise the task is rebuilt at
+    // config intensity and can be re-placed on a weaker node (I8 / mutant 8).
+    //
+    // Consider *every* eligible hold for the issue (active rows plus closed ones
+    // eligible the same way as getLatestDeferredByIssueId) and take the strongest
+    // hint, so a newer active row can never mask an older stronger hold. Each
+    // row contributes both its payload hint and its persisted inherited_intensity.
+    // Raise-only; presence-only mode is untouched.
+    let inheritedIntensity: Intensity | undefined;
+    if (isTwoAxisMode(config.routing) && task.issueId) {
+      let strongest: Intensity | undefined;
+      for (const hold of listEligibleDeferredByIssueId(db, task.issueId, task.agentId)) {
+        const hint = strongestIntensityHint(
+          storedIntensityHint(hold.payload_json),
+          hold.inherited_intensity,
+        );
+        if (hint && (!strongest || INTENSITY_RANK[hint] > INTENSITY_RANK[strongest])) {
+          strongest = hint;
+        }
+      }
+      // The intensity this request resolves to on its own (config + its own body
+      // hint). Anything above it is inherited and must be persisted separately, so
+      // a later hintless re-deferral or interrupted-run recovery cannot lose it.
+      const bodyResolved = capability.intensity;
+      if (strongest) task.intensity = applyIntensityHint(bodyResolved, strongest);
+      if (task.intensity && INTENSITY_RANK[task.intensity] > INTENSITY_RANK[bodyResolved]) {
+        inheritedIntensity = task.intensity;
+      }
+    }
 
     // Idempotent ingress: a re-submit of a run Ebbgate already holds is answered
     // from the stored state and never dispatched or queued a second time.
@@ -126,6 +178,9 @@ export function runRoutes(): Hono<AppEnv> {
               why: probe.why,
             },
             decidedAt,
+            // Two-axis: the probe reason may not carry intensity; record what the
+            // task resolves to. Presence-only mode stores null.
+            ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
           });
           // Info only — never error. Ids and wake class; no payload/secrets (I4).
           logger.info(
@@ -222,6 +277,7 @@ export function runRoutes(): Hono<AppEnv> {
         decision,
         resumeVia,
         ...(provider ? { provider } : {}),
+        ...(inheritedIntensity ? { inheritedIntensity } : {}),
       },
     );
 

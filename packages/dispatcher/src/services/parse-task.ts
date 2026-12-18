@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { type Intensity, isIntensity } from "@ebbgate/core";
 
 /**
  * Parse a generic (non-Paperclip) direct task submission body.
  *
  * Shape (two-axis D7 / orchestra preview):
- *   { agent, task, id?, labels?, metadata? }
+ *   { agent, task, id?, labels?, intensity?, metadata? }
  *
  * `task` text is opaque to Ebbgate — forwarded to the runner, never logged or
  * put in reason codes. Tier always comes from config via `resolveTier(agent)`.
+ * `intensity` is a raise-only hint: config is the source of truth (I8).
  */
 
 export class TaskParseError extends Error {
@@ -28,6 +30,8 @@ export interface DirectTaskInput {
   /** Opaque task text (never logged). */
   task: string;
   labels: string[];
+  /** Optional raise-only intensity hint (never lowers the configured value). */
+  intensity?: Intensity;
   /** Optional bag forwarded to the runner; never inspected. */
   metadata: Record<string, unknown>;
 }
@@ -60,6 +64,7 @@ export function parseDirectTask(body: unknown): DirectTaskInput {
   }
 
   const labels = parseLabels(o.labels);
+  const intensity = parseIntensity(o.intensity);
   const metadata =
     o.metadata !== undefined &&
     o.metadata !== null &&
@@ -70,7 +75,14 @@ export function parseDirectTask(body: unknown): DirectTaskInput {
 
   // Reject reserved keys that would look like private bodies on read APIs if
   // someone mirrored the whole request into an event (defense in depth).
-  return { id, agent, task, labels, metadata };
+  return { id, agent, task, labels, ...(intensity ? { intensity } : {}), metadata };
+}
+
+/** Optional intensity hint; a wrong value is a 400 (a bad hint must not be silently dropped). */
+function parseIntensity(raw: unknown): Intensity | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isIntensity(raw)) throw new TaskParseError("invalid intensity");
+  return raw;
 }
 
 function parseLabels(raw: unknown): string[] {
@@ -99,6 +111,7 @@ export function directTaskPayload(input: DirectTaskInput): Record<string, unknow
     agentId: input.agent,
     source: "ebbgate_direct",
     task: input.task,
+    ...(input.intensity ? { intensity: input.intensity } : {}),
     ...(Object.keys(input.metadata).length > 0 ? { metadata: input.metadata } : {}),
     context: {
       taskId: input.id,

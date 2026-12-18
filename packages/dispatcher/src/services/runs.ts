@@ -1,4 +1,4 @@
-import type { Decision, Tier } from "@ebbgate/core";
+import type { Decision, Intensity, Tier } from "@ebbgate/core";
 import type { Db } from "../db/index.js";
 import { auditRoute, baseTaskId } from "./audit.js";
 
@@ -27,6 +27,12 @@ export interface RunRow {
   pid: number | null;
   /** Short process name used with PID verification; never a payload. */
   process_name: string | null;
+  /**
+   * Two-axis raise-only intensity inherited from an earlier hold on the issue,
+   * kept apart from `payload_json` so an interrupted run recovers it. `null`
+   * outside two-axis mode. Ids/enums only — never a payload.
+   */
+  inherited_intensity: string | null;
 }
 
 /** `ingress`: a Paperclip request is waiting on it. `replacement`: created by recovery. */
@@ -42,11 +48,23 @@ export function recordDecision(
     tier: Tier;
     decision: Decision;
     decidedAt: string;
+    /**
+     * Resolved task intensity, only when two-axis routing contributed (the
+     * caller passes it in two-axis mode, omits it in presence-only mode). Used
+     * as a fallback when the reason itself does not carry one, so a capability
+     * hold records what it needs. Presence-only decisions stay null.
+     */
+    intensity?: Intensity;
   },
 ): void {
+  // Presence-only mode passes no intensity, so a `why` that carries one (for
+  // example the provider guard) must not leak it into the ledger: the route
+  // records only what the two-axis caller supplied.
+  const intensity =
+    args.intensity !== undefined ? (args.decision.why.intensity ?? args.intensity) : null;
   db.prepare(
-    `INSERT INTO decisions (run_id, agent_id, issue_id, tier, action, node_id, reason, rule_ref, decided_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO decisions (run_id, agent_id, issue_id, tier, action, node_id, reason, rule_ref, decided_at, intensity, model)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     args.runId,
     args.agentId,
@@ -57,6 +75,10 @@ export function recordDecision(
     args.decision.reason,
     String(args.decision.rule),
     args.decidedAt,
+    intensity,
+    args.decision.action === "local" || args.decision.action === "cloud"
+      ? (args.decision.model ?? null)
+      : null,
   );
   // Same call, same transaction as the caller: every recorded decision is audited.
   auditRoute(db, {
@@ -65,6 +87,7 @@ export function recordDecision(
     ...(args.issueId ? { issueId: args.issueId } : {}),
     decision: args.decision,
     decidedAt: args.decidedAt,
+    intensity,
   });
 }
 
@@ -87,18 +110,23 @@ export function insertRunning(
     startedAt: string;
     payload: unknown;
     origin?: RunOrigin;
+    /**
+     * Two-axis raise-only intensity inherited from an earlier hold, stored apart
+     * from the payload. Callers omit it outside two-axis mode (stays NULL).
+     */
+    inheritedIntensity?: Intensity;
   },
 ): boolean {
   return (
     db
       .prepare(
-        `INSERT INTO runs (run_id, issue_id, agent_id, company_id, target, node_id, priority, status, started_at, finished_at, payload_json, origin)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, NULL, ?, ?)
+        `INSERT INTO runs (run_id, issue_id, agent_id, company_id, target, node_id, priority, status, started_at, finished_at, payload_json, origin, inherited_intensity)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, NULL, ?, ?, ?)
      ON CONFLICT(run_id) DO UPDATE SET
        target = excluded.target, node_id = excluded.node_id, priority = excluded.priority,
        status = 'running', started_at = excluded.started_at, finished_at = NULL, http_status = NULL,
        payload_json = excluded.payload_json, dispatched_at = NULL, interrupted_reason = NULL,
-       pid = NULL, process_name = NULL
+       pid = NULL, process_name = NULL, inherited_intensity = excluded.inherited_intensity
      WHERE runs.status = 'failed'`,
       )
       .run(
@@ -112,6 +140,7 @@ export function insertRunning(
         args.startedAt,
         JSON.stringify(args.payload),
         args.origin ?? "ingress",
+        args.inheritedIntensity ?? null,
       ).changes === 1
   );
 }

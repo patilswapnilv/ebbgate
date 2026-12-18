@@ -172,6 +172,35 @@ describe("privacy validation", () => {
   });
 });
 
+describe("agent role header safety", () => {
+  function rawWithRole(role: string) {
+    return {
+      ...baseRaw([privateLocal, defaultCloud]),
+      agents: { agent_inbox: { tier: "private", role } },
+    };
+  }
+
+  it("rejects roles that are unsafe in an HTTP header value", () => {
+    for (const role of ["财务", "finance\nteam", "a\rb", "a\0b"]) {
+      const issues = issuesOf(() => parseConfig(rawWithRole(role)));
+      expect(issues.map((i) => i.path)).toContain("agents.agent_inbox.role");
+    }
+  });
+
+  it("accepts header-safe roles (ASCII and Latin-1)", () => {
+    expect(parseConfig(rawWithRole("finance")).agents.agent_inbox?.role).toBe("finance");
+    expect(parseConfig(rawWithRole("café")).agents.agent_inbox?.role).toBe("café");
+  });
+
+  it("still enforces the 1-64 length rule", () => {
+    expect(issuesOf(() => parseConfig(rawWithRole(""))).map((i) => i.path)).toContain(
+      "agents.agent_inbox.role",
+    );
+    const tooLong = issuesOf(() => parseConfig(rawWithRole("a".repeat(65))));
+    expect(tooLong.map((i) => i.path)).toContain("agents.agent_inbox.role");
+  });
+});
+
 describe("structural validation", () => {
   it("requires a default rule", () => {
     const issues = issuesOf(() => parseConfig(baseRaw([privateLocal])));
