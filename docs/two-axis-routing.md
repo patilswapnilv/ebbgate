@@ -1,6 +1,6 @@
 # Ebbgate two-axis routing: technical spec
 
-- Status: **draft for review** — proposed design for **`v0.2.0`**. Shipped npm today remains **`ebbgate@0.1.2`** (`latest`; presence-only routing; built-in `node:sqlite`); **`v0.1.3`** is prepared on `develop`. PR A (core capability + intensity, #127) and PR B (dispatcher placement, audit and drain safety) are implemented on `develop`; PRs C–F remain.
+- Status: **draft for review** — proposed design for **`v0.2.0`**. Shipped npm today remains **`ebbgate@0.1.2`** (`latest`; presence-only routing; built-in `node:sqlite`); **`v0.1.3`** is prepared on `develop`. PR A (core capability + intensity, #127) is implemented on `develop`; PR B (dispatcher placement, audit and drain safety) is implemented and ready for `develop`; PRs C–F remain.
 - Grounded against: `patilswapnilv/ebbgate` `develop` after PR #108 (`v0.1.2` release), PR #109 (this spec + orchestra example), and the `v0.1.3` prep (#113–#121); `node:sqlite` from PR #107; post-publish smoke closed in #50.
 - Author: OSS agent, for Swapnil's review. Substack Studio will quote the example for Issue #1.
 - Grounding: every path, type, key and route below was read from `develop`. Anything **new** is marked **NEW**; anything not yet verified is marked **TODO(verify)**.
