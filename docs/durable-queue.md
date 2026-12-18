@@ -36,6 +36,8 @@ Draining a row only asks Paperclip to **wake the agent**. The run Paperclip then
 
 Ebbgate expects **one dispatcher per database file**. Startup reclaims all foreign claims immediately rather than waiting out their lease, which is only safe because any other holder is a previous, dead process (and the wake key makes a duplicate harmless anyway).
 
+Known limitation: the two-axis `isPlaceable` pre-check decides from the labels captured when the task was deferred, not the issue's current labels. A label change while a task is held can therefore make the pre-check skip a wake that has since become placeable, or send one the post-claim `/run` will still defer. It is a best-effort optimisation only — the post-claim re-decision remains the source of truth, so a stale label can delay a task but never route it wrongly. Re-reading live labels (and telling a failed lookup apart from an authoritative defer) is deferred.
+
 ## Configuration
 
 ```yaml
