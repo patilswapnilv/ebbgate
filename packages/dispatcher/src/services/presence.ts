@@ -59,7 +59,7 @@ import {
   reconcileOrphanedRuns,
   recordDecision,
 } from "./runs.js";
-import { capabilityFieldsWithHint, intensityHintFrom } from "./task-capability.js";
+import { capabilityFieldsWithHint, storedIntensityHint } from "./task-capability.js";
 
 export interface NodeRow {
   id: string;
@@ -400,19 +400,6 @@ export function createPresenceService(deps: {
       // Payload parse failure: decide with empty labels (fail closed on match.label).
     }
     return labels;
-  }
-
-  /**
-   * The stored payload's raise-only intensity hint, or `undefined`. Payload JSON
-   * that cannot be parsed (or is not an object) yields no hint, so replay and
-   * recovery fall back to the configured intensity. Never used for tier.
-   */
-  function storedIntensityHint(payloadJson: string): unknown {
-    try {
-      return intensityHintFrom(JSON.parse(payloadJson));
-    } catch {
-      return undefined;
-    }
   }
 
   /**

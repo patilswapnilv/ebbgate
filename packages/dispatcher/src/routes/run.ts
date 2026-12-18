@@ -1,4 +1,11 @@
-import { type Decision, decide, isTwoAxisMode, resolveTier, type TaskContext } from "@ebbgate/core";
+import {
+  applyIntensityHint,
+  type Decision,
+  decide,
+  isTwoAxisMode,
+  resolveTier,
+  type TaskContext,
+} from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-types.js";
 import { authorizeApi } from "../auth.js";
@@ -13,13 +20,18 @@ import { annotateDeferral } from "../services/annotate.js";
 import {
   getActiveDeferredByIssueId,
   getDeferredByRunId,
+  getLatestDeferredByIssueId,
   linkRunAlias,
   supersedeActiveDeferral,
 } from "../services/queue.js";
 import { annotateFailClosedDefer, applyResolvedLabels } from "../services/resolve-labels.js";
 import { routeAndDispatch } from "../services/route-task.js";
 import { getRun, recordDecision } from "../services/runs.js";
-import { capabilityFieldsWithHint, intensityHintFrom } from "../services/task-capability.js";
+import {
+  capabilityFieldsWithHint,
+  intensityHintFrom,
+  storedIntensityHint,
+} from "../services/task-capability.js";
 
 export function runRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -63,6 +75,9 @@ export function runRoutes(): Hono<AppEnv> {
 
     const wake = classifyPaperclipWake(input);
     const tier = resolveTier(input.agentId, config);
+    // Intensity/role/models come from config; a payload hint may only raise
+    // intensity (never lower it, never touch tier) — I8 / mutant 8.
+    const capability = capabilityFieldsWithHint(input.agentId, config, intensityHintFrom(body));
     const task: TaskContext = {
       runId: input.runId,
       agentId: input.agentId,
@@ -71,10 +86,26 @@ export function runRoutes(): Hono<AppEnv> {
       ...(input.wakeReason ? { wakeReason: input.wakeReason } : {}),
       tier,
       labels: input.labels,
-      // Intensity/role/models come from config; a payload hint may only raise
-      // intensity (never lower it, never touch tier) — I8 / mutant 8.
-      ...capabilityFieldsWithHint(input.agentId, config, intensityHintFrom(body)),
+      ...capability,
     };
+
+    // Two-axis: a hintless wake — a post-202 recovery, or the /run Paperclip
+    // sends after a drain was closed as `woken` — must recover the raise-only
+    // intensity stored on the issue's deferral. Otherwise the task is rebuilt at
+    // config intensity and can be re-placed on a weaker node (I8 / mutant 8).
+    // Active hold first, else the latest eligible closed hold. Raise-only, and
+    // only from a row for the same agent. Presence-only mode is untouched.
+    if (isTwoAxisMode(config.routing) && task.issueId) {
+      const hold =
+        getActiveDeferredByIssueId(db, task.issueId) ??
+        getLatestDeferredByIssueId(db, task.issueId);
+      if (hold && hold.agent_id === task.agentId) {
+        task.intensity = applyIntensityHint(
+          capability.intensity,
+          storedIntensityHint(hold.payload_json),
+        );
+      }
+    }
 
     // Idempotent ingress: a re-submit of a run Ebbgate already holds is answered
     // from the stored state and never dispatched or queued a second time.

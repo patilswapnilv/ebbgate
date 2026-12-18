@@ -42,3 +42,17 @@ export function intensityHintFrom(body: unknown): unknown {
   if (body === null || typeof body !== "object" || Array.isArray(body)) return undefined;
   return (body as Record<string, unknown>).intensity;
 }
+
+/**
+ * The raise-only intensity hint stored on a deferred row's payload, or
+ * `undefined`. Payload JSON that cannot be parsed (or is not an object) yields no
+ * hint, so callers fall back to the configured intensity. Never used for tier.
+ * Shared by recovery/replay and the hintless-wake recovery in `/run`.
+ */
+export function storedIntensityHint(payloadJson: string): unknown {
+  try {
+    return intensityHintFrom(JSON.parse(payloadJson));
+  } catch {
+    return undefined;
+  }
+}

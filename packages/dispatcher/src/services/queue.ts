@@ -278,6 +278,36 @@ export function getActiveDeferredByIssueId(db: Db, issueId: string): DeferredRow
 }
 
 /**
+ * The newest deferral for an issue that may still carry an *unsatisfied*
+ * capability/presence hold, including closed rows. Two-axis `/run` uses it to
+ * recover a raise-only intensity hint after a drain wake closed the row
+ * (`terminal_reason = 'woken'`) and Paperclip re-drives the issue.
+ *
+ * Eligible: still `pending`/`waking`, or `done` with a `woken` /
+ * `superseded by paperclip …` reason. Skipped: `cancelled` (operator stop),
+ * `expired`, `dead`, and `done` rows closed for other reasons (covered dups).
+ *
+ * We cannot tell from the row alone whether the woken work later finished, so a
+ * completed row may still contribute its hint. That is safe: the hint is applied
+ * raise-only and never changes tier, so the worst case is holding a task for a
+ * stronger node it no longer needs — never a leak or a downgrade.
+ */
+export function getLatestDeferredByIssueId(db: Db, issueId: string): DeferredRow | undefined {
+  const row = db
+    .prepare(
+      `SELECT * FROM deferred
+       WHERE issue_id = ? AND status <> 'cancelled'
+         AND (status IN ('pending', 'waking')
+              OR (status = 'done' AND (terminal_reason = 'woken'
+                                       OR terminal_reason LIKE 'superseded by paperclip%')))
+       ORDER BY created_at DESC, id DESC
+       LIMIT 1`,
+    )
+    .get(issueId) as DeferredRow | undefined;
+  return row ? normalizeDeferredRow(row) : undefined;
+}
+
+/**
  * Close a held deferral because a fresh Paperclip recovery wake (disposition
  * repair / scheduled retry) is about to dispatch while a local node is available.
  * Prevents the drain from also waking the same issue after the repair runs.
