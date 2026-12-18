@@ -23,6 +23,8 @@ export interface TapResult {
   usage: Promise<StreamUsage | null>;
   /** Bytes relayed so far (for token estimation when usage is missing). */
   byteLength: () => number;
+  /** The usage captured so far, if any (for settling on an error/cancel). */
+  current: () => StreamUsage | null;
 }
 
 interface ParsedChunk {
@@ -112,5 +114,10 @@ export function tapUsageStream(
     },
   });
 
-  return { stream: source.pipeThrough(transform), usage, byteLength: () => bytes };
+  return {
+    stream: source.pipeThrough(transform),
+    usage,
+    byteLength: () => bytes,
+    current: () => captured,
+  };
 }

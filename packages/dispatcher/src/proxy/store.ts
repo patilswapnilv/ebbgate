@@ -14,6 +14,15 @@ export type ProxyOutcome =
   | "blocked_paused"
   | "client_abort";
 
+/**
+ * Namespace a proxy project for `spend_ledger.agent_id`. Proxy spend is not
+ * agent spend: without this, a project whose name equals an agent id would
+ * share caps with that agent.
+ */
+export function proxySpendAgentId(project: string): string {
+  return `proxy:${project}`;
+}
+
 export interface ProxyRequestRecord {
   id: string;
   project: string;
@@ -154,6 +163,6 @@ export function sumProjectSpendUsd(
          GROUP BY run_id
        )`,
     )
-    .get(since, project) as { n: number };
+    .get(since, proxySpendAgentId(project)) as { n: number };
   return row.n / 1_000_000;
 }

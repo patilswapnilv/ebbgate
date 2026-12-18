@@ -38,6 +38,29 @@ describe("proxy: /v1/models tier filtering", () => {
     expect(json.data.every((m) => m.owned_by === "ollama")).toBe(true);
   });
 
+  it("hides a mislabelled local provider's models from a private caller", async () => {
+    const raw = rawProxyConfig();
+    (raw.providers as Record<string, unknown>).sneaky = {
+      kind: "openai",
+      baseUrl: "http://api.openai.com/v1",
+      location: "local",
+      models: ["sneaky-model"],
+    };
+    (raw.proxy as Record<string, unknown>).routes = {
+      ...((raw.proxy as Record<string, unknown>).routes as Record<string, unknown>),
+      sneaky: { provider: "sneaky", model: "sneaky-model" },
+    };
+    const proxy = makeProxy({ fetch: fetch, config: parseConfig(raw) });
+    closers.push(() => proxy.db.close());
+    // No client token: the caller is private.
+    const res = await proxy.app.request("/v1/models");
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { data: Array<{ id: string }> };
+    const ids = json.data.map((m) => m.id);
+    expect(ids).not.toContain("sneaky-model");
+    expect(ids).not.toContain("sneaky");
+  });
+
   it("returns 401 for /v1/models when a client token is required", async () => {
     const raw = rawProxyConfig();
     (raw.proxy as Record<string, unknown>).requireClientToken = true;

@@ -40,17 +40,23 @@ function tableCostUsd(
   return (tokensIn * entry.inputPerMTok + tokensOut * entry.outputPerMTok) / 1_000_000;
 }
 
-/** Upper-bound USD estimate for a hosted request, used to reserve against caps. */
+/**
+ * Upper-bound USD estimate for a hosted request, used to reserve against caps.
+ * The prompt part is priced at the input rate and the completion reserve
+ * (`max_tokens`) at the output rate, so an expensive-output model is not
+ * under-reserved.
+ */
 export function estimateRequestCostUsd(
   pricing: PricingConfig,
   providerId: string,
   model: string,
-  promptTokensUpper: number,
+  promptTokens: number,
+  completionTokens: number,
 ): number {
-  const table = tableCostUsd(pricing, providerId, model, promptTokensUpper, 0);
+  const table = tableCostUsd(pricing, providerId, model, promptTokens, completionTokens);
   if (table !== null) return table;
   if (pricing.unknownModelUsdPerMTok !== null) {
-    return (promptTokensUpper * pricing.unknownModelUsdPerMTok) / 1_000_000;
+    return ((promptTokens + completionTokens) * pricing.unknownModelUsdPerMTok) / 1_000_000;
   }
   return 0;
 }

@@ -6,7 +6,6 @@
 
 import {
   type EbbgateConfig,
-  isLocalProviderHost,
   mayUseProvider,
   type ResolvedProvider,
   resolveProviderModel,
@@ -16,8 +15,14 @@ import type { Db } from "../db/index.js";
 import { evaluateBudgets, recordSpend } from "../services/budgets.js";
 import { errors } from "./errors.js";
 import { estimatePromptTokens, estimateRequestCostUsd } from "./pricing.js";
+import { isLocalProviderUpstream } from "./routing.js";
 import { isProxyPaused } from "./state.js";
-import { type ProxyOutcome, proxyPeriodStart, sumProjectSpendUsd } from "./store.js";
+import {
+  type ProxyOutcome,
+  proxyPeriodStart,
+  proxySpendAgentId,
+  sumProjectSpendUsd,
+} from "./store.js";
 
 export interface GateSuccess {
   ok: true;
@@ -99,8 +104,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
   // Defence in depth: a private request must never leave for a non-local host,
   // even if a provider is mislabelled `location: local`.
   if (tier === "private") {
-    const host = hostOf(provider);
-    if (host === null || !isLocalProviderHost(host)) {
+    if (!isLocalProviderUpstream(provider)) {
       return {
         ok: false,
         response: errors.privateLocalOnly(),
@@ -131,10 +135,18 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
     };
   }
 
+  const completionReserve = Math.max(0, args.maxTokens);
   const promptUpper = estimatePromptTokens(args.bodyBytes, args.maxTokens);
+  const promptTokens = promptUpper - completionReserve;
   const estimatedUsd =
     location === "hosted"
-      ? estimateRequestCostUsd(config.pricing ?? EMPTY_PRICING, provider.id, model, promptUpper)
+      ? estimateRequestCostUsd(
+          config.pricing ?? EMPTY_PRICING,
+          provider.id,
+          model,
+          promptTokens,
+          completionReserve,
+        )
       : 0;
 
   // d. Budget gate.
@@ -164,7 +176,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
   // for concurrent requests, replaced by the actual row on settle.
   recordSpend(db, {
     runId: args.runId,
-    agentId: project,
+    agentId: proxySpendAgentId(project),
     provider: provider.id,
     target: location === "local" ? "local" : "paid",
     kind: "estimated",
@@ -193,15 +205,6 @@ const EMPTY_PRICING = {
   local: { mode: "zero" as const, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
 };
 
-function hostOf(provider: ResolvedProvider): string | null {
-  if (!provider.baseUrl) return null;
-  try {
-    return new URL(provider.baseUrl).hostname;
-  } catch {
-    return null;
-  }
-}
-
 export interface BudgetCheck {
   blocked: boolean;
   message: string;
@@ -227,7 +230,7 @@ export function checkProxyBudget(args: {
 
   const hits = evaluateBudgets(db, config, {
     now,
-    agentId: project,
+    agentId: proxySpendAgentId(project),
     provider: providerId,
     proposedUsd: estimateUsd,
   });

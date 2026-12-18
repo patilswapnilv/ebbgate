@@ -7,6 +7,7 @@
  */
 
 import {
+  isLocalProviderHost,
   mayUseProvider,
   type ProviderLocation,
   type ResolvedProvider,
@@ -38,6 +39,19 @@ export interface ListedModel {
   owned_by: string;
 }
 
+/**
+ * True when a provider's baseUrl host is a local host. A provider mislabelled
+ * `location: local` must not be offered to a private tier. Shared with the gate.
+ */
+export function isLocalProviderUpstream(provider: ResolvedProvider): boolean {
+  if (!provider.baseUrl) return false;
+  try {
+    return isLocalProviderHost(new URL(provider.baseUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** Models the tier may use: route aliases plus eligible providers' models. */
 export function listModelsForTier(
   tier: Tier,
@@ -48,6 +62,14 @@ export function listModelsForTier(
   const seen = new Set<string>();
   const out: ListedModel[] = [];
 
+  const eligible = (provider: ResolvedProvider): boolean => {
+    if (!mayUseProvider(tier, provider)) return false;
+    // For a private tier, also require a genuinely local upstream host — the
+    // same rule gate.ts applies, so a mislabelled provider's models are hidden.
+    if (tier === "private" && !isLocalProviderUpstream(provider)) return false;
+    return true;
+  };
+
   const push = (id: string, owner: string): void => {
     if (seen.has(id)) return;
     seen.add(id);
@@ -56,10 +78,10 @@ export function listModelsForTier(
 
   for (const [name, route] of Object.entries(routes)) {
     const provider = byId.get(route.provider);
-    if (provider && mayUseProvider(tier, provider)) push(name, provider.id);
+    if (provider && eligible(provider)) push(name, provider.id);
   }
   for (const provider of providers) {
-    if (!mayUseProvider(tier, provider)) continue;
+    if (!eligible(provider)) continue;
     for (const model of provider.models) push(model, provider.id);
   }
   return out;

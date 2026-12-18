@@ -56,7 +56,22 @@ describe("proxy: pricing", () => {
 
   it("estimates request cost from the table", () => {
     const p = pricing({ models: { "openai/x": { inputPerMTok: 1_000_000, outputPerMTok: 0 } } });
-    expect(estimateRequestCostUsd(p, "openai", "x", 2)).toBe(2);
+    expect(estimateRequestCostUsd(p, "openai", "x", 2, 0)).toBe(2);
+  });
+
+  it("prices the prompt at the input rate and the completion reserve at the output rate", () => {
+    const p = pricing({ models: { "openai/x": { inputPerMTok: 1, outputPerMTok: 100 } } });
+    // 1M prompt * $1 + 100k completion * $100 per 1M = $1 + $10.
+    expect(estimateRequestCostUsd(p, "openai", "x", 1_000_000, 100_000)).toBe(11);
+  });
+
+  it("applies unknownModelUsdPerMTok to both parts", () => {
+    const p = pricing({ unknownModelUsdPerMTok: 2 });
+    expect(estimateRequestCostUsd(p, "openai", "unknown", 1_000_000, 1_000_000)).toBe(4);
+  });
+
+  it("returns 0 for an unpriced model", () => {
+    expect(estimateRequestCostUsd(pricing(), "openai", "unknown", 1000, 1000)).toBe(0);
   });
 
   it("computes local cost by mode", () => {

@@ -20,7 +20,7 @@ import type { Db } from "../db/index.js";
 import type { Logger } from "../logger.js";
 import { identifyCaller } from "./auth.js";
 import { errors } from "./errors.js";
-import { forwardChat } from "./forward.js";
+import { forwardChat, settleProxyRun } from "./forward.js";
 import { type GateBlock, runGates } from "./gate.js";
 import { createKeyResolver, type KeyResolver } from "./keys.js";
 import { agentTier, parseDeclaredTier, resolveEffectiveTier } from "./privacy.js";
@@ -118,7 +118,7 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
     });
 
     const runId = `proxy:${randomUUID()}`;
-    const maxTokens = clampMaxTokens(body.max_tokens);
+    const maxTokens = clampMaxTokens(pickMaxTokens(body));
 
     const gated = runGates({
       requestedModel: model,
@@ -144,33 +144,71 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
       return gated.response;
     }
 
-    const apiKey = await keyResolver.resolve(gated.provider);
     const abort = new AbortController();
     aborts.register(runId, abort);
+    let settled = false;
 
-    const response = await forwardChat({
-      provider: gated.provider,
-      model: gated.model,
-      requestedModel: gated.requestedModel,
-      tier,
-      project: identified.caller.project,
-      runId,
-      stream,
-      body,
-      requestBytes,
-      config: opts.config,
-      db: opts.db,
-      logger,
-      fetchFn,
-      now,
-      apiKey,
-      abort,
-      reroutedLocal: gated.reroutedLocal,
-      clientAuthorization: c.req.header("authorization") ?? null,
-      onSettled: () => aborts.release(runId),
-    });
-
-    return response;
+    try {
+      const apiKey = await keyResolver.resolve(gated.provider);
+      return await forwardChat({
+        provider: gated.provider,
+        model: gated.model,
+        requestedModel: gated.requestedModel,
+        tier,
+        project: identified.caller.project,
+        runId,
+        stream,
+        body,
+        requestBytes,
+        config: opts.config,
+        db: opts.db,
+        logger,
+        fetchFn,
+        now,
+        apiKey,
+        abort,
+        reroutedLocal: gated.reroutedLocal,
+        clientAuthorization: c.req.header("authorization") ?? null,
+        onSettled: () => {
+          settled = true;
+          aborts.release(runId);
+        },
+      });
+    } catch {
+      // Key resolution or forwarding failed before settling: settle the
+      // reservation (actual 0) so it cannot leak against the caps.
+      if (!settled) {
+        settled = true;
+        settleProxyRun(
+          {
+            db: opts.db,
+            now,
+            provider: gated.provider,
+            model: gated.model,
+            requestedModel: gated.requestedModel,
+            tier,
+            project: identified.caller.project,
+            runId,
+            stream,
+            reroutedLocal: gated.reroutedLocal,
+          },
+          {
+            outcome: "upstream_error",
+            status: 502,
+            tokensIn: 0,
+            tokensOut: 0,
+            usageSource: "none",
+            costMicroUsd: 0,
+            localCostMicroUsd: 0,
+            costSource: "unpriced",
+            latencyMs: null,
+            ttfbMs: null,
+          },
+        );
+      }
+      aborts.release(runId);
+      return errors.upstreamError("Ebbgate could not forward the request.");
+    }
   });
 
   return { app, providers, keyResolver, aborts };
@@ -218,6 +256,15 @@ function rank(tier: Tier): number {
 function clampMaxTokens(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return DEFAULT_MAX_TOKENS;
   return Math.min(Math.floor(value), MAX_MAX_TOKENS);
+}
+
+/** `max_completion_tokens` (OpenAI's newer field) wins over `max_tokens`. */
+function pickMaxTokens(body: Record<string, unknown>): unknown {
+  const maxCompletion = body.max_completion_tokens;
+  if (typeof maxCompletion === "number" && Number.isFinite(maxCompletion) && maxCompletion > 0) {
+    return maxCompletion;
+  }
+  return body.max_tokens;
 }
 
 function recordBlock(

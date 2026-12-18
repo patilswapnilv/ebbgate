@@ -10,7 +10,7 @@ import {
 } from "./helpers.js";
 
 const EXPENSIVE = {
-  models: { "openai/gpt-4o-mini": { inputPerMTok: 1_000_000, outputPerMTok: 0 } },
+  models: { "openai/gpt-4o-mini": { inputPerMTok: 1_000_000, outputPerMTok: 1_000_000 } },
 };
 
 function configWith(mutate: (raw: Record<string, unknown>) => void) {
@@ -84,7 +84,7 @@ describe("proxy: budget gate", () => {
       fetch: net.fn,
       config: configWith((raw) => {
         raw.pricing = {
-          models: { "openai/gpt-4o-mini": { inputPerMTok: 1000, outputPerMTok: 0 } },
+          models: { "openai/gpt-4o-mini": { inputPerMTok: 1000, outputPerMTok: 1000 } },
         };
         raw.budgets = { dailyUsd: 1 };
       }),
@@ -99,6 +99,25 @@ describe("proxy: budget gate", () => {
     release();
     const firstRes = await first;
     expect(firstRes.status).toBe(200);
+  });
+
+  it("reserves using max_completion_tokens when provided", async () => {
+    const net = recordingFetch(() =>
+      jsonUpstream({ usage: { prompt_tokens: 1, completion_tokens: 1 } }),
+    );
+    const proxy = makeProxy({
+      fetch: net.fn,
+      config: configWith((raw) => {
+        raw.pricing = EXPENSIVE;
+      }),
+    });
+    closers.push(() => proxy.db.close());
+    const res = await callChat(proxy, chatBody({ max_completion_tokens: 1234 }));
+    expect(res.status).toBe(200);
+    const row = proxy.db
+      .prepare("SELECT tokens_out FROM spend_ledger WHERE kind = 'estimated'")
+      .get() as { tokens_out: number };
+    expect(row.tokens_out).toBe(1234);
   });
 
   it("does not block local requests unless applyToLocal is true", async () => {

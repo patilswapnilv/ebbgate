@@ -17,7 +17,7 @@ import {
   MICRO_USD,
   type UsageSource,
 } from "./pricing.js";
-import { insertProxyRequest, type ProxyOutcome } from "./store.js";
+import { insertProxyRequest, type ProxyOutcome, proxySpendAgentId } from "./store.js";
 import { type StreamUsage, tapUsageStream } from "./stream-usage.js";
 
 const EMPTY_PRICING = {
@@ -90,6 +90,7 @@ export function isAnthropicNative(provider: ResolvedProvider): boolean {
 function abortOnCancel(
   stream: ReadableStream<Uint8Array>,
   onCancel: () => void,
+  onError: () => void,
 ): ReadableStream<Uint8Array> {
   const reader = stream.getReader();
   return new ReadableStream<Uint8Array>({
@@ -102,6 +103,7 @@ function abortOnCancel(
         }
         controller.enqueue(value);
       } catch (err) {
+        onError();
         controller.error(err);
       }
     },
@@ -112,6 +114,79 @@ function abortOnCancel(
   });
 }
 
+export interface SettleFields {
+  outcome: ProxyOutcome;
+  status: number | null;
+  tokensIn: number;
+  tokensOut: number;
+  usageSource: UsageSource;
+  costMicroUsd: number;
+  localCostMicroUsd: number;
+  costSource: string;
+  latencyMs: number | null;
+  ttfbMs: number | null;
+  blockReason?: string | null;
+}
+
+export interface SettleRunArgs {
+  db: Db;
+  now: () => Date;
+  provider: ResolvedProvider;
+  model: string;
+  requestedModel: string;
+  tier: Tier;
+  project: string;
+  runId: string;
+  stream: boolean;
+  reroutedLocal: boolean;
+  onSettled?: (() => void) | undefined;
+}
+
+/**
+ * Write the actual spend row and the `proxy_requests` row for one forwarded
+ * request. Shared with app.ts so a failure before/around forwardChat (e.g. key
+ * resolution) can still settle the reservation.
+ */
+export function settleProxyRun(a: SettleRunArgs, fields: SettleFields): void {
+  const createdAt = a.now().toISOString();
+  const location: "local" | "hosted" = a.provider.location === "local" ? "local" : "hosted";
+  recordSpend(a.db, {
+    runId: a.runId,
+    agentId: proxySpendAgentId(a.project),
+    provider: a.provider.id,
+    target: location === "local" ? "local" : "paid",
+    kind: "actual",
+    tokensIn: fields.tokensIn,
+    tokensOut: fields.tokensOut,
+    costUsd: fields.costMicroUsd / MICRO_USD,
+    createdAt,
+  });
+  insertProxyRequest(a.db, {
+    id: a.runId,
+    project: a.project,
+    tier: a.tier,
+    provider: a.provider.id,
+    model: a.model,
+    requestedModel: a.requestedModel,
+    location,
+    stream: a.stream,
+    status: fields.status,
+    outcome: fields.outcome,
+    blockReason: fields.blockReason ?? null,
+    reroutedLocal: a.reroutedLocal,
+    tokensIn: fields.tokensIn,
+    tokensOut: fields.tokensOut,
+    usageSource: fields.usageSource,
+    costMicroUsd: fields.costMicroUsd,
+    localCostMicroUsd: fields.localCostMicroUsd,
+    costSource: fields.costSource,
+    latencyMs: fields.latencyMs,
+    ttfbMs: fields.ttfbMs,
+    createdAt,
+  });
+  a.onSettled?.();
+}
+
 export async function forwardChat(args: ForwardArgs): Promise<Response> {
   const { provider, model, config, logger } = args;
   const pricing = config.pricing ?? EMPTY_PRICING;
@@ -119,57 +194,25 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
   const started = args.now().getTime();
   let settled = false;
 
-  const record = (fields: {
-    outcome: ProxyOutcome;
-    status: number | null;
-    tokensIn: number;
-    tokensOut: number;
-    usageSource: UsageSource;
-    costMicroUsd: number;
-    localCostMicroUsd: number;
-    costSource: string;
-    latencyMs: number | null;
-    ttfbMs: number | null;
-    blockReason?: string | null;
-  }): void => {
+  const record = (fields: SettleFields): void => {
     if (settled) return;
     settled = true;
-    const createdAt = args.now().toISOString();
-    recordSpend(args.db, {
-      runId: args.runId,
-      agentId: args.project,
-      provider: provider.id,
-      target: location === "local" ? "local" : "paid",
-      kind: "actual",
-      tokensIn: fields.tokensIn,
-      tokensOut: fields.tokensOut,
-      costUsd: fields.costMicroUsd / MICRO_USD,
-      createdAt,
-    });
-    insertProxyRequest(args.db, {
-      id: args.runId,
-      project: args.project,
-      tier: args.tier,
-      provider: provider.id,
-      model,
-      requestedModel: args.requestedModel,
-      location,
-      stream: args.stream,
-      status: fields.status,
-      outcome: fields.outcome,
-      blockReason: fields.blockReason ?? null,
-      reroutedLocal: args.reroutedLocal,
-      tokensIn: fields.tokensIn,
-      tokensOut: fields.tokensOut,
-      usageSource: fields.usageSource,
-      costMicroUsd: fields.costMicroUsd,
-      localCostMicroUsd: fields.localCostMicroUsd,
-      costSource: fields.costSource,
-      latencyMs: fields.latencyMs,
-      ttfbMs: fields.ttfbMs,
-      createdAt,
-    });
-    args.onSettled?.();
+    settleProxyRun(
+      {
+        db: args.db,
+        now: args.now,
+        provider,
+        model,
+        requestedModel: args.requestedModel,
+        tier: args.tier,
+        project: args.project,
+        runId: args.runId,
+        stream: args.stream,
+        reroutedLocal: args.reroutedLocal,
+        onSettled: args.onSettled,
+      },
+      fields,
+    );
   };
 
   if (isAnthropicNative(provider)) {
@@ -279,17 +322,20 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
 
   if (args.stream && contentType.includes("text/event-stream") && upstream.body) {
     const tapped = tapUsageStream(upstream.body, clientRequestedUsage);
-    const settleStream = (usage: StreamUsage | null): void => {
+    const settleStream = (usage: StreamUsage | null, outcome: ProxyOutcome): void => {
       const latencyMs = args.now().getTime() - started;
       if (usage) {
-        const cost = hostedCost(pricing, provider.id, model, {
-          promptTokens: usage.promptTokens,
-          completionTokens: usage.completionTokens,
-          costUsd: usage.costUsd,
-        });
+        const cost =
+          location === "local"
+            ? { costMicroUsd: 0, costSource: "local" as const }
+            : hostedCost(pricing, provider.id, model, {
+                promptTokens: usage.promptTokens,
+                completionTokens: usage.completionTokens,
+                costUsd: usage.costUsd,
+              });
         warnIfUnpriced(logger, provider.id, model, cost.costSource);
         record({
-          outcome: "ok",
+          outcome,
           status: upstream.status,
           tokensIn: usage.promptTokens,
           tokensOut: usage.completionTokens,
@@ -312,7 +358,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
             : { costMicroUsd: 0, costSource: "local" as const };
         warnIfUnpriced(logger, provider.id, model, cost.costSource);
         record({
-          outcome: "ok",
+          outcome,
           status: upstream.status,
           tokensIn,
           tokensOut,
@@ -326,7 +372,10 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       }
     };
 
-    void tapped.usage.then(settleStream);
+    // A stream must always settle exactly once: on normal end, on client
+    // cancel/abort, and on a mid-stream upstream error. `record` is idempotent.
+    const normalOutcome: ProxyOutcome = upstream.ok ? "ok" : "upstream_error";
+    void tapped.usage.then((usage) => settleStream(usage, normalOutcome));
     const onAbort = (): void => {
       record({
         outcome: "client_abort",
@@ -343,7 +392,11 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     };
     args.abort.signal.addEventListener("abort", onAbort, { once: true });
 
-    const outStream = abortOnCancel(tapped.stream, () => args.abort.abort());
+    const outStream = abortOnCancel(
+      tapped.stream,
+      () => args.abort.abort(),
+      () => settleStream(tapped.current(), "upstream_error"),
+    );
     return new Response(outStream, {
       status: upstream.status,
       headers: streamHeaders(upstream),
@@ -351,7 +404,24 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
   }
 
   // Non-streaming (or an upstream that ignored stream: true).
-  const text = await upstream.text();
+  let text: string;
+  try {
+    text = await upstream.text();
+  } catch {
+    record({
+      outcome: "upstream_error",
+      status: 502,
+      tokensIn: 0,
+      tokensOut: 0,
+      usageSource: "none",
+      costMicroUsd: 0,
+      localCostMicroUsd: 0,
+      costSource: "unpriced",
+      latencyMs: args.now().getTime() - started,
+      ttfbMs,
+    });
+    return errors.upstreamError("Upstream provider response could not be read.");
+  }
   let parsed: Record<string, unknown> | null = null;
   try {
     const candidate = JSON.parse(text) as unknown;
@@ -382,7 +452,10 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
 
   const usage = parsed ? extractUsage(parsed) : null;
   if (usage) {
-    const cost = hostedCost(pricing, provider.id, model, usage);
+    const cost =
+      location === "local"
+        ? { costMicroUsd: 0, costSource: "local" as const }
+        : hostedCost(pricing, provider.id, model, usage);
     warnIfUnpriced(logger, provider.id, model, cost.costSource);
     record({
       outcome: "ok",
