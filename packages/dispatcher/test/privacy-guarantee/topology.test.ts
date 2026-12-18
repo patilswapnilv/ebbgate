@@ -7,7 +7,7 @@
  * dead-lettered (I5 / I7).
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { twoAxisConfig } from "../helpers/two-axis.js";
+import { MBP_RUNNER, twoAxisConfig } from "../helpers/two-axis.js";
 import { assertNoPrivateLeak, type Harness, harness, postPresence, SECRET } from "./harness.js";
 
 const PRIVATE_AGENTS = new Set(["agent_inbox", "agent_finance"]);
@@ -113,10 +113,19 @@ describe("privacy-guarantee: two-axis topology transitions", () => {
       .all() as Array<{ status: string; n: number }>;
     const dead = statuses.find((s) => s.status === "dead")?.n ?? 0;
     expect(dead).toBe(0);
+    // No deferred row is left pending or claimed: with both nodes back and the
+    // drains run, every row is done (the TTL is 72h; the clock advanced seconds).
+    for (const s of statuses) expect(s.status).toBe("done");
     // No private agent ever reached the cloud runner.
     for (const hit of h.net.toCloud()) {
       const agentId = (hit.body as { agentId?: string }).agentId ?? "";
       expect(PRIVATE_AGENTS.has(agentId)).toBe(false);
+    }
+    // Every private task was forwarded only to a node capable of its intensity:
+    // the heavy private agent always lands on the studio, never the laptop.
+    for (const hit of h.net.toLocal()) {
+      const agentId = (hit.body as { agentId?: string } | null)?.agentId ?? "";
+      if (agentId === "agent_finance") expect(hit.url).toBe(MBP_RUNNER);
     }
     assertCloudOnlyEligible(h);
   });

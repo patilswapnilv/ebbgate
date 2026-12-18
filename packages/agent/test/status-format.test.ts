@@ -50,6 +50,29 @@ describe("status formatting", () => {
     ]);
   });
 
+  it("says what a capability-held task needs", () => {
+    const lines = formatDispatcherStatus(
+      {
+        presence: { overall: "offline", nodes: [{ node: "mini", state: "offline" }] },
+        queue: { pending: 1, waking: 0, done: 0, expired: 0, held: 1 },
+        waiting: [
+          {
+            taskId: "fin-1",
+            agentId: "agent_finance",
+            tier: "private",
+            since: "2026-11-23T11:00:00.000Z",
+            code: "HELD_PRIVATE_MAC_OFFLINE",
+            text: "held because it's private and your Mac is offline",
+            intensity: "heavy",
+          },
+        ],
+      },
+      now,
+    );
+    const line = lines.find((l) => l.includes("fin-1")) ?? "";
+    expect(line).toContain("needs heavy");
+  });
+
   it("survives a v0.1 or malformed answer", () => {
     expect(
       formatDispatcherStatus({ nodes: [{ node: "mini", state: "available" }], queueDepth: 0 }),

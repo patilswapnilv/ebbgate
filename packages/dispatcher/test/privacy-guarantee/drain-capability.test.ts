@@ -10,7 +10,22 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MBP_RUNNER, MINI_RUNNER, twoAxisConfig } from "../helpers/two-axis.js";
-import { assertNoPrivateLeak, type Harness, harness, postPresence, SECRET } from "./harness.js";
+import {
+  assertNoPrivateLeak,
+  config,
+  type Harness,
+  harness,
+  postPresence,
+  postRun,
+  runPayload,
+  SECRET,
+} from "./harness.js";
+
+function getJson(h: Harness, path: string): Promise<Response> {
+  return Promise.resolve(
+    h.handle.app.request(path, { headers: { authorization: `Bearer ${SECRET}` } }),
+  );
+}
 
 /** POST a generic direct task (resume_via = replay). */
 function postTasks(h: Harness, body: unknown): Promise<Response> {
@@ -117,6 +132,157 @@ describe("privacy-guarantee: drain does not burn capability-held attempts", () =
     expect(res.status).toBe(202);
     expect(((await res.json()) as { action: string }).action).toBe("defer");
     expect(h.net.toLocal()).toHaveLength(0);
+    expect(h.net.toCloud()).toHaveLength(0);
+  });
+
+  it("re-applies a raised intensity hint on deferred replay, raise-only (mutant 8)", async () => {
+    // Laptop up, studio offline.
+    await postPresence(h, "mini");
+
+    // agent_inbox is configured medium; the body raises it to heavy, so only the
+    // studio can take it.
+    const raised = await postTasks(h, {
+      agent: "agent_inbox",
+      task: "summarise the board pack",
+      id: "raise-1",
+      intensity: "heavy",
+    });
+    expect(raised.status).toBe(202);
+    expect(((await raised.json()) as { action: string }).action).toBe("defer");
+
+    // A heavy agent asked to lower itself (light) stays heavy: still held.
+    const lowered = await postTasks(h, {
+      agent: "agent_finance",
+      task: "reconcile December payroll",
+      id: "lower-1",
+      intensity: "light",
+    });
+    expect(lowered.status).toBe(202);
+    expect(((await lowered.json()) as { action: string }).action).toBe("defer");
+    expect(h.net.toLocal()).toHaveLength(0);
+    expect(h.net.toCloud()).toHaveLength(0);
+
+    // The studio returns: both replay to the capable node, still heavy.
+    await postPresence(h, "mbp");
+    const local = h.net.toLocal();
+    expect(local).toHaveLength(2);
+    expect(local.map((s) => s.url)).toEqual([MBP_RUNNER, MBP_RUNNER]);
+    expect(local.some((s) => s.url === MINI_RUNNER)).toBe(false);
+    for (const s of local) expect(s.headers["x-ebbgate-intensity"]).toBe("heavy");
+    expect(h.net.toCloud()).toHaveLength(0);
+
+    const rows = h.db
+      .prepare(`SELECT status FROM deferred WHERE run_id IN ('raise-1', 'lower-1')`)
+      .all() as Array<{ status: string }>;
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.status === "done")).toBe(true);
+  });
+
+  it("records the resolved intensity for a capability hold and surfaces it (two-axis)", async () => {
+    // Laptop up, studio offline: the heavy private task is capability-held.
+    await postPresence(h, "mini");
+    const res = await postTasks(h, {
+      agent: "agent_finance",
+      task: "reconcile December payroll",
+      id: "hold-1",
+    });
+    expect(res.status).toBe(202);
+    expect(((await res.json()) as { action: string }).action).toBe("defer");
+
+    const decisionsRes = await getJson(h, "/decisions?taskId=hold-1");
+    expect(decisionsRes.status).toBe(200);
+    const decisionsBody = (await decisionsRes.json()) as {
+      decisions: Array<{ decision: string; code: string; intensity: string | null }>;
+      waiting: { code: string; intensity: string | null } | null;
+    };
+    expect(decisionsBody.decisions[0]?.decision).toBe("defer");
+    expect(decisionsBody.decisions[0]?.code).toBe("HELD_PRIVATE_MAC_OFFLINE");
+    expect(decisionsBody.decisions[0]?.intensity).toBe("heavy");
+    expect(decisionsBody.waiting?.intensity).toBe("heavy");
+
+    const statusRes = await getJson(h, "/status");
+    const statusBody = (await statusRes.json()) as {
+      waiting: Array<{ taskId: string; code: string; intensity: string | null }>;
+    };
+    const held = statusBody.waiting.find((w) => w.taskId === "hold-1");
+    expect(held?.code).toBe("HELD_PRIVATE_MAC_OFFLINE");
+    expect(held?.intensity).toBe("heavy");
+  });
+
+  it("keeps audit intensity null in presence-only (legacy) mode", async () => {
+    h.close();
+    h = harness(config());
+    // Both nodes offline; agent_finance is private → the task is held.
+    const res = await postTasks(h, {
+      agent: "agent_finance",
+      task: "reconcile December payroll",
+      id: "legacy-1",
+      intensity: "heavy",
+    });
+    expect(res.status).toBe(202);
+    expect(((await res.json()) as { action: string }).action).toBe("defer");
+
+    const decisionsRes = await getJson(h, "/decisions?taskId=legacy-1");
+    const decisionsBody = (await decisionsRes.json()) as {
+      decisions: Array<{ intensity: string | null }>;
+      waiting: { intensity: string | null } | null;
+    };
+    expect(decisionsBody.decisions[0]?.intensity).toBeNull();
+    expect(decisionsBody.waiting?.intensity).toBeNull();
+
+    const statusRes = await getJson(h, "/status");
+    const statusBody = (await statusRes.json()) as {
+      waiting: Array<{ taskId: string; intensity: string | null }>;
+    };
+    expect(statusBody.waiting.find((w) => w.taskId === "legacy-1")?.intensity).toBeNull();
+  });
+
+  it("holds a Paperclip wake for capability, then wakes the studio when it returns", async () => {
+    // Laptop up, studio offline.
+    await postPresence(h, "mini");
+    const payload = runPayload("wake-heavy-1", "agent_finance", {
+      taskId: "issue-wake-heavy",
+      wakeReason: "issue_assigned",
+    });
+    const res = await postRun(h, payload);
+    expect(res.status).toBe(202);
+    expect(((await res.json()) as { action: string }).action).toBe("defer");
+
+    // Repeated laptop returns: the wake row stays pending, no attempt burned.
+    for (let i = 0; i < 5; i++) {
+      h.clock.now = new Date(h.clock.now.getTime() + 60_000);
+      await h.handle.tick();
+      await postPresence(h, "mini");
+    }
+    const held = h.db
+      .prepare(`SELECT status, attempts, resume_via FROM deferred WHERE run_id = ?`)
+      .get("wake-heavy-1") as { status: string; attempts: number; resume_via: string };
+    expect(held.resume_via).toBe("wake");
+    expect(held.status).toBe("pending");
+    expect(held.attempts).toBe(0);
+    expect(h.paperclip.wakes).toHaveLength(0);
+    expect(h.net.toLocal()).toHaveLength(0);
+    expect(h.net.toCloud()).toHaveLength(0);
+
+    // The studio returns: the held wake is sent to Paperclip, never to the cloud.
+    await postPresence(h, "mbp");
+    expect(h.paperclip.wakes).toHaveLength(1);
+    expect(h.paperclip.wakes[0]?.agentId).toBe("agent_finance");
+    expect(h.net.toCloud()).toHaveLength(0);
+
+    // Paperclip re-delivers the run: the capable studio takes it.
+    const again = await postRun(
+      h,
+      runPayload("wake-heavy-2", "agent_finance", {
+        taskId: "issue-wake-heavy",
+        wakeReason: "issue_assigned",
+      }),
+    );
+    expect(again.status).toBe(200);
+    const local = h.net.toLocal();
+    expect(local).toHaveLength(1);
+    expect(local[0]?.url).toBe(MBP_RUNNER);
+    expect(local.some((s) => s.url === MINI_RUNNER)).toBe(false);
     expect(h.net.toCloud()).toHaveLength(0);
   });
 });
