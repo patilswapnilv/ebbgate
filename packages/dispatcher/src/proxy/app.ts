@@ -59,6 +59,23 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
   const agents = opts.config.agents;
 
   const app = new Hono();
+  app.use("*", async (c, next) => {
+    const url = new URL(c.req.url);
+    if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
+      return errors.unauthorized("Invalid proxy host.");
+    }
+    const origin = c.req.header("origin");
+    if (origin && origin !== url.origin) {
+      return errors.unauthorized("Cross-origin proxy requests are not allowed.");
+    }
+    if (
+      c.req.method === "POST" &&
+      c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json"
+    ) {
+      return errors.invalidRequest("Content-Type must be application/json.");
+    }
+    await next();
+  });
 
   app.get("/healthz", (c) => c.json({ ok: true, proxy: true }));
 
@@ -114,11 +131,25 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
       project: identified.caller.project,
       headerPrivacy: c.req.header("x-ebbgate-privacy"),
       agentHeader: c.req.header("x-ebbgate-agent"),
-      bodyPrivacy: typeof body.privacy === "string" ? body.privacy : undefined,
+      bodyPrivacy:
+        body.privacy === undefined
+          ? undefined
+          : typeof body.privacy === "string"
+            ? body.privacy
+            : "",
     });
 
     const runId = `proxy:${randomUUID()}`;
     const maxTokens = clampMaxTokens(pickMaxTokens(body));
+    const choices = body.n === undefined ? 1 : body.n;
+    if (
+      typeof choices !== "number" ||
+      !Number.isSafeInteger(choices) ||
+      choices < 1 ||
+      !Number.isSafeInteger(maxTokens * choices)
+    ) {
+      return errors.invalidRequest("'n' must be a positive integer with a safe total token limit.");
+    }
 
     const gated = runGates({
       requestedModel: model,
@@ -129,7 +160,7 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
       db: opts.db,
       now: now(),
       bodyBytes: requestBytes,
-      maxTokens,
+      maxTokens: maxTokens * choices,
       runId,
     });
 
@@ -226,12 +257,10 @@ interface EffectiveTierInput {
 function effectiveTierForRequest(config: EbbgateConfig, input: EffectiveTierInput): Tier {
   const proxy = config.proxy;
   const defaultTier: Tier = proxy?.defaultTier ?? "private";
-  // For a matched client, the project's configured tier applies. For an unknown
-  // caller, the caller tier already is `defaultTier`, so it stands in for the
-  // project signal (and no second private default is needed).
-  const projectTier: Tier = input.callerMatched
-    ? (proxy?.projects[input.project]?.tier ?? defaultTier)
-    : input.callerTier;
+  // Apply configured project policy to matched and default-project callers.
+  const projectTier: Tier =
+    proxy?.projects[input.project]?.tier ??
+    (input.callerMatched ? defaultTier : input.callerTier);
   const declared = mostOf(
     parseDeclaredTier(input.headerPrivacy),
     parseDeclaredTier(input.bodyPrivacy),

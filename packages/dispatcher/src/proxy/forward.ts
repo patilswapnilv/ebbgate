@@ -158,7 +158,8 @@ export function settleProxyRun(a: SettleRunArgs, fields: SettleFields): void {
     kind: "actual",
     tokensIn: fields.tokensIn,
     tokensOut: fields.tokensOut,
-    costUsd: fields.costMicroUsd / MICRO_USD,
+    costUsd:
+      (location === "local" ? fields.localCostMicroUsd : fields.costMicroUsd) / MICRO_USD,
     createdAt,
   });
   insertProxyRequest(a.db, {
@@ -250,6 +251,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
   }
 
   const upstreamBody: Record<string, unknown> = { ...args.body, model };
+  delete upstreamBody.privacy;
   const clientRequestedUsage =
     isRecord(args.body.stream_options) && args.body.stream_options.include_usage === true;
   if (args.stream) {
@@ -343,6 +345,19 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
           costMicroUsd: cost.costMicroUsd,
           localCostMicroUsd: location === "local" ? localCostMicroUsd(pricing, latencyMs) : 0,
           costSource: cost.costSource,
+          latencyMs,
+          ttfbMs,
+        });
+      } else if (!upstream.ok) {
+        record({
+          outcome,
+          status: upstream.status,
+          tokensIn: 0,
+          tokensOut: 0,
+          usageSource: "none",
+          costMicroUsd: 0,
+          localCostMicroUsd: 0,
+          costSource: "unpriced",
           latencyMs,
           ttfbMs,
         });
@@ -447,7 +462,8 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       latencyMs,
       ttfbMs,
     });
-    return new Response(text, { status: upstream.status, headers: relayHeaders(upstream) });
+    const error = errors.upstreamError();
+    return new Response(error.body, { status: upstream.status, headers: error.headers });
   }
 
   const usage = parsed ? extractUsage(parsed) : null;

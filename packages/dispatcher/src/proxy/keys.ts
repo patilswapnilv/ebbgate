@@ -79,12 +79,13 @@ export function createKeyResolver(deps: Partial<KeyResolverDeps> = {}): KeyResol
   return {
     async resolve(provider: ResolvedProvider): Promise<string | null> {
       if (provider.apiKey) return provider.apiKey;
-      const envName = ENV_KEY_BY_KIND[provider.kind];
+      const envName =
+        provider.location === "hosted" ? ENV_KEY_BY_KIND[provider.kind] : undefined;
       const envValue = envName ? env[envName] : undefined;
       if (envValue) return envValue;
       if (cache.has(provider.id)) return cache.get(provider.id) ?? null;
       const key = platform === "darwin" ? await keychainLookup(execFile, provider.id) : null;
-      cache.set(provider.id, key);
+      if (key !== null) cache.set(provider.id, key);
       return key;
     },
     clearCache(): void {
