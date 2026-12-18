@@ -41,14 +41,10 @@ describe("proxy: chatCompletionsUrl", () => {
 
   it("leaves vendor prefixes unchanged", () => {
     expect(
-      chatCompletionsUrl(
-        provider({ kind: "openai", baseUrl: "https://api.openai.com/v1" }),
-      ),
+      chatCompletionsUrl(provider({ kind: "openai", baseUrl: "https://api.openai.com/v1" })),
     ).toBe("https://api.openai.com/v1/chat/completions");
     expect(
-      chatCompletionsUrl(
-        provider({ kind: "openrouter", baseUrl: "https://openrouter.ai/api/v1" }),
-      ),
+      chatCompletionsUrl(provider({ kind: "openrouter", baseUrl: "https://openrouter.ai/api/v1" })),
     ).toBe("https://openrouter.ai/api/v1/chat/completions");
   });
 

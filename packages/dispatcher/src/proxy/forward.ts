@@ -72,9 +72,12 @@ export function chatCompletionsUrl(provider: ResolvedProvider): string {
   return u.toString();
 }
 
-/** Hosted providers need a key; Ollama does not. */
+/**
+ * Only hosted providers require a key. Local OpenAI-compatible servers
+ * (LM Studio, llama.cpp, vLLM, Ollama) usually need none.
+ */
 export function needsKey(provider: ResolvedProvider): boolean {
-  return provider.kind !== "ollama";
+  return provider.location === "hosted";
 }
 
 /** Anthropic's native API is not OpenAI-shaped. Only a custom base URL is usable. */
@@ -215,6 +218,10 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
 
   const headers = new Headers({ "content-type": "application/json", accept: "application/json" });
   if (needsKey(provider) && args.apiKey) headers.set("authorization", `Bearer ${args.apiKey}`);
+  // A local provider that *does* have a key still gets it, even though a key is
+  // not required for local providers.
+  if (provider.location === "local" && args.apiKey)
+    headers.set("authorization", `Bearer ${args.apiKey}`);
 
   const timeout = AbortSignal.timeout(config.proxy?.upstreamTimeoutMs ?? 600_000);
   const signal = AbortSignal.any([args.abort.signal, timeout]);
@@ -226,6 +233,9 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       headers,
       body: JSON.stringify(upstreamBody),
       signal,
+      // Never follow a redirect: a local provider answering 3xx could otherwise
+      // carry the prompt to another host, bypassing the privacy host check.
+      redirect: "manual",
     });
   } catch (err) {
     const aborted = args.abort.signal.aborted;
@@ -247,6 +257,25 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
 
   const ttfbMs = args.now().getTime() - started;
   const contentType = upstream.headers.get("content-type") ?? "";
+
+  // A redirect is never followed: the privacy re-check only validated the
+  // configured baseUrl, so relaying a 3xx could re-send the body to another host.
+  if (isRedirect(upstream)) {
+    void upstream.body?.cancel().catch(() => {});
+    record({
+      outcome: "upstream_error",
+      status: 502,
+      tokensIn: 0,
+      tokensOut: 0,
+      usageSource: "none",
+      costMicroUsd: 0,
+      localCostMicroUsd: 0,
+      costSource: "unpriced",
+      latencyMs: args.now().getTime() - started,
+      ttfbMs,
+    });
+    return errors.upstreamError("Upstream provider tried to redirect the request.");
+  }
 
   if (args.stream && contentType.includes("text/event-stream") && upstream.body) {
     const tapped = tapUsageStream(upstream.body, clientRequestedUsage);
@@ -447,6 +476,11 @@ function warnIfUnpriced(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** True for a redirect status or an opaque redirect response (manual mode). */
+function isRedirect(response: Response): boolean {
+  return response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
