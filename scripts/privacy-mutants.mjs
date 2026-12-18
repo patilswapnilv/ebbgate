@@ -163,7 +163,7 @@ const MUTANTS = [
     from: "      const combined = strongestIntensityHint(\n        storedIntensityHint(run.payload_json),\n        run.inherited_intensity,\n      );",
     to: "      const combined = strongestIntensityHint(\n        storedIntensityHint(run.payload_json),\n      );",
   },
-  // --- localhost proxy (PR 1): mutants 23–26 ---
+  // --- localhost proxy (PR 1): mutants 24–27 ---
   {
     name: "proxy privacy gate drops the mayUseProvider check",
     file: "packages/dispatcher/src/proxy/gate.ts",

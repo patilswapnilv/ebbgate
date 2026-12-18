@@ -104,7 +104,7 @@ resolve to a local provider.
 
 ## Metering and storage
 
-Migration `015_proxy_requests.sql` adds `proxy_requests` (one row per request,
+Migration `016_proxy_requests.sql` adds `proxy_requests` (one row per request,
 append-only) and `proxy_state`. Hosted cost priority: provider-reported
 `usage.cost` → `pricing.models` table → `pricing.unknownModelUsdPerMTok` →
 unpriced (0, logged once per model). Local cost follows `pricing.local.mode`
@@ -137,5 +137,5 @@ before forwarding; upstream auth is set from the resolver.
 reservations, pause persistence, pricing, key resolution, migration, listener
 binding). `packages/dispatcher/test/privacy-guarantee/proxy-private.test.ts`
 asserts, against a recording fetch, that private requests never reach a hosted
-provider. `node scripts/privacy-mutants.mjs` includes four proxy mutants (26
+provider. `node scripts/privacy-mutants.mjs` includes four proxy mutants (27
 total), all of which must be killed.

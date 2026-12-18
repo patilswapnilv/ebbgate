@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDb } from "../../src/db/index.js";
 
-describe("migration 015: proxy_requests and proxy_state", () => {
+describe("migration 016: proxy_requests and proxy_state", () => {
   const dirs: string[] = [];
   afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -16,7 +16,7 @@ describe("migration 015: proxy_requests and proxy_state", () => {
     return openDb(join(dir, "e.db"));
   }
 
-  it("applies after 014 and records the migration", () => {
+  it("applies after 015_inherited_intensity and records the migration", () => {
     const db = freshDb();
     try {
       const applied = (
@@ -25,9 +25,16 @@ describe("migration 015: proxy_requests and proxy_state", () => {
         }>
       ).map((r) => r.id);
       expect(applied).toContain("014_two_axis_audit.sql");
-      expect(applied).toContain("015_proxy_requests.sql");
+      expect(applied).toContain("015_inherited_intensity.sql");
+      expect(applied).toContain("016_proxy_requests.sql");
       expect(applied.indexOf("014_two_axis_audit.sql")).toBeLessThan(
-        applied.indexOf("015_proxy_requests.sql"),
+        applied.indexOf("015_inherited_intensity.sql"),
+      );
+      expect(applied.indexOf("015_inherited_intensity.sql")).toBeLessThan(
+        applied.indexOf("016_proxy_requests.sql"),
+      );
+      expect(applied.indexOf("014_two_axis_audit.sql")).toBeLessThan(
+        applied.indexOf("016_proxy_requests.sql"),
       );
     } finally {
       db.close();
