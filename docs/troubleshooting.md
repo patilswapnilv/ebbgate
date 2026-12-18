@@ -32,7 +32,7 @@ better_sqlite3.node was compiled against a different Node.js version using NODE_
 
 **Cause:** Older `ebbgate` releases depended on the native `better-sqlite3` addon. npm 12 blocks install scripts by default (so the addon never builds), and switching Node majors could leave a stale ABI in the `npx` cache (audit F11 / B6). Current Ebbgate uses Node's built-in `node:sqlite` instead — no install scripts, no rebuild.
 
-**Fix:** Upgrade to **`ebbgate@0.1.2` or newer** (`npx -y ebbgate@0.1.3 …` / `@latest`), which uses built-in `node:sqlite` and needs no install scripts. Prefer one Node major (Paperclip needs 24.11+) for Ebbgate and Paperclip together. If you are still on a pre-migration build and see `NODE_MODULE_VERSION`, clear the npx cache (`rm -rf "$(npm config get cache)/_npx"`) only after upgrading; rebuilds of `better-sqlite3` are no longer part of the supported path.
+**Fix:** Upgrade to **`ebbgate@0.1.2` or newer** (`npx -y ebbgate@0.2.0 …` / `@latest`), which uses built-in `node:sqlite` and needs no install scripts. Prefer one Node major (Paperclip needs 24.11+) for Ebbgate and Paperclip together. If you are still on a pre-migration build and see `NODE_MODULE_VERSION`, clear the npx cache (`rm -rf "$(npm config get cache)/_npx"`) only after upgrading; rebuilds of `better-sqlite3` are no longer part of the supported path.
 
 ---
 

@@ -9,7 +9,7 @@
 
 A presence-aware **task dispatcher** for AI agents orchestrated by [Paperclip](https://paperclip.ing): local when your machine is on, cloud when it is not, and **private work waits at the gate** until local is back.
 
-**Today (`ebbgate@0.1.x` on npm):** routing is **presence-only** — available / busy / offline. **Next (`v0.2.0`, draft):** [two-axis routing](./docs/two-axis-routing.md) adds _task intensity × node capability_ on top of presence, with a stricter fail-closed privacy gate, a hardware probe, and an orchestrator-agnostic `POST /tasks` / `ebbgate run` entry point. Preview it now with the zero-dependency [orchestra example](./examples/orchestra/) (`node examples/orchestra/orchestra.mjs`).
+**Today (`ebbgate@0.2.0`):** presence routing plus optional [two-axis](./docs/two-axis-routing.md) intensity × capability (opt-in `routing.mode: two-axis`), hardware probe, multi-provider registry, and orchestrator-agnostic `POST /tasks` / safe stop / budgets. Preview the engine with the zero-dependency [orchestra example](./examples/orchestra/) (`node examples/orchestra/orchestra.mjs`). Remaining two-axis PRs B–E (dispatcher wiring, drain placeability, CLI `ebbgate run`) stay on the roadmap.
 
 ### Try it (no setup)
 
@@ -52,14 +52,14 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 | Presence agent (`ebbgate agent install`)       | yes   | yes (`--systemd`; loginctl/upower) | yes (`--schtasks`; Win32 last-input/CIM) |
 | SwiftBar menu-bar plugin                       | yes   | —                                  | —                                        |
 
-> **Status: v0.1.3 is on npm.** Run `npx -y ebbgate@0.1.3 demo` or `npx ebbgate try` with no checkout (built-in `node:sqlite`, no native install scripts — plain `npx` on npm 12; post-publish smoke for `0.1.2` closed in [#50](https://github.com/patilswapnilv/ebbgate/issues/50)). Cross-platform presence, AgentBar events, Paperclip label/disposition handling, and setup polish. Proposed next: [two-axis routing](./docs/two-axis-routing.md) (`v0.2.0`) and the [orchestra example](./examples/orchestra/). The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+> **Status: v0.2.0 is on npm.** Run `npx -y ebbgate@0.2.0 demo` or `npx ebbgate try` with no checkout (built-in `node:sqlite`, no native install scripts — plain `npx` on npm 12; post-publish smoke for `0.1.2` closed in [#50](https://github.com/patilswapnilv/ebbgate/issues/50)). Hardware discovery & multi-provider registry, AgentBar control plane (`POST /tasks`, budgets, safe stop), optional two-axis routing (PR A), and init/doctor runtime smoke. Next: remaining [two-axis](./docs/two-axis-routing.md) PRs B–E. The Paperclip integration is tested with Paperclip 2026.1207.0 ([details](./docs/getting-started.md#point-paperclip-http-adapter-at-ebbgate)); spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 ## Why
 
 - **Free local inference when you’re on** — Ollama (or your local gateway) while the Mac is available.
 - **Agents don’t stop when you’re off** — non-private work moves to a cloud runtime; private work waits and resumes.
 - **Private work never silently goes to the cloud** — config and runtime guards; unknown agents fail closed as private.
-- **Hardware-aware placement (v0.2.0)** — a second axis for _can this node run it?_ so a light laptop does not pretend to host a 72B private job; heavy private work spills to a capable local node or waits at the gate. Spec: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
+- **Hardware-aware placement (core, opt-in)** — `decide()` filters by intensity × capability when `routing.mode: two-axis` and the caller supplies intensity. `/run` and `POST /tasks` do not yet copy configured agent intensity into that decision (PR B), so a heavy private task can still land on a medium node until then. Spec: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
 
 Model-level fallback (per LLM call) stays with [LiteLLM](https://github.com/BerriAI/litellm). Ebbgate works one level up: per **task**. Longer write-up: [`docs/why-not-litellm-fallbacks.md`](./docs/why-not-litellm-fallbacks.md).
 
@@ -85,9 +85,9 @@ Ebbgate decides where a task runs; it doesn't run agents or call models. A local
 
 Details: [`docs/architecture.md`](./docs/architecture.md), [`docs/policy.md`](./docs/policy.md), [`docs/durable-queue.md`](./docs/durable-queue.md). Real Paperclip wakes omit labels; when `match.label` rules are configured, `/run` fetches them from the issue API (fail closed on failure).
 
-### Two-axis routing (proposed for `v0.2.0`)
+### Two-axis routing (`v0.2.0` — PR A shipped; B–E next)
 
-Presence stays axis 1. Axis 2 is **task intensity** (`light | medium | heavy`) versus **node capability** (declared hardware profile / probe). Capability can only **narrow** local candidates; it never opens a cloud path for private work. Orchestrator-agnostic ingress (`POST /tasks`, `ebbgate run`) sits beside the untouched Paperclip `/run`.
+Presence stays axis 1. Axis 2 is **task intensity** (`light | medium | heavy`) versus **node capability** (declared hardware profile / probe; opt-in via `routing.mode: two-axis`). The matrix is the core engine once intensity is on the task. `/run` and `POST /tasks` still omit configured agent intensity (they default to `medium`) until PR B. Capability can only **narrow** local candidates; it never opens a cloud path for private work. Orchestrator-agnostic ingress (`POST /tasks` shipped; `ebbgate run` upcoming) sits beside Paperclip `/run`.
 
 | Situation (over capable, tier-accepting nodes) | private                                        | internal / public |
 | ---------------------------------------------- | ---------------------------------------------- | ----------------- |
@@ -243,11 +243,11 @@ Annotated example: [`ebbgate.example.yaml`](./ebbgate.example.yaml). Rules are f
 | v0.1.1    | npm Homepage → docs site; richer npm README (badges, docs links rewritten to the live site)                                                                                                             |
 | v0.1.2    | Released on npm (`latest`): built-in `node:sqlite` (no `better-sqlite3` / install scripts); plain `npx` on npm 12 verified (#50); SLSA v1 provenance                                                    |
 | v0.1.3    | Cross-platform presence (Linux systemd / Windows Task Scheduler), SwiftBar menu, AgentBar `GET /events` + scoped tokens, Paperclip labels & disposition wakes, `doctor --fix`, compose seed (#113–#121) |
-| v0.2.0    | **Proposed:** [two-axis routing](./docs/two-axis-routing.md) (presence × intensity/capability), hardware probe, `POST /tasks` / `ebbgate run`, [orchestra example](./examples/orchestra/)               |
-| Next      | Paperclip plugin for held runs, run context for admission (upstream)                                                                                                                                    |
+| v0.2.0    | Hardware discovery & multi-provider registry (#122), AgentBar control plane (`POST /tasks`, budgets, safe stop) (#123), optional two-axis routing PR A (#127), init/doctor runtime smoke (#126)         |
+| Next      | Remaining [two-axis](./docs/two-axis-routing.md) PRs B–E; Paperclip plugin for held runs; run context for admission (upstream)                                                                          |
 | Later     | Menu-bar app, multi-user auth, more orchestrators                                                                                                                                                       |
 
-Source of truth for the shipped `v0.1.x` line: [`BUILD_SPEC.md`](./BUILD_SPEC.md). Design source for `v0.2.0`: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
+Source of truth for the shipped `v0.1.x` line: [`BUILD_SPEC.md`](./BUILD_SPEC.md). Design source for `v0.2.0` two-axis: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
 
 ## Contributing
 
