@@ -27,6 +27,9 @@ export interface TapResult {
   current: () => StreamUsage | null;
 }
 
+/** Longest single SSE line the tap will buffer before failing the stream. */
+export const MAX_SSE_LINE_BYTES = 1024 * 1024;
+
 interface ParsedChunk {
   usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; cost?: unknown };
   choices?: unknown;
@@ -132,6 +135,11 @@ export function tapUsageStream(
         const out = processLine(line);
         if (out !== null) controller.enqueue(encoder.encode(`${out}\n`));
         newline = buffer.indexOf("\n");
+      }
+      // Bound the retained line so a newline-less flood cannot make the
+      // synchronous scans grow without limit; fail the stream instead.
+      if (buffer.length > MAX_SSE_LINE_BYTES) {
+        controller.error(new Error("SSE line exceeds the maximum length"));
       }
     },
     flush(controller) {

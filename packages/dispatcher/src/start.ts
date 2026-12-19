@@ -107,8 +107,15 @@ export async function startDispatcher(
   const shutdown = (): Promise<void> => {
     stopping ??= (async () => {
       clearInterval(ticker);
+      // Stop accepting new work on *both* listeners immediately; existing
+      // requests keep draining until their grace deadlines below.
       const closed = new Promise<void>((done) => server.close(() => done()));
       server.closeIdleConnections();
+      let proxyClosed: Promise<void> | null = null;
+      if (proxyServer) {
+        proxyClosed = new Promise<void>((done) => proxyServer?.close(() => done()));
+        proxyServer.closeIdleConnections();
+      }
       await presence.shutdown({ graceMs });
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([
@@ -119,10 +126,15 @@ export async function startDispatcher(
       ]);
       if (timer) clearTimeout(timer);
       server.closeAllConnections();
-      if (proxyServer) {
-        const proxyClosed = new Promise<void>((done) => proxyServer?.close(() => done()));
-        proxyServer.closeIdleConnections();
-        await Promise.race([proxyClosed, new Promise<void>((done) => setTimeout(done, graceMs))]);
+      if (proxyServer && proxyClosed) {
+        let proxyTimer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          proxyClosed,
+          new Promise<void>((done) => {
+            proxyTimer = setTimeout(done, graceMs);
+          }),
+        ]);
+        if (proxyTimer) clearTimeout(proxyTimer);
         proxyServer.closeAllConnections();
       }
       db.close();

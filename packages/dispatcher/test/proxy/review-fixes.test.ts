@@ -6,7 +6,7 @@
 
 import { parseConfig } from "@ebbgate/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { tapUsageStream } from "../../src/proxy/stream-usage.js";
+import { MAX_SSE_LINE_BYTES, tapUsageStream } from "../../src/proxy/stream-usage.js";
 import {
   callChat,
   chatBody,
@@ -66,6 +66,12 @@ describe("stream-usage: frame classification", () => {
     await drained(tap.stream);
     await tap.usage;
     expect(tap.byteLength()).toBe(Buffer.byteLength("I cannot"));
+  });
+
+  it("fails the tap when a single SSE line exceeds the maximum length", async () => {
+    const huge = `data: ${"a".repeat(MAX_SSE_LINE_BYTES + 1)}`;
+    const tap = tapUsageStream(streamOf([huge]), false);
+    await expect(drained(tap.stream)).rejects.toThrow();
   });
 });
 
