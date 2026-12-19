@@ -486,7 +486,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     });
   } else {
     const tokensIn = estimateTokensFromBytes(args.requestBytes);
-    const tokensOut = estimateTokensFromBytes(text.length);
+    const tokensOut = estimateTokensFromBytes(Buffer.byteLength(text));
     const cost =
       location === "hosted"
         ? hostedCost(pricing, provider.id, model, {

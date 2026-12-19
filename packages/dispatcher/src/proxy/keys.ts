@@ -16,6 +16,8 @@ import type { ProviderKind, ResolvedProvider } from "@ebbgate/core";
 
 export const KEYCHAIN_SERVICE = "ebbgate";
 export const KEYCHAIN_TIMEOUT_MS = 2_000;
+/** A Keychain miss is cached only this long, so provisioning/transients recover. */
+export const KEYCHAIN_MISS_TTL_MS = 5_000;
 
 /** Environment variable consulted per provider kind. */
 export const ENV_KEY_BY_KIND: Readonly<Partial<Record<ProviderKind, string>>> = {
@@ -74,7 +76,7 @@ export function createKeyResolver(deps: Partial<KeyResolverDeps> = {}): KeyResol
   const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
   const execFile = deps.execFile ?? (nodeExecFile as unknown as ExecFileFn);
-  const cache = new Map<string, string | null>();
+  const cache = new Map<string, { value: string | null; expiresAt: number }>();
 
   return {
     async resolve(provider: ResolvedProvider): Promise<string | null> {
@@ -82,9 +84,15 @@ export function createKeyResolver(deps: Partial<KeyResolverDeps> = {}): KeyResol
       const envName = provider.location === "hosted" ? ENV_KEY_BY_KIND[provider.kind] : undefined;
       const envValue = envName ? env[envName] : undefined;
       if (envValue) return envValue;
-      if (cache.has(provider.id)) return cache.get(provider.id) ?? null;
+      const cached = cache.get(provider.id);
+      if (cached && cached.expiresAt > Date.now()) return cached.value;
       const key = platform === "darwin" ? await keychainLookup(execFile, provider.id) : null;
-      if (key !== null) cache.set(provider.id, key);
+      // Successful lookups are cached indefinitely; a miss is cached only briefly
+      // so a newly provisioned or transiently unavailable item can recover.
+      cache.set(provider.id, {
+        value: key,
+        expiresAt: key !== null ? Number.POSITIVE_INFINITY : Date.now() + KEYCHAIN_MISS_TTL_MS,
+      });
       return key;
     },
     clearCache(): void {

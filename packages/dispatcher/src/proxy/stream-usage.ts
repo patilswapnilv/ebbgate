@@ -46,7 +46,12 @@ function parseDataLine(line: string): ParsedChunk | null {
 }
 
 function isUsageOnly(chunk: ParsedChunk): boolean {
-  return Array.isArray(chunk.choices) && chunk.choices.length === 0 && chunk.usage !== undefined;
+  return (
+    Array.isArray(chunk.choices) &&
+    chunk.choices.length === 0 &&
+    chunk.usage !== undefined &&
+    chunk.usage !== null
+  );
 }
 
 function extractUsage(chunk: ParsedChunk): StreamUsage | null {
@@ -97,7 +102,11 @@ export function tapUsageStream(
         for (const choice of chunk.choices) {
           const delta = choice?.delta;
           if (!delta || typeof delta !== "object" || Array.isArray(delta)) continue;
-          const fragments: unknown[] = [delta.content, delta.function_call?.arguments];
+          const fragments: unknown[] = [
+            delta.content,
+            delta.refusal,
+            delta.function_call?.arguments,
+          ];
           if (Array.isArray(delta.tool_calls)) {
             for (const call of delta.tool_calls) fragments.push(call?.function?.arguments);
           }

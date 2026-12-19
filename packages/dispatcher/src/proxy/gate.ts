@@ -90,7 +90,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
     } else {
       return {
         ok: false,
-        response: errors.privateLocalOnly(),
+        response: tier === "private" ? errors.privateLocalOnly() : errors.providerNotAllowed(tier),
         outcome: "blocked_privacy",
         blockReason: "provider_not_allowed_for_tier",
         provider,
@@ -180,7 +180,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
     provider: provider.id,
     target: location === "local" ? "local" : "paid",
     kind: "estimated",
-    tokensIn: promptUpper,
+    tokensIn: promptTokens,
     tokensOut: args.maxTokens,
     costUsd: estimatedUsd,
     createdAt: now.toISOString(),

@@ -265,7 +265,7 @@ export function resolveProviderModel(
 ): ModelResolution {
   const byId = new Map(providers.map((p) => [p.id, p]));
 
-  const route = routes?.[requested];
+  const route = routes && Object.hasOwn(routes, requested) ? routes[requested] : undefined;
   if (route) {
     const provider = byId.get(route.provider);
     if (provider) return { ok: true, provider, model: route.model };

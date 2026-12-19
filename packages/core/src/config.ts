@@ -711,7 +711,7 @@ export function validateProxy(
   const proxy = config.proxy;
   if (!proxy) return issues;
 
-  if (proxy.port === config.server.port) {
+  if (proxy.enabled && proxy.port === config.server.port) {
     issues.push({
       path: "proxy.port",
       message: "proxy.port must differ from server.port (they are separate listeners)",

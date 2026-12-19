@@ -1,6 +1,6 @@
 import type { ResolvedProvider } from "@ebbgate/core";
-import { describe, expect, it } from "vitest";
-import { createKeyResolver, type ExecFileFn } from "../../src/proxy/keys.js";
+import { describe, expect, it, vi } from "vitest";
+import { createKeyResolver, type ExecFileFn, KEYCHAIN_MISS_TTL_MS } from "../../src/proxy/keys.js";
 import {
   callChat,
   chatBody,
@@ -70,6 +70,54 @@ describe("proxy: key resolver", () => {
     };
     const resolver = createKeyResolver({ platform: "darwin", env: {}, execFile });
     expect(await resolver.resolve(provider())).toBeNull();
+  });
+
+  it("caches a Keychain miss briefly so repeat requests do not spawn security", async () => {
+    let calls = 0;
+    const execFile: ExecFileFn = (_file, _args, _opts, cb) => {
+      calls += 1;
+      cb(new Error("not found"), "");
+    };
+    const resolver = createKeyResolver({ platform: "darwin", env: {}, execFile });
+    expect(await resolver.resolve(provider())).toBeNull();
+    expect(await resolver.resolve(provider())).toBeNull();
+    expect(calls).toBe(1);
+  });
+
+  it("re-queries the Keychain after the negative cache expires", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(0);
+      let calls = 0;
+      let present = false;
+      const execFile: ExecFileFn = (_file, _args, _opts, cb) => {
+        calls += 1;
+        if (present) cb(null, "later-key\n");
+        else cb(new Error("not found"), "");
+      };
+      const resolver = createKeyResolver({ platform: "darwin", env: {}, execFile });
+      expect(await resolver.resolve(provider())).toBeNull();
+      expect(await resolver.resolve(provider())).toBeNull();
+      expect(calls).toBe(1);
+      vi.setSystemTime(KEYCHAIN_MISS_TTL_MS + 1);
+      present = true;
+      expect(await resolver.resolve(provider())).toBe("later-key");
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("caches successful lookups indefinitely", async () => {
+    let calls = 0;
+    const execFile: ExecFileFn = (_file, _args, _opts, cb) => {
+      calls += 1;
+      cb(null, "keychain-key\n");
+    };
+    const resolver = createKeyResolver({ platform: "darwin", env: {}, execFile });
+    expect(await resolver.resolve(provider())).toBe("keychain-key");
+    expect(await resolver.resolve(provider())).toBe("keychain-key");
+    expect(calls).toBe(1);
   });
 });
 

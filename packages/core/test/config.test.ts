@@ -252,6 +252,19 @@ describe("structural validation", () => {
   });
 });
 
+describe("proxy port validation", () => {
+  it("rejects a proxy port equal to the dispatcher port when enabled", () => {
+    const raw = { ...baseRaw([privateLocal, defaultCloud]), proxy: { enabled: true, port: 8790 } };
+    const issues = issuesOf(() => parseConfig(raw));
+    expect(issues.some((i) => i.path === "proxy.port")).toBe(true);
+  });
+
+  it("allows a disabled proxy to reuse the dispatcher port", () => {
+    const raw = { ...baseRaw([privateLocal, defaultCloud]), proxy: { enabled: false, port: 8790 } };
+    expect(() => parseConfig(raw)).not.toThrow();
+  });
+});
+
 describe("deriveState", () => {
   const now = new Date("2026-11-16T10:01:00.000Z");
   const seen = "2026-11-16T10:00:30.000Z"; // 30 s ago

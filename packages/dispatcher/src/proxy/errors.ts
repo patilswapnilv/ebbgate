@@ -42,6 +42,13 @@ export const errors = {
       "permission_error",
       "ebbgate_private_local_only",
     ),
+  providerNotAllowed: (tier: string) =>
+    openAiError(
+      403,
+      `No ${tier}-tier eligible provider is available for this model.`,
+      "permission_error",
+      "ebbgate_provider_not_allowed",
+    ),
   paused: (scope: string) =>
     openAiError(
       429,
