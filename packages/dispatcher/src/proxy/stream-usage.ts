@@ -51,12 +51,21 @@ function isUsageOnly(chunk: ParsedChunk): boolean {
 
 function extractUsage(chunk: ParsedChunk): StreamUsage | null {
   const u = chunk.usage;
-  if (!u || typeof u !== "object") return null;
-  const promptTokens = typeof u.prompt_tokens === "number" ? u.prompt_tokens : 0;
-  const completionTokens = typeof u.completion_tokens === "number" ? u.completion_tokens : 0;
+  if (
+    !u ||
+    typeof u !== "object" ||
+    typeof u.prompt_tokens !== "number" ||
+    !Number.isSafeInteger(u.prompt_tokens) ||
+    u.prompt_tokens < 0 ||
+    typeof u.completion_tokens !== "number" ||
+    !Number.isSafeInteger(u.completion_tokens) ||
+    u.completion_tokens < 0
+  ) {
+    return null;
+  }
   const usage: StreamUsage = {
-    promptTokens,
-    completionTokens,
+    promptTokens: u.prompt_tokens,
+    completionTokens: u.completion_tokens,
     source: "provider",
   };
   if (typeof u.cost === "number" && Number.isFinite(u.cost)) usage.costUsd = u.cost;
@@ -84,6 +93,19 @@ export function tapUsageStream(
   const processLine = (line: string): string | null => {
     const chunk = parseDataLine(line);
     if (chunk) {
+      if (Array.isArray(chunk.choices)) {
+        for (const choice of chunk.choices) {
+          const delta = choice?.delta;
+          if (!delta || typeof delta !== "object" || Array.isArray(delta)) continue;
+          const fragments: unknown[] = [delta.content, delta.function_call?.arguments];
+          if (Array.isArray(delta.tool_calls)) {
+            for (const call of delta.tool_calls) fragments.push(call?.function?.arguments);
+          }
+          for (const fragment of fragments) {
+            if (typeof fragment === "string") bytes += encoder.encode(fragment).byteLength;
+          }
+        }
+      }
       const parsedUsage = extractUsage(chunk);
       if (parsedUsage) captured = parsedUsage;
       if (isUsageOnly(chunk) && !clientRequestedUsage) return null;
@@ -93,7 +115,6 @@ export function tapUsageStream(
 
   const transform = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
-      bytes += chunk.byteLength;
       buffer += decoder.decode(chunk, { stream: true });
       let newline = buffer.indexOf("\n");
       while (newline !== -1) {
