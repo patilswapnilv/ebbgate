@@ -177,7 +177,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
   if (
     location === "hosted" &&
     !isModelPriced(config.pricing ?? EMPTY_PRICING, provider.id, model) &&
-    hasBudgetCaps(config, project)
+    hasBudgetCaps(config, project, provider.id)
   ) {
     return {
       ok: false,
@@ -226,17 +226,22 @@ const EMPTY_PRICING = {
   local: { mode: "zero" as const, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
 };
 
-/** True when any global or per-project budget cap applies to this project. */
-function hasBudgetCaps(config: EbbgateConfig, project: string): boolean {
+/** True when any configured budget cap applies to this project and provider. */
+function hasBudgetCaps(config: EbbgateConfig, project: string, providerId: string): boolean {
   const b = config.budgets;
-  const global =
+  const agentKey = proxySpendAgentId(project);
+  const scoped =
     b !== undefined &&
     (b.dailyUsd !== undefined ||
       b.monthlyUsd !== undefined ||
-      Object.keys(b.perProviderUsd ?? {}).length > 0 ||
-      Object.keys(b.perAgentUsd ?? {}).length > 0);
+      (b.perProviderUsd !== undefined &&
+        Object.hasOwn(b.perProviderUsd, providerId) &&
+        b.perProviderUsd[providerId] !== undefined) ||
+      (b.perAgentUsd !== undefined &&
+        Object.hasOwn(b.perAgentUsd, agentKey) &&
+        b.perAgentUsd[agentKey] !== undefined));
   const p = config.proxy?.projects[project];
-  return Boolean(global || p?.dailyUsd !== undefined || p?.monthlyUsd !== undefined);
+  return Boolean(scoped || p?.dailyUsd !== undefined || p?.monthlyUsd !== undefined);
 }
 
 export interface BudgetCheck {

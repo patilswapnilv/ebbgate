@@ -97,11 +97,12 @@ function periodStart(now: Date, kind: "daily" | "monthly"): string {
 }
 
 /**
- * Sum spend for a window. Per run_id: prefer `actual` rows when any exist;
- * otherwise count outstanding `estimated` rows. Prevents estimate+actual double
- * counting when a runner settles a prior estimate.
+ * Sum spend for a window. Per run_id: settled `actual` rows count in the window
+ * where they settled (`created_at >= since`); unsettled `estimated`
+ * reservations (no `actual` row yet) remain counted across UTC day/month
+ * boundaries because their settlement will land in the current window.
  */
-function sumSpend(
+export function sumSpend(
   db: Db,
   opts: {
     since: string;
@@ -110,33 +111,37 @@ function sumSpend(
     includeLocal: boolean;
   },
 ): number {
-  const where = ["created_at >= ?"];
-  const params: unknown[] = [opts.since];
+  const where: string[] = [];
+  const params: unknown[] = [];
   if (!opts.includeLocal) {
-    where.push(`target IN ('cloud', 'paid')`);
+    where.push(`s.target IN ('cloud', 'paid')`);
   }
   if (opts.agentId) {
-    where.push("agent_id = ?");
+    where.push("s.agent_id = ?");
     params.push(opts.agentId);
   }
   if (opts.provider) {
-    where.push("provider = ?");
+    where.push("s.provider = ?");
     params.push(opts.provider);
   }
-  const filter = where.join(" AND ");
+  where.push(
+    `(
+      (s.kind = 'actual' AND s.created_at >= ?)
+      OR (
+        s.kind = 'estimated'
+        AND NOT EXISTS (
+          SELECT 1 FROM spend_ledger a
+          WHERE a.run_id = s.run_id AND a.kind = 'actual'
+        )
+      )
+    )`,
+  );
+  params.push(opts.since);
   const row = db
     .prepare(
-      `SELECT COALESCE(SUM(cost_micro_usd), 0) AS n FROM (
-         SELECT run_id,
-           CASE
-             WHEN MAX(CASE WHEN kind = 'actual' THEN 1 ELSE 0 END) = 1
-               THEN SUM(CASE WHEN kind = 'actual' THEN cost_micro_usd ELSE 0 END)
-             ELSE SUM(CASE WHEN kind = 'estimated' THEN cost_micro_usd ELSE 0 END)
-           END AS cost_micro_usd
-         FROM spend_ledger
-         WHERE ${filter}
-         GROUP BY run_id
-       )`,
+      `SELECT COALESCE(SUM(s.cost_micro_usd), 0) AS n
+       FROM spend_ledger s
+       WHERE ${where.join(" AND ")}`,
     )
     .get(...params) as { n: number };
   return fromMicroUsd(row.n);

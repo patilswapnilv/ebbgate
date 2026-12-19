@@ -5,6 +5,7 @@
 
 import type { Tier } from "@ebbgate/core";
 import type { Db } from "../db/index.js";
+import { sumSpend } from "../services/budgets.js";
 
 export type ProxyOutcome =
   | "ok"
@@ -138,9 +139,9 @@ export function proxyPeriodStart(now: Date, kind: "daily" | "monthly"): string {
 }
 
 /**
- * Sum a project's spend in a window (USD). Same "prefer actual per run_id" rule
- * as the dispatcher's ledger, so an estimate that is later settled is not
- * double-counted.
+ * Sum a project's spend in a window (USD). Uses the same rule as the
+ * dispatcher's budget ledger: settled actuals count in their settlement window,
+ * while unsettled reservations stay visible across period boundaries.
  */
 export function sumProjectSpendUsd(
   db: Db,
@@ -148,21 +149,9 @@ export function sumProjectSpendUsd(
   since: string,
   includeLocal: boolean,
 ): number {
-  const targetClause = includeLocal ? "" : " AND target IN ('cloud', 'paid')";
-  const row = db
-    .prepare(
-      `SELECT COALESCE(SUM(cost_micro_usd), 0) AS n FROM (
-         SELECT run_id,
-           CASE
-             WHEN MAX(CASE WHEN kind = 'actual' THEN 1 ELSE 0 END) = 1
-               THEN SUM(CASE WHEN kind = 'actual' THEN cost_micro_usd ELSE 0 END)
-             ELSE SUM(CASE WHEN kind = 'estimated' THEN cost_micro_usd ELSE 0 END)
-           END AS cost_micro_usd
-         FROM spend_ledger
-         WHERE created_at >= ? AND agent_id = ?${targetClause}
-         GROUP BY run_id
-       )`,
-    )
-    .get(since, proxySpendAgentId(project)) as { n: number };
-  return row.n / 1_000_000;
+  return sumSpend(db, {
+    since,
+    agentId: proxySpendAgentId(project),
+    includeLocal,
+  });
 }
