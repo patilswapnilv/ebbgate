@@ -6,12 +6,14 @@
 
 import { parseConfig } from "@ebbgate/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { MAX_ERROR_BODY_BYTES } from "../../src/proxy/forward.js";
 import { MAX_SSE_LINE_BYTES, tapUsageStream } from "../../src/proxy/stream-usage.js";
 import {
   callChat,
   chatBody,
   jsonUpstream,
   makeProxy,
+  OPENAI_KEY,
   rawProxyConfig,
   recordingFetch,
 } from "./helpers.js";
@@ -70,6 +72,12 @@ describe("stream-usage: frame classification", () => {
 
   it("fails the tap when a single SSE line exceeds the maximum length", async () => {
     const huge = `data: ${"a".repeat(MAX_SSE_LINE_BYTES + 1)}`;
+    const tap = tapUsageStream(streamOf([huge]), false);
+    await expect(drained(tap.stream)).rejects.toThrow();
+  });
+
+  it("fails the tap when a complete newline-terminated SSE line exceeds the maximum length", async () => {
+    const huge = `data: ${"a".repeat(MAX_SSE_LINE_BYTES + 1)}\n`;
     const tap = tapUsageStream(streamOf([huge]), false);
     await expect(drained(tap.stream)).rejects.toThrow();
   });
@@ -245,12 +253,66 @@ describe("proxy: cancellation and upstream errors", () => {
     expect(text).not.toContain(secret);
   });
 
-  it("relays sanitized type/code from a non-stream JSON error", async () => {
+  it("settles client aborts after SSE headers but before any content delta at estimated prompt cost", async () => {
+    const net = recordingFetch(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start() {
+              /* 200 headers sent, no content deltas yet */
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    const raw = rawProxyConfig();
+    raw.pricing = {
+      models: { "openai/gpt-4o-mini": { inputPerMTok: 1000, outputPerMTok: 1000 } },
+    };
+    const proxy = makeProxy({ fetch: net.fn, config: parseConfig(raw) });
+    closers.push(() => proxy.db.close());
+
+    const res = await callChat(proxy, chatBody({ stream: true }));
+    expect(res.status).toBe(200);
+    await res.body?.cancel();
+    await new Promise((r) => setTimeout(r, 20));
+
+    const rows = proxy.db
+      .prepare(
+        "SELECT outcome, status, tokens_in, tokens_out, usage_source, cost_micro_usd FROM proxy_requests",
+      )
+      .all() as Array<{
+      outcome: string;
+      status: number;
+      tokens_in: number;
+      tokens_out: number;
+      usage_source: string;
+      cost_micro_usd: number;
+    }>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.outcome).toBe("client_abort");
+    expect(rows[0]?.status).toBe(499);
+    expect(rows[0]?.tokens_in).toBeGreaterThan(0);
+    expect(rows[0]?.tokens_out).toBe(0);
+    expect(rows[0]?.usage_source).toBe("estimated");
+    expect(rows[0]?.cost_micro_usd).toBeGreaterThan(0);
+
+    const actual = proxy.db
+      .prepare("SELECT cost_micro_usd FROM spend_ledger WHERE kind = 'actual'")
+      .get() as { cost_micro_usd: number };
+    expect(actual.cost_micro_usd).toBe(rows[0]?.cost_micro_usd);
+  });
+
+  it("relays allowlisted type/code from a non-stream JSON error", async () => {
     const secret = "sk-should-not-leak-supersecret";
     const net = recordingFetch(() =>
       jsonUpstream(
         {
-          error: { message: `bad key ${secret}`, type: "invalid_request_error", code: "bad_param" },
+          error: {
+            message: `bad key ${secret}`,
+            type: "invalid_request_error",
+            code: "context_length_exceeded",
+          },
         },
         400,
       ),
@@ -261,9 +323,106 @@ describe("proxy: cancellation and upstream errors", () => {
     expect(res.status).toBe(400);
     const text = await res.text();
     expect(text).not.toContain(secret);
-    const json = JSON.parse(text) as { error: { type: string; code: string } };
+    const json = JSON.parse(text) as { error: { type: string; code: string | null } };
     expect(json.error.type).toBe("invalid_request_error");
-    expect(json.error.code).toBe("bad_param");
+    expect(json.error.code).toBe("context_length_exceeded");
+  });
+
+  it("never echoes secrets or unknown identifiers placed in upstream error.type or error.code", async () => {
+    const net = recordingFetch(() =>
+      jsonUpstream(
+        {
+          error: {
+            message: `invalid ${OPENAI_KEY}`,
+            type: OPENAI_KEY,
+            code: OPENAI_KEY,
+          },
+        },
+        401,
+      ),
+    );
+    const proxy = makeProxy({ fetch: net.fn });
+    closers.push(() => proxy.db.close());
+    const res = await callChat(proxy, chatBody());
+    expect(res.status).toBe(401);
+    const text = await res.text();
+    expect(text).not.toContain(OPENAI_KEY);
+    const json = JSON.parse(text) as { error: { type: string; code: string | null } };
+    expect(json.error.type).toBe("api_error");
+    expect(json.error.code).toBeNull();
+  });
+
+  it("cancels an open non-2xx SSE error body immediately without waiting for EOF", async () => {
+    const encoder = new TextEncoder();
+    let cancelled = false;
+    const net = recordingFetch(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode('data: {"error":{"message":"still open"}}\n\n'));
+              /* intentionally never closes */
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 503, headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    const proxy = makeProxy({ fetch: net.fn });
+    closers.push(() => proxy.db.close());
+
+    const res = await callChat(proxy, chatBody({ stream: true }));
+    expect(res.status).toBe(503);
+    expect(cancelled).toBe(true);
+    const json = (await res.json()) as { error: { type: string; code: string | null } };
+    expect(json.error.type).toBe("api_error");
+    expect(json.error.code).toBeNull();
+
+    const rows = proxy.db.prepare("SELECT outcome, status FROM proxy_requests").all() as Array<{
+      outcome: string;
+      status: number;
+    }>;
+    expect(rows).toEqual([{ outcome: "upstream_error", status: 503 }]);
+  });
+
+  it("bounds non-2xx JSON error body reads and cancels oversized streams", async () => {
+    const encoder = new TextEncoder();
+    let cancelled = false;
+    let pulled = 0;
+    const net = recordingFetch(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              pulled += 1;
+              controller.enqueue(encoder.encode("x".repeat(4096)));
+              /* keeps sending until cancelled */
+            },
+            cancel() {
+              cancelled = true;
+            },
+          }),
+          { status: 502, headers: { "content-type": "application/json" } },
+        ),
+    );
+    const proxy = makeProxy({ fetch: net.fn });
+    closers.push(() => proxy.db.close());
+
+    const res = await callChat(proxy, chatBody());
+    expect(res.status).toBe(502);
+    expect(cancelled).toBe(true);
+    expect(pulled * 4096).toBeLessThanOrEqual(MAX_ERROR_BODY_BYTES + 8192);
+    const json = (await res.json()) as { error: { type: string; code: string | null } };
+    expect(json.error.type).toBe("api_error");
+    expect(json.error.code).toBeNull();
+
+    const rows = proxy.db.prepare("SELECT outcome, status FROM proxy_requests").all() as Array<{
+      outcome: string;
+      status: number;
+    }>;
+    expect(rows).toEqual([{ outcome: "upstream_error", status: 502 }]);
   });
 
   it("rejects an unpriced hosted model when a budget cap applies", async () => {

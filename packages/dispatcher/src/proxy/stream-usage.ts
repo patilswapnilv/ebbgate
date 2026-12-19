@@ -130,6 +130,10 @@ export function tapUsageStream(
       buffer += decoder.decode(chunk, { stream: true });
       let newline = buffer.indexOf("\n");
       while (newline !== -1) {
+        if (newline > MAX_SSE_LINE_BYTES) {
+          controller.error(new Error("SSE line exceeds the maximum length"));
+          return;
+        }
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
         const out = processLine(line);
@@ -140,9 +144,15 @@ export function tapUsageStream(
       // synchronous scans grow without limit; fail the stream instead.
       if (buffer.length > MAX_SSE_LINE_BYTES) {
         controller.error(new Error("SSE line exceeds the maximum length"));
+        return;
       }
     },
     flush(controller) {
+      buffer += decoder.decode();
+      if (buffer.length > MAX_SSE_LINE_BYTES) {
+        controller.error(new Error("SSE line exceeds the maximum length"));
+        return;
+      }
       if (buffer.length > 0) {
         const out = processLine(buffer);
         if (out !== null) controller.enqueue(encoder.encode(out));

@@ -26,6 +26,9 @@ const EMPTY_PRICING = {
   local: { mode: "zero" as const, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
 };
 
+/** Maximum non-2xx JSON error body read before cancelling the remainder. */
+export const MAX_ERROR_BODY_BYTES = 16 * 1024;
+
 const warnedUnpriced = new Set<string>();
 
 export interface ForwardArgs {
@@ -342,15 +345,36 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
 
   if (!upstream.ok) {
     // Handle every non-2xx here, whether JSON or SSE, so an upstream error frame
-    // containing the provider key can never be relayed. Settle once with zero
-    // usage and relay a sanitized OpenAI-shaped error preserving the status.
-    const raw = await upstream.text().catch(() => "");
+    // containing the provider key can never be relayed. Cancel SSE and non-JSON
+    // error bodies immediately without waiting for EOF; bound JSON error reads.
     let parsedError: Record<string, unknown> | null = null;
-    try {
-      const candidate = JSON.parse(raw) as unknown;
-      if (isRecord(candidate)) parsedError = candidate;
-    } catch {
-      /* not JSON: nothing safe to relay */
+    if (isJsonContentType(contentType)) {
+      const raw = await readBoundedText(upstream.body, MAX_ERROR_BODY_BYTES, signal);
+      if (raw !== null && raw.length > 0) {
+        try {
+          const candidate = JSON.parse(raw) as unknown;
+          if (isRecord(candidate)) parsedError = candidate;
+        } catch {
+          /* not JSON: nothing safe to relay */
+        }
+      }
+    } else {
+      await upstream.body?.cancel().catch(() => {});
+    }
+    if (args.abort.signal.aborted) {
+      record({
+        outcome: "client_abort",
+        status: 499,
+        tokensIn: 0,
+        tokensOut: 0,
+        usageSource: "none",
+        costMicroUsd: 0,
+        localCostMicroUsd: 0,
+        costSource: "unpriced",
+        latencyMs: args.now().getTime() - started,
+        ttfbMs,
+      });
+      return errors.upstreamError("Client disconnected.");
     }
     record({
       outcome: "upstream_error",
@@ -441,25 +465,10 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     const normalOutcome: ProxyOutcome = upstream.ok ? "ok" : "upstream_error";
     void tapped.usage.then((usage) => settleStream(usage, normalOutcome));
     const onAbort = (): void => {
-      // Preserve client_abort/499, but settle whatever usage/output was already
-      // observed; only a cancel before any upstream work is a zero-cost path.
-      const captured = tapped.current();
-      if (captured || tapped.byteLength() > 0) {
-        settleStream(captured, "client_abort", 499);
-      } else {
-        record({
-          outcome: "client_abort",
-          status: 499,
-          tokensIn: 0,
-          tokensOut: 0,
-          usageSource: "none",
-          costMicroUsd: 0,
-          localCostMicroUsd: 0,
-          costSource: "unpriced",
-          latencyMs: args.now().getTime() - started,
-          ttfbMs,
-        });
-      }
+      // Upstream 2xx headers already arrived, so the provider has started
+      // processing the prompt; settle captured usage or estimated prompt/output
+      // cost rather than treating a pre-delta disconnect as free.
+      settleStream(tapped.current(), "client_abort", 499);
     };
     if (args.abort.signal.aborted) {
       void upstream.body.cancel().catch(() => {});
@@ -659,13 +668,87 @@ function relayHeaders(upstream: Response): Headers {
   return headers;
 }
 
-/** Only relay opaque error codes, never free text that could echo a key. */
-const SAFE_ERROR_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+async function readBoundedText(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (!body) return "";
+  if (signal.aborted) {
+    await body.cancel().catch(() => {});
+    return null;
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytesRead = 0;
+  const onAbort = (): void => {
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) return null;
+      if (done) break;
+      if (!value) continue;
+      bytesRead += value.byteLength;
+      if (bytesRead > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
+function isJsonContentType(contentType: string): boolean {
+  const media = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return media === "" || media === "application/json" || media.endsWith("+json");
+}
+
+/** Explicit allowlists of standard OpenAI error identifiers safe to relay. */
+const ALLOWED_UPSTREAM_ERROR_TYPES = new Set([
+  "invalid_request_error",
+  "authentication_error",
+  "permission_error",
+  "not_found_error",
+  "rate_limit_error",
+  "insufficient_quota",
+  "server_error",
+  "api_error",
+  "tokens",
+  "requests",
+]);
+
+const ALLOWED_UPSTREAM_ERROR_CODES = new Set([
+  "invalid_api_key",
+  "insufficient_quota",
+  "rate_limit_exceeded",
+  "model_not_found",
+  "context_length_exceeded",
+  "max_tokens_exceeded",
+  "content_filter",
+  "invalid_request_error",
+  "invalid_value",
+  "missing_required_parameter",
+  "unsupported_parameter",
+  "unsupported_value",
+  "string_above_max_length",
+  "json_invalid",
+  "server_error",
+  "engine_overloaded",
+  "service_unavailable",
+]);
 
 /**
  * Sanitized OpenAI-shaped error for a non-2xx upstream response. The message is
- * always proxy-generated; only `type`/`code` are copied, and only when they look
- * like opaque identifiers, so an error body can never leak the provider key.
+ * always proxy-generated; only allowlisted `type`/`code` identifiers are
+ * relayed, so secrets or arbitrary upstream strings can never leak.
  */
 function safeUpstreamErrorResponse(
   status: number,
@@ -675,8 +758,12 @@ function safeUpstreamErrorResponse(
   let code: string | null = null;
   const err = parsed && isRecord(parsed.error) ? parsed.error : null;
   if (err) {
-    if (typeof err.type === "string" && SAFE_ERROR_CODE.test(err.type)) type = err.type;
-    if (typeof err.code === "string" && SAFE_ERROR_CODE.test(err.code)) code = err.code;
+    if (typeof err.type === "string" && ALLOWED_UPSTREAM_ERROR_TYPES.has(err.type)) {
+      type = err.type;
+    }
+    if (typeof err.code === "string" && ALLOWED_UPSTREAM_ERROR_CODES.has(err.code)) {
+      code = err.code;
+    }
   }
   return Response.json(
     { error: { message: "Upstream provider returned an error.", type, code } },
