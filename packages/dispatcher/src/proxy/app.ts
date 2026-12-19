@@ -241,7 +241,7 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
 
     // Send the same per-completion limit the gate reserved against, so the
     // provider cannot generate more tokens than the reservation covers.
-    normalizeCompletionLimit(body, maxTokens);
+    normalizeCompletionLimit(body, maxTokens, gated.provider, gated.model);
 
     try {
       const apiKey = await raceWithAbort(keyResolver.resolve(gated.provider), abort.signal);
@@ -344,16 +344,41 @@ function pickMaxTokens(body: Record<string, unknown>): unknown {
   return body.max_tokens;
 }
 
+/** Models on OpenAI-compatible gateways that reject legacy `max_tokens`. */
+const COMPLETION_TOKENS_ONLY_MODEL = /^(?:openai\/)?(?:o\d|gpt-5)(?:$|[._-])/i;
+
+function prefersMaxCompletionTokens(provider: ResolvedProvider, model: string): boolean {
+  if (provider.kind === "openai") return true;
+  if (provider.kind === "openai-compat") return COMPLETION_TOKENS_ONLY_MODEL.test(model);
+  return false;
+}
+
 /**
  * Write the normalized per-completion limit into the outbound body so the
  * provider enforces the same bound the budget gate reserved. Preserves the
- * provider-compatible field (`max_completion_tokens` when the client used it)
- * and `max_completion_tokens` precedence over `max_tokens`.
+ * caller's chosen field when provided, and picks the provider/model-compatible
+ * field (`max_completion_tokens` for OpenAI, including o-series models;
+ * `max_tokens` for Ollama and other providers) when both are absent.
  */
-function normalizeCompletionLimit(body: Record<string, unknown>, maxTokens: number): void {
+function normalizeCompletionLimit(
+  body: Record<string, unknown>,
+  maxTokens: number,
+  provider: ResolvedProvider,
+  model: string,
+): void {
   const maxCompletion = body.max_completion_tokens;
   if (typeof maxCompletion === "number" && Number.isFinite(maxCompletion) && maxCompletion > 0) {
     body.max_completion_tokens = maxTokens;
+    return;
+  }
+  const legacyMax = body.max_tokens;
+  if (typeof legacyMax === "number" && Number.isFinite(legacyMax) && legacyMax > 0) {
+    body.max_tokens = maxTokens;
+    return;
+  }
+  if (prefersMaxCompletionTokens(provider, model)) {
+    body.max_completion_tokens = maxTokens;
+    delete body.max_tokens;
     return;
   }
   body.max_tokens = maxTokens;

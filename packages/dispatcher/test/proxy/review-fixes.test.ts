@@ -114,14 +114,53 @@ describe("proxy: outbound completion limit matches the reservation", () => {
     return net.sent[0]?.body as Record<string, unknown>;
   }
 
-  it("sends the default limit when the caller omits both fields", async () => {
+  it("uses max_completion_tokens for OpenAI models (including o-series) when both fields are omitted", async () => {
+    const net = recordingFetch(() =>
+      jsonUpstream({ usage: { prompt_tokens: 1, completion_tokens: 1 } }),
+    );
+    const raw = rawProxyConfig();
+    ((raw.providers as Record<string, unknown>).openai as { models: string[] }).models.push(
+      "o3-mini",
+    );
+    const proxy = makeProxy({ fetch: net.fn, config: parseConfig(raw) });
+    closers.push(() => proxy.db.close());
+
+    await callChat(proxy, chatBody({ model: "openai/o3-mini" }));
+    const o3Body = net.sent[0]?.body as Record<string, unknown>;
+    expect(o3Body.max_completion_tokens).toBe(1024);
+    expect(o3Body.max_tokens).toBeUndefined();
+
+    const reservation = proxy.db
+      .prepare("SELECT tokens_out FROM spend_ledger WHERE kind = 'estimated'")
+      .get() as { tokens_out: number };
+    expect(reservation.tokens_out).toBe(1024);
+
+    await callChat(proxy, chatBody());
+    const gptBody = net.sent[1]?.body as Record<string, unknown>;
+    expect(gptBody.max_completion_tokens).toBe(1024);
+    expect(gptBody.max_tokens).toBeUndefined();
+  });
+
+  it("uses max_tokens for non-OpenAI providers when both fields are omitted", async () => {
+    const net = recordingFetch(() => jsonUpstream({ choices: [{ index: 0 }] }));
+    const proxy = makeProxy({ fetch: net.fn });
+    closers.push(() => proxy.db.close());
+    await callChat(proxy, chatBody({ model: "llama3.2" }));
+    const body = upstreamBody(net);
+    expect(body.max_tokens).toBe(1024);
+    expect(body.max_completion_tokens).toBeUndefined();
+  });
+
+  it("preserves caller-supplied max_tokens when max_completion_tokens is absent", async () => {
     const net = recordingFetch(() =>
       jsonUpstream({ usage: { prompt_tokens: 1, completion_tokens: 1 } }),
     );
     const proxy = makeProxy({ fetch: net.fn });
     closers.push(() => proxy.db.close());
-    await callChat(proxy, chatBody());
-    expect(upstreamBody(net).max_tokens).toBe(1024);
+    await callChat(proxy, chatBody({ max_tokens: 256 }));
+    const body = upstreamBody(net);
+    expect(body.max_tokens).toBe(256);
+    expect(body.max_completion_tokens).toBeUndefined();
   });
 
   it("sends a clamped limit and keeps max_completion_tokens precedence", async () => {
