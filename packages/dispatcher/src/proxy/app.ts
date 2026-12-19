@@ -56,7 +56,6 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
   const keyResolver = opts.keyResolver ?? createKeyResolver();
   const aborts = new AbortRegistry();
   const routes = opts.config.proxy?.routes ?? {};
-  const agents = opts.config.agents;
 
   const app = new Hono();
   app.use("*", async (c, next) => {
@@ -259,8 +258,7 @@ function effectiveTierForRequest(config: EbbgateConfig, input: EffectiveTierInpu
   const defaultTier: Tier = proxy?.defaultTier ?? "private";
   // Apply configured project policy to matched and default-project callers.
   const projectTier: Tier =
-    proxy?.projects[input.project]?.tier ??
-    (input.callerMatched ? defaultTier : input.callerTier);
+    proxy?.projects[input.project]?.tier ?? (input.callerMatched ? defaultTier : input.callerTier);
   const declared = mostOf(
     parseDeclaredTier(input.headerPrivacy),
     parseDeclaredTier(input.bodyPrivacy),

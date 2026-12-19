@@ -158,8 +158,7 @@ export function settleProxyRun(a: SettleRunArgs, fields: SettleFields): void {
     kind: "actual",
     tokensIn: fields.tokensIn,
     tokensOut: fields.tokensOut,
-    costUsd:
-      (location === "local" ? fields.localCostMicroUsd : fields.costMicroUsd) / MICRO_USD,
+    costUsd: (location === "local" ? fields.localCostMicroUsd : fields.costMicroUsd) / MICRO_USD,
     createdAt,
   });
   insertProxyRequest(a.db, {

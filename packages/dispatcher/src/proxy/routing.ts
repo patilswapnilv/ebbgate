@@ -85,11 +85,7 @@ export function listModelsForTier(
     for (const model of provider.models) {
       for (const id of [model, `${provider.id}/${model}`]) {
         const resolved = resolveProviderModel(id, providers, routes);
-        if (
-          resolved.ok &&
-          resolved.provider.id === provider.id &&
-          resolved.model === model
-        ) {
+        if (resolved.ok && resolved.provider.id === provider.id && resolved.model === model) {
           push(id, provider.id);
           break;
         }
