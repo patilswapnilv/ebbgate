@@ -15,8 +15,11 @@ while metering what it forwards. It is **off by default**.
   SSE streaming) and `GET /v1/models`.
 - A gate: private work only ever reaches local models; a paused proxy returns
   `429`; a request that would exceed a spend cap is blocked.
-- A meter: one `proxy_requests` row per request (never prompts, messages,
-  completions or header values) and an append-only spend ledger entry.
+- A meter: one `proxy_requests` row per request that reaches the gates,
+  forwarding or an upstream error (never prompts, messages, completions or
+  header values) and an append-only spend ledger entry. Malformed JSON, a
+  missing `model`, and rejected client tokens return before recording, so they
+  leave no row.
 
 The proxy shares the dispatcher's SQLite database, config and logger. It always
 binds `127.0.0.1` — `server.host` is **not** used for it, so other machines can
@@ -104,8 +107,10 @@ resolve to a local provider.
 
 ## Metering and storage
 
-Migration `016_proxy_requests.sql` adds `proxy_requests` (one row per request,
-append-only) and `proxy_state`. Hosted cost priority: provider-reported
+Migration `016_proxy_requests.sql` adds `proxy_requests` (one row per request
+that reaches recording or forwarding, append-only) and `proxy_state`. Requests
+rejected before the gates — malformed JSON, a missing or wrong-typed `model`,
+an unauthorised client token — return early and leave no row. Hosted cost priority: provider-reported
 `usage.cost` → `pricing.models` table → `pricing.unknownModelUsdPerMTok` →
 unpriced (0, logged once per model). Local cost follows `pricing.local.mode`
 (`gpu-hour`, `electricity` or `zero`). All costs are integer micro-USD.

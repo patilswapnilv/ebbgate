@@ -137,7 +137,8 @@ notify:
 # Optional localhost OpenAI-compatible proxy (off by default). When enabled it
 # listens on 127.0.0.1:proxy.port (never `server.host`) and lets local agents call
 # `http://127.0.0.1:<port>/v1/chat/completions` while Ebbgate enforces the privacy
-# tier, pause state and spend budgets, and meters every request. See docs/proxy.md.
+# tier, pause state and spend budgets, and meters requests that reach the
+# gates or forwarding. See docs/proxy.md.
 # proxy:
 #   enabled: false
 #   port: 8791                 # must differ from server.port; always 127.0.0.1
