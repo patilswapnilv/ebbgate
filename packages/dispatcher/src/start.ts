@@ -10,8 +10,8 @@ import { createApp } from "./app.js";
 import { openDb } from "./db/index.js";
 import { createLogger } from "./logger.js";
 import { createHttpPaperclipClient } from "./paperclip/client.js";
-import { PROXY_HOST, startProxy } from "./proxy/server.js";
 import { createKeyResolver } from "./proxy/keys.js";
+import { PROXY_HOST, startProxy } from "./proxy/server.js";
 import { listen } from "./serve.js";
 
 /** Create the database's parent directory so SQLite can create the file. */

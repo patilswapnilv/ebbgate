@@ -204,7 +204,9 @@ describe("proxy: cancellation and upstream errors", () => {
     const secret = "sk-should-not-leak-supersecret";
     const net = recordingFetch(() =>
       jsonUpstream(
-        { error: { message: `bad key ${secret}`, type: "invalid_request_error", code: "bad_param" } },
+        {
+          error: { message: `bad key ${secret}`, type: "invalid_request_error", code: "bad_param" },
+        },
         400,
       ),
     );
