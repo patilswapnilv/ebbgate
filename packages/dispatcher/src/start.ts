@@ -10,6 +10,7 @@ import { createApp } from "./app.js";
 import { openDb } from "./db/index.js";
 import { createLogger } from "./logger.js";
 import { createHttpPaperclipClient } from "./paperclip/client.js";
+import { PROXY_HOST, startProxy } from "./proxy/server.js";
 import { listen } from "./serve.js";
 
 /** Create the database's parent directory so SQLite can create the file. */
@@ -75,6 +76,23 @@ export async function startDispatcher(
   });
   server.on("close", () => clearInterval(ticker));
 
+  // Optional localhost OpenAI-compatible proxy. Always loopback-only.
+  let proxyServer: Server | null = null;
+  if (config.proxy?.enabled) {
+    try {
+      const started = await startProxy({ config, db, logger });
+      proxyServer = started.server;
+      logger.info(
+        { host: PROXY_HOST, port: config.proxy.port },
+        "ebbgate proxy listening (OpenAI-compatible)",
+      );
+    } catch (err) {
+      server.close();
+      db.close();
+      throw err;
+    }
+  }
+
   // Graceful shutdown: stop the ticker and new connections, let in-flight drains
   // and requests finish within the grace period, hand any deferred-queue claims
   // back, then close the database (WAL is checkpointed on close).
@@ -95,6 +113,12 @@ export async function startDispatcher(
       ]);
       if (timer) clearTimeout(timer);
       server.closeAllConnections();
+      if (proxyServer) {
+        const proxyClosed = new Promise<void>((done) => proxyServer?.close(() => done()));
+        proxyServer.closeIdleConnections();
+        await Promise.race([proxyClosed, new Promise<void>((done) => setTimeout(done, graceMs))]);
+        proxyServer.closeAllConnections();
+      }
       db.close();
       logger.info("ebbgate dispatcher stopped");
     })();

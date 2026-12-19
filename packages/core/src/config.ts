@@ -1,7 +1,12 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { PRESENCE_LIMITS } from "./presence.js";
-import { providersRecordSchema, validateProviderPrivacy } from "./providers.js";
+import {
+  providersRecordSchema,
+  resolveProviderModel,
+  resolveProviders,
+  validateProviderPrivacy,
+} from "./providers.js";
 import { INTENSITIES, TIERS } from "./types.js";
 
 /* ------------------------------------------------------------------ */
@@ -111,6 +116,105 @@ const apiTokenSchema = z
     scopes: z.array(apiScopeSchema).min(1),
   })
   .strict();
+
+/** Simple identifier for a proxy project (used as the spend `agent_id`). */
+const projectNameSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "project names must be lowercase letters, digits, _ or -");
+
+const proxyClientSchema = z
+  .object({
+    /** Bearer token a client presents. Prefer `${ENV}` interpolation. */
+    token: secretSchema,
+    /** Project this token belongs to. */
+    project: projectNameSchema,
+    /** Data tier for this client. Defaults to the project / `proxy.defaultTier`. */
+    tier: tierSchema.optional(),
+  })
+  .strict();
+
+const proxyRouteSchema = z
+  .object({
+    /** Provider id (must exist in `providers`, or be a synthesized local ollama). */
+    provider: z.string().min(1),
+    /** Upstream model id to send. */
+    model: modelNameSchema,
+  })
+  .strict();
+
+const proxyProjectSchema = z
+  .object({
+    /** Tier for every request in this project. */
+    tier: tierSchema.optional(),
+    /** Per-project daily USD cap (UTC day). */
+    dailyUsd: z.number().nonnegative().optional(),
+    /** Per-project monthly USD cap (UTC month). */
+    monthlyUsd: z.number().nonnegative().optional(),
+  })
+  .strict();
+
+const proxySchema = z
+  .object({
+    /** Off by default: every existing config behaves exactly as before. */
+    enabled: z.boolean().default(false),
+    /** Always bound to 127.0.0.1; must differ from `server.port`. */
+    port: z.number().int().min(1).max(65535).default(8791),
+    /** Largest request body the proxy will read, in bytes. */
+    maxBodyBytes: z
+      .number()
+      .int()
+      .min(1024)
+      .max(64 * 1024 * 1024)
+      .default(8 * 1024 * 1024),
+    /** Tier for requests without a recognised client/project. Default private. */
+    defaultTier: tierSchema.default("private"),
+    /** When true, an unmatched Authorization header is rejected with 401. */
+    requireClientToken: z.boolean().default(false),
+    /** Token → project mapping. */
+    clients: z.array(proxyClientSchema).default([]),
+    /** Per-project policy. Unknown project → `defaultTier`. */
+    projects: z.record(projectNameSchema, proxyProjectSchema).default({}),
+    /** Model name → provider/model. `providerId/model` prefix also works. */
+    routes: z.record(z.string().min(1), proxyRouteSchema).default({}),
+    /** Local model used for private requests to hosted-only models. */
+    localFallbackModel: modelNameSchema.optional(),
+    /** Bound for one upstream forward, body included. */
+    upstreamTimeoutMs: z
+      .number()
+      .int()
+      .min(1_000)
+      .max(24 * 3600 * 1000)
+      .default(600_000),
+  })
+  .strict()
+  .optional();
+
+const pricingModelSchema = z
+  .object({
+    inputPerMTok: z.number().nonnegative(),
+    outputPerMTok: z.number().nonnegative(),
+  })
+  .strict();
+
+const pricingSchema = z
+  .object({
+    /** USD per 1M tokens, keyed `providerId/model`. */
+    models: z.record(z.string().min(1), pricingModelSchema).default({}),
+    /** USD per 1M tokens for a hosted model with no table entry. null = unpriced. */
+    unknownModelUsdPerMTok: z.number().nonnegative().nullable().default(null),
+    /** How to cost local inference. */
+    local: z
+      .object({
+        mode: z.enum(["zero", "gpu-hour", "electricity"]).default("zero"),
+        usdPerGpuHour: z.number().nonnegative().default(0),
+        usdPerKwh: z.number().nonnegative().default(0),
+        avgWatts: z.number().nonnegative().default(0),
+      })
+      .strict()
+      .default({ mode: "zero", usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 }),
+  })
+  .strict()
+  .optional();
 
 export const configSchema = z
   .object({
@@ -381,6 +485,13 @@ export const configSchema = z
      */
     providers: providersRecordSchema.optional(),
     /**
+     * Optional localhost OpenAI-compatible proxy. Off by default. Always bound
+     * to 127.0.0.1; it shares the dispatcher's SQLite database and logger.
+     */
+    proxy: proxySchema,
+    /** Pricing for proxy cost accounting (integer micro-USD on write). */
+    pricing: pricingSchema,
+    /**
      * Discovery defaults for local model listing (AgentBar / GET /providers).
      * Slow models (<10 tok/s) are hidden unless `includeSlowModels` is true.
      */
@@ -416,6 +527,11 @@ export const CONTROL_DEFAULTS = { stopGraceMs: 5_000 } as const;
 export type PolicyRule = EbbgateConfig["policies"][number];
 export type MatchRule = z.infer<typeof matchRuleSchema>;
 export type DefaultRule = z.infer<typeof defaultRuleSchema>;
+export type ProxyConfig = NonNullable<EbbgateConfig["proxy"]>;
+export type ProxyClient = ProxyConfig["clients"][number];
+export type ProxyRoute = ProxyConfig["routes"][string];
+export type ProxyProject = ProxyConfig["projects"][string];
+export type PricingConfig = NonNullable<EbbgateConfig["pricing"]>;
 
 export function isDefaultRule(rule: PolicyRule): rule is DefaultRule {
   return "default" in rule;
@@ -583,6 +699,50 @@ export function validateAgentModels(config: Pick<EbbgateConfig, "agents">): Conf
 }
 
 /**
+ * Proxy config validation. All optional; a config without `proxy` is valid.
+ * Checks that the proxy port differs from the dispatcher port, that every route
+ * references a known provider, and that `localFallbackModel` resolves to a local
+ * provider.
+ */
+export function validateProxy(
+  config: Pick<EbbgateConfig, "proxy" | "server" | "providers" | "local">,
+): ConfigIssue[] {
+  const issues: ConfigIssue[] = [];
+  const proxy = config.proxy;
+  if (!proxy) return issues;
+
+  if (proxy.port === config.server.port) {
+    issues.push({
+      path: "proxy.port",
+      message: "proxy.port must differ from server.port (they are separate listeners)",
+    });
+  }
+
+  const providers = resolveProviders(config);
+  const ids = new Set(providers.map((p) => p.id));
+  for (const [name, route] of Object.entries(proxy.routes)) {
+    if (!ids.has(route.provider)) {
+      issues.push({
+        path: `proxy.routes.${name}.provider`,
+        message: `unknown provider '${route.provider}' (add it to providers, or use a synthesized local ollama)`,
+      });
+    }
+  }
+
+  if (proxy.localFallbackModel) {
+    const resolved = resolveProviderModel(proxy.localFallbackModel, providers, proxy.routes);
+    if (!resolved.ok || resolved.provider.location !== "local") {
+      issues.push({
+        path: "proxy.localFallbackModel",
+        message: "localFallbackModel must resolve to a local provider model",
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
  * At least one node must accept `private` (`tiers` omitted or includes it),
  * otherwise every private task is held forever. Pinned `models.local` that are
  * not yet installed are a doctor warning, not a load error.
@@ -695,6 +855,7 @@ export function parseConfig(
     ...validateRunnerSeparation(result.data),
     ...validateAgentModels(result.data),
     ...validateCapability(result.data),
+    ...validateProxy(result.data),
     ...validateProviderPrivacy(result.data.providers),
   ];
   if (issues.length > 0) throw new ConfigError(issues);
