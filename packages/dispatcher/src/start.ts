@@ -10,6 +10,7 @@ import { createApp } from "./app.js";
 import { openDb } from "./db/index.js";
 import { createLogger } from "./logger.js";
 import { createHttpPaperclipClient } from "./paperclip/client.js";
+import type { ProxyAppHandle } from "./proxy/app.js";
 import { createKeyResolver } from "./proxy/keys.js";
 import { PROXY_HOST, startProxy } from "./proxy/server.js";
 import { listen } from "./serve.js";
@@ -79,6 +80,7 @@ export async function startDispatcher(
 
   // Optional localhost OpenAI-compatible proxy. Always loopback-only.
   let proxyServer: Server | null = null;
+  let proxyHandle: ProxyAppHandle | null = null;
   if (config.proxy?.enabled) {
     try {
       const started = await startProxy({
@@ -88,6 +90,7 @@ export async function startDispatcher(
         keyResolver: createKeyResolver({ env }),
       });
       proxyServer = started.server;
+      proxyHandle = started.handle;
       logger.info(
         { host: PROXY_HOST, port: config.proxy.port },
         "ebbgate proxy listening (OpenAI-compatible)",
@@ -135,7 +138,9 @@ export async function startDispatcher(
           }),
         ]);
         if (proxyTimer) clearTimeout(proxyTimer);
+        proxyHandle?.close();
         proxyServer.closeAllConnections();
+        await proxyHandle?.aborts.whenSettled(5_000);
       }
       db.close();
       logger.info("ebbgate dispatcher stopped");

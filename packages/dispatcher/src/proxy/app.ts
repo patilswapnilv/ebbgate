@@ -46,6 +46,8 @@ export interface ProxyAppHandle {
   providers: readonly ResolvedProvider[];
   keyResolver: KeyResolver;
   aborts: AbortRegistry;
+  /** Stop admitting new reservations and abort all in-flight upstream requests. */
+  close(): void;
 }
 
 export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
@@ -56,6 +58,7 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
   const keyResolver = opts.keyResolver ?? createKeyResolver();
   const aborts = new AbortRegistry();
   const routes = opts.config.proxy?.routes ?? {};
+  let closing = false;
 
   const app = new Hono();
   app.use("*", async (c, next) => {
@@ -151,8 +154,10 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
     }
 
     const reqSignal = c.req.raw.signal;
-    if (reqSignal.aborted) {
-      return errors.upstreamError("Client disconnected.");
+    if (closing || reqSignal.aborted) {
+      return errors.upstreamError(
+        closing ? "Ebbgate proxy is shutting down." : "Client disconnected.",
+      );
     }
 
     const gated = runGates({
@@ -277,7 +282,16 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
     }
   });
 
-  return { app, providers, keyResolver, aborts };
+  return {
+    app,
+    providers,
+    keyResolver,
+    aborts,
+    close() {
+      closing = true;
+      aborts.abortAll();
+    },
+  };
 }
 
 interface EffectiveTierInput {

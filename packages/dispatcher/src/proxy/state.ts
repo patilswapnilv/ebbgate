@@ -59,6 +59,7 @@ export function listProxyState(db: Db): Array<{ scope: string; state: string; up
 /** Tracks the AbortController of each in-flight upstream request. */
 export class AbortRegistry {
   readonly #controllers = new Map<string, AbortController>();
+  readonly #waiters = new Set<() => void>();
 
   register(id: string, controller: AbortController): void {
     this.#controllers.set(id, controller);
@@ -74,6 +75,30 @@ export class AbortRegistry {
 
   release(id: string): void {
     this.#controllers.delete(id);
+    if (this.#controllers.size === 0 && this.#waiters.size > 0) {
+      for (const resolve of this.#waiters) resolve();
+      this.#waiters.clear();
+    }
+  }
+
+  /**
+   * Resolves once every registered request has settled and released its entry
+   * (or when `timeoutMs` elapses, if provided).
+   */
+  whenSettled(timeoutMs?: number): Promise<void> {
+    if (this.#controllers.size === 0) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let timer: NodeJS.Timeout | undefined;
+      const done = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        this.#waiters.delete(done);
+        resolve();
+      };
+      this.#waiters.add(done);
+      if (timeoutMs !== undefined && timeoutMs >= 0) {
+        timer = setTimeout(done, timeoutMs);
+      }
+    });
   }
 
   get size(): number {
