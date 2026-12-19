@@ -14,7 +14,7 @@ import {
 import type { Db } from "../db/index.js";
 import { evaluateBudgets, recordSpend } from "../services/budgets.js";
 import { errors } from "./errors.js";
-import { estimatePromptTokens, estimateRequestCostUsd } from "./pricing.js";
+import { estimatePromptTokens, estimateRequestCostUsd, isModelPriced } from "./pricing.js";
 import { isLocalProviderUpstream } from "./routing.js";
 import { isProxyPaused } from "./state.js";
 import {
@@ -172,6 +172,27 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
     };
   }
 
+  // A hard cap is meaningless for a hosted model with no price: the estimate and
+  // the settled cost would both be $0, so paid requests could run unbounded.
+  if (
+    location === "hosted" &&
+    !isModelPriced(config.pricing ?? EMPTY_PRICING, provider.id, model) &&
+    hasBudgetCaps(config, project)
+  ) {
+    return {
+      ok: false,
+      response: errors.budgetExceeded(
+        `Hosted model '${provider.id}/${model}' has no configured price; refusing under a budget cap.`,
+      ),
+      outcome: "blocked_budget",
+      blockReason: "budget:unpriced-hosted",
+      provider,
+      model,
+      requestedModel,
+      location,
+    };
+  }
+
   // e. Reserve: an estimated spend row that counts as an in-flight reservation
   // for concurrent requests, replaced by the actual row on settle.
   recordSpend(db, {
@@ -204,6 +225,19 @@ const EMPTY_PRICING = {
   unknownModelUsdPerMTok: null,
   local: { mode: "zero" as const, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
 };
+
+/** True when any global or per-project budget cap applies to this project. */
+function hasBudgetCaps(config: EbbgateConfig, project: string): boolean {
+  const b = config.budgets;
+  const global =
+    b !== undefined &&
+    (b.dailyUsd !== undefined ||
+      b.monthlyUsd !== undefined ||
+      Object.keys(b.perProviderUsd ?? {}).length > 0 ||
+      Object.keys(b.perAgentUsd ?? {}).length > 0);
+  const p = config.proxy?.projects[project];
+  return Boolean(global || p?.dailyUsd !== undefined || p?.monthlyUsd !== undefined);
+}
 
 export interface BudgetCheck {
   blocked: boolean;

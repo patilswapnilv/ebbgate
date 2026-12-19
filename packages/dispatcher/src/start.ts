@@ -11,6 +11,7 @@ import { openDb } from "./db/index.js";
 import { createLogger } from "./logger.js";
 import { createHttpPaperclipClient } from "./paperclip/client.js";
 import { PROXY_HOST, startProxy } from "./proxy/server.js";
+import { createKeyResolver } from "./proxy/keys.js";
 import { listen } from "./serve.js";
 
 /** Create the database's parent directory so SQLite can create the file. */
@@ -80,7 +81,12 @@ export async function startDispatcher(
   let proxyServer: Server | null = null;
   if (config.proxy?.enabled) {
     try {
-      const started = await startProxy({ config, db, logger });
+      const started = await startProxy({
+        config,
+        db,
+        logger,
+        keyResolver: createKeyResolver({ env }),
+      });
       proxyServer = started.server;
       logger.info(
         { host: PROXY_HOST, port: config.proxy.port },

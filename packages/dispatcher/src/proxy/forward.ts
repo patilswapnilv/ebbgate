@@ -321,9 +321,40 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     return errors.upstreamError("Upstream provider tried to redirect the request.");
   }
 
+  if (!upstream.ok) {
+    // Handle every non-2xx here, whether JSON or SSE, so an upstream error frame
+    // containing the provider key can never be relayed. Settle once with zero
+    // usage and relay a sanitized OpenAI-shaped error preserving the status.
+    const raw = await upstream.text().catch(() => "");
+    let parsedError: Record<string, unknown> | null = null;
+    try {
+      const candidate = JSON.parse(raw) as unknown;
+      if (isRecord(candidate)) parsedError = candidate;
+    } catch {
+      /* not JSON: nothing safe to relay */
+    }
+    record({
+      outcome: "upstream_error",
+      status: upstream.status,
+      tokensIn: 0,
+      tokensOut: 0,
+      usageSource: "none",
+      costMicroUsd: 0,
+      localCostMicroUsd: 0,
+      costSource: "unpriced",
+      latencyMs: args.now().getTime() - started,
+      ttfbMs,
+    });
+    return safeUpstreamErrorResponse(upstream.status, parsedError);
+  }
+
   if (args.stream && contentType.includes("text/event-stream") && upstream.body) {
     const tapped = tapUsageStream(upstream.body, clientRequestedUsage);
-    const settleStream = (usage: StreamUsage | null, outcome: ProxyOutcome): void => {
+    const settleStream = (
+      usage: StreamUsage | null,
+      outcome: ProxyOutcome,
+      status: number = upstream.status,
+    ): void => {
       const latencyMs = args.now().getTime() - started;
       if (usage) {
         const cost =
@@ -337,7 +368,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
         warnIfUnpriced(logger, provider.id, model, cost.costSource);
         record({
           outcome,
-          status: upstream.status,
+          status,
           tokensIn: usage.promptTokens,
           tokensOut: usage.completionTokens,
           usageSource: usage.source,
@@ -350,7 +381,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       } else if (!upstream.ok) {
         record({
           outcome,
-          status: upstream.status,
+          status,
           tokensIn: 0,
           tokensOut: 0,
           usageSource: "none",
@@ -373,7 +404,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
         warnIfUnpriced(logger, provider.id, model, cost.costSource);
         record({
           outcome,
-          status: upstream.status,
+          status,
           tokensIn,
           tokensOut,
           usageSource: "estimated",
@@ -391,18 +422,25 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     const normalOutcome: ProxyOutcome = upstream.ok ? "ok" : "upstream_error";
     void tapped.usage.then((usage) => settleStream(usage, normalOutcome));
     const onAbort = (): void => {
-      record({
-        outcome: "client_abort",
-        status: 499,
-        tokensIn: 0,
-        tokensOut: 0,
-        usageSource: "none",
-        costMicroUsd: 0,
-        localCostMicroUsd: 0,
-        costSource: "unpriced",
-        latencyMs: args.now().getTime() - started,
-        ttfbMs,
-      });
+      // Preserve client_abort/499, but settle whatever usage/output was already
+      // observed; only a cancel before any upstream work is a zero-cost path.
+      const captured = tapped.current();
+      if (captured || tapped.byteLength() > 0) {
+        settleStream(captured, "client_abort", 499);
+      } else {
+        record({
+          outcome: "client_abort",
+          status: 499,
+          tokensIn: 0,
+          tokensOut: 0,
+          usageSource: "none",
+          costMicroUsd: 0,
+          localCostMicroUsd: 0,
+          costSource: "unpriced",
+          latencyMs: args.now().getTime() - started,
+          ttfbMs,
+        });
+      }
     };
     args.abort.signal.addEventListener("abort", onAbort, { once: true });
 
@@ -448,22 +486,13 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
 
   const latencyMs = args.now().getTime() - started;
 
-  if (!upstream.ok) {
-    record({
-      outcome: "upstream_error",
-      status: upstream.status,
-      tokensIn: 0,
-      tokensOut: 0,
-      usageSource: "none",
-      costMicroUsd: 0,
-      localCostMicroUsd: 0,
-      costSource: "unpriced",
-      latencyMs,
-      ttfbMs,
-    });
-    const error = errors.upstreamError();
-    return new Response(error.body, { status: upstream.status, headers: error.headers });
-  }
+  // Build the downstream response first: status codes that forbid a body
+  // (204/205) must not make response construction throw after we record `ok`.
+  const noBodyStatus = upstream.status === 204 || upstream.status === 205;
+  const downstream = new Response(noBodyStatus ? null : text, {
+    status: upstream.status,
+    headers: relayHeaders(upstream),
+  });
 
   const usage = parsed ? extractUsage(parsed) : null;
   if (usage) {
@@ -509,7 +538,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     });
   }
 
-  return new Response(text, { status: upstream.status, headers: relayHeaders(upstream) });
+  return downstream;
 }
 
 function extractUsage(parsed: Record<string, unknown>): {
@@ -544,6 +573,31 @@ function relayHeaders(upstream: Response): Headers {
   const type = upstream.headers.get("content-type");
   if (type) headers.set("content-type", type);
   return headers;
+}
+
+/** Only relay opaque error codes, never free text that could echo a key. */
+const SAFE_ERROR_CODE = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * Sanitized OpenAI-shaped error for a non-2xx upstream response. The message is
+ * always proxy-generated; only `type`/`code` are copied, and only when they look
+ * like opaque identifiers, so an error body can never leak the provider key.
+ */
+function safeUpstreamErrorResponse(
+  status: number,
+  parsed: Record<string, unknown> | null,
+): Response {
+  let type = "api_error";
+  let code: string | null = null;
+  const err = parsed && isRecord(parsed.error) ? parsed.error : null;
+  if (err) {
+    if (typeof err.type === "string" && SAFE_ERROR_CODE.test(err.type)) type = err.type;
+    if (typeof err.code === "string" && SAFE_ERROR_CODE.test(err.code)) code = err.code;
+  }
+  return Response.json(
+    { error: { message: "Upstream provider returned an error.", type, code } },
+    { status },
+  );
 }
 
 function warnIfUnpriced(

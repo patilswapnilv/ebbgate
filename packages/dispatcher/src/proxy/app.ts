@@ -178,6 +178,10 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
     aborts.register(runId, abort);
     let settled = false;
 
+    // Send the same per-completion limit the gate reserved against, so the
+    // provider cannot generate more tokens than the reservation covers.
+    normalizeCompletionLimit(body, maxTokens);
+
     try {
       const apiKey = await keyResolver.resolve(gated.provider);
       return await forwardChat({
@@ -292,6 +296,21 @@ function pickMaxTokens(body: Record<string, unknown>): unknown {
     return maxCompletion;
   }
   return body.max_tokens;
+}
+
+/**
+ * Write the normalized per-completion limit into the outbound body so the
+ * provider enforces the same bound the budget gate reserved. Preserves the
+ * provider-compatible field (`max_completion_tokens` when the client used it)
+ * and `max_completion_tokens` precedence over `max_tokens`.
+ */
+function normalizeCompletionLimit(body: Record<string, unknown>, maxTokens: number): void {
+  const maxCompletion = body.max_completion_tokens;
+  if (typeof maxCompletion === "number" && Number.isFinite(maxCompletion) && maxCompletion > 0) {
+    body.max_completion_tokens = maxTokens;
+    return;
+  }
+  body.max_tokens = maxTokens;
 }
 
 function recordBlock(

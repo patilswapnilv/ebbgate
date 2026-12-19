@@ -61,6 +61,14 @@ export function estimateRequestCostUsd(
   return 0;
 }
 
+/** True when a hosted model has a table entry or a fallback unknown-model price. */
+export function isModelPriced(pricing: PricingConfig, providerId: string, model: string): boolean {
+  return (
+    pricing.models[`${providerId}/${model}`] !== undefined ||
+    pricing.unknownModelUsdPerMTok !== null
+  );
+}
+
 export interface HostedCost {
   costMicroUsd: number;
   costSource: CostSource;
