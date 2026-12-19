@@ -4,7 +4,7 @@
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -49,7 +49,7 @@ describe("proxy: graceful shutdown settles in-flight requests before closing SQL
     for (const cleanup of cleanups.splice(0)) await cleanup();
   });
 
-  async function startFixture(upstreamHandler: Parameters<typeof createServer>[0]) {
+  async function startFixture(upstreamHandler: RequestListener) {
     const upstream: Server = createServer(upstreamHandler);
     await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", () => resolve()));
     const upstreamPort = (upstream.address() as { port: number }).port;
