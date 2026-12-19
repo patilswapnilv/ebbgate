@@ -193,10 +193,13 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
   const location: "local" | "hosted" = provider.location === "local" ? "local" : "hosted";
   const started = args.now().getTime();
   let settled = false;
+  let cleanupAbort: (() => void) | null = null;
 
   const record = (fields: SettleFields): void => {
     if (settled) return;
     settled = true;
+    cleanupAbort?.();
+    cleanupAbort = null;
     settleProxyRun(
       {
         db: args.db,
@@ -269,6 +272,22 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
 
   const timeout = AbortSignal.timeout(config.proxy?.upstreamTimeoutMs ?? 600_000);
   const signal = AbortSignal.any([args.abort.signal, timeout]);
+
+  if (args.abort.signal.aborted) {
+    record({
+      outcome: "client_abort",
+      status: 499,
+      tokensIn: 0,
+      tokensOut: 0,
+      usageSource: "none",
+      costMicroUsd: 0,
+      localCostMicroUsd: 0,
+      costSource: "unpriced",
+      latencyMs: args.now().getTime() - started,
+      ttfbMs: null,
+    });
+    return errors.upstreamError("Client disconnected.");
+  }
 
   let upstream: Response;
   try {
@@ -442,7 +461,13 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
         });
       }
     };
+    if (args.abort.signal.aborted) {
+      void upstream.body.cancel().catch(() => {});
+      onAbort();
+      return errors.upstreamError("Client disconnected.");
+    }
     args.abort.signal.addEventListener("abort", onAbort, { once: true });
+    cleanupAbort = () => args.abort.signal.removeEventListener("abort", onAbort);
 
     const outStream = abortOnCancel(
       tapped.stream,
@@ -456,10 +481,34 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
   }
 
   // Non-streaming (or an upstream that ignored stream: true).
-  let text: string;
-  try {
-    text = await upstream.text();
-  } catch {
+  const bodyRead = await readResponseText(upstream, signal);
+  if (args.abort.signal.aborted) {
+    const latencyMs = args.now().getTime() - started;
+    const tokensIn = estimateTokensFromBytes(args.requestBytes);
+    const tokensOut = estimateTokensFromBytes(bodyRead.bytesRead);
+    const cost =
+      location === "hosted"
+        ? hostedCost(pricing, provider.id, model, {
+            promptTokens: tokensIn,
+            completionTokens: tokensOut,
+          })
+        : { costMicroUsd: 0, costSource: "local" as const };
+    warnIfUnpriced(logger, provider.id, model, cost.costSource);
+    record({
+      outcome: "client_abort",
+      status: 499,
+      tokensIn,
+      tokensOut,
+      usageSource: "estimated",
+      costMicroUsd: cost.costMicroUsd,
+      localCostMicroUsd: location === "local" ? localCostMicroUsd(pricing, latencyMs) : 0,
+      costSource: cost.costSource,
+      latencyMs,
+      ttfbMs,
+    });
+    return errors.upstreamError("Client disconnected.");
+  }
+  if (!bodyRead.ok) {
     record({
       outcome: "upstream_error",
       status: 502,
@@ -474,6 +523,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     });
     return errors.upstreamError("Upstream provider response could not be read.");
   }
+  const text = bodyRead.text;
   let parsed: Record<string, unknown> | null = null;
   try {
     const candidate = JSON.parse(text) as unknown;
@@ -539,6 +589,40 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
   }
 
   return downstream;
+}
+
+async function readResponseText(
+  response: Response,
+  signal: AbortSignal,
+): Promise<{ ok: boolean; text: string; bytesRead: number }> {
+  const body = response.body;
+  if (!body) return { ok: !signal.aborted, text: "", bytesRead: 0 };
+  if (signal.aborted) {
+    void body.cancel().catch(() => {});
+    return { ok: false, text: "", bytesRead: 0 };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytesRead = 0;
+  const onAbort = (): void => {
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (signal.aborted) return { ok: false, text: "", bytesRead };
+      if (done) break;
+      if (!value) continue;
+      bytesRead += value.byteLength;
+      chunks.push(value);
+    }
+    return { ok: true, text: Buffer.concat(chunks).toString("utf8"), bytesRead };
+  } catch {
+    return { ok: false, text: "", bytesRead };
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 function extractUsage(parsed: Record<string, unknown>): {

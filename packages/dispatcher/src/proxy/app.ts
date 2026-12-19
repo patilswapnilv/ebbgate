@@ -150,6 +150,11 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
       return errors.invalidRequest("'n' must be a positive integer with a safe total token limit.");
     }
 
+    const reqSignal = c.req.raw.signal;
+    if (reqSignal.aborted) {
+      return errors.upstreamError("Client disconnected.");
+    }
+
     const gated = runGates({
       requestedModel: model,
       tier,
@@ -175,15 +180,70 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
     }
 
     const abort = new AbortController();
+    const onReqAbort = (): void => {
+      abort.abort();
+    };
+    const detachReqAbort = (): void => {
+      reqSignal.removeEventListener("abort", onReqAbort);
+    };
+    if (reqSignal.aborted) {
+      abort.abort();
+    } else {
+      reqSignal.addEventListener("abort", onReqAbort, { once: true });
+    }
     aborts.register(runId, abort);
     let settled = false;
+    const onSettled = (): void => {
+      settled = true;
+      detachReqAbort();
+      aborts.release(runId);
+    };
+    const settleEarly = (outcome: "client_abort" | "upstream_error", status: number): void => {
+      if (!settled) {
+        settled = true;
+        detachReqAbort();
+        settleProxyRun(
+          {
+            db: opts.db,
+            now,
+            provider: gated.provider,
+            model: gated.model,
+            requestedModel: gated.requestedModel,
+            tier,
+            project: identified.caller.project,
+            runId,
+            stream,
+            reroutedLocal: gated.reroutedLocal,
+          },
+          {
+            outcome,
+            status,
+            tokensIn: 0,
+            tokensOut: 0,
+            usageSource: "none",
+            costMicroUsd: 0,
+            localCostMicroUsd: 0,
+            costSource: "unpriced",
+            latencyMs: null,
+            ttfbMs: null,
+          },
+        );
+      } else {
+        detachReqAbort();
+      }
+      aborts.release(runId);
+    };
 
     // Send the same per-completion limit the gate reserved against, so the
     // provider cannot generate more tokens than the reservation covers.
     normalizeCompletionLimit(body, maxTokens);
 
     try {
-      const apiKey = await keyResolver.resolve(gated.provider);
+      const apiKey = await raceWithAbort(keyResolver.resolve(gated.provider), abort.signal);
+      if (abort.signal.aborted) {
+        settleEarly("client_abort", 499);
+        return errors.upstreamError("Client disconnected.");
+      }
       return await forwardChat({
         provider: gated.provider,
         model: gated.model,
@@ -203,44 +263,16 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
         abort,
         reroutedLocal: gated.reroutedLocal,
         clientAuthorization: c.req.header("authorization") ?? null,
-        onSettled: () => {
-          settled = true;
-          aborts.release(runId);
-        },
+        onSettled,
       });
     } catch {
       // Key resolution or forwarding failed before settling: settle the
       // reservation (actual 0) so it cannot leak against the caps.
-      if (!settled) {
-        settled = true;
-        settleProxyRun(
-          {
-            db: opts.db,
-            now,
-            provider: gated.provider,
-            model: gated.model,
-            requestedModel: gated.requestedModel,
-            tier,
-            project: identified.caller.project,
-            runId,
-            stream,
-            reroutedLocal: gated.reroutedLocal,
-          },
-          {
-            outcome: "upstream_error",
-            status: 502,
-            tokensIn: 0,
-            tokensOut: 0,
-            usageSource: "none",
-            costMicroUsd: 0,
-            localCostMicroUsd: 0,
-            costSource: "unpriced",
-            latencyMs: null,
-            ttfbMs: null,
-          },
-        );
+      if (abort.signal.aborted) {
+        settleEarly("client_abort", 499);
+        return errors.upstreamError("Client disconnected.");
       }
-      aborts.release(runId);
+      settleEarly("upstream_error", 502);
       return errors.upstreamError("Ebbgate could not forward the request.");
     }
   });
@@ -311,6 +343,28 @@ function normalizeCompletionLimit(body: Record<string, unknown>, maxTokens: numb
     return;
   }
   body.max_tokens = maxTokens;
+}
+
+async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) {
+    void promise.catch(() => {});
+    return null;
+  }
+  let onAbort: (() => void) | null = null;
+  const aborted = new Promise<null>((resolve) => {
+    onAbort = () => resolve(null);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    const result = await Promise.race([promise, aborted]);
+    if (signal.aborted) {
+      void promise.catch(() => {});
+      return null;
+    }
+    return result;
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
 }
 
 function recordBlock(
