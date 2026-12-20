@@ -149,13 +149,13 @@ the read routes; a `control` token also grants `read`. Missing/unknown token →
 (`proxy.clients`) never authorize these routes, and the routes are not exposed
 on the proxy listener. Errors use the dispatcher shape `{"error": "<message>"}`.
 
-| Method | Path               | Scope   | Purpose                                    |
-| ------ | ------------------ | ------- | ------------------------------------------ |
-| GET    | `/api/proxy/spend` | read    | Spend + budget-pace summary                |
-| GET    | `/api/proxy/events`| read    | Live SSE stream of proxy events + alerts   |
-| POST   | `/api/proxy/stop`  | control | Pause (and optionally abort in-flight)     |
-| POST   | `/api/proxy/pause` | control | Alias of `stop`, `mode` forced to `pause`  |
-| POST   | `/api/proxy/resume`| control | Clear pause/stop for a scope               |
+| Method | Path                | Scope   | Purpose                                   |
+| ------ | ------------------- | ------- | ----------------------------------------- |
+| GET    | `/api/proxy/spend`  | read    | Spend + budget-pace summary               |
+| GET    | `/api/proxy/events` | read    | Live SSE stream of proxy events + alerts  |
+| POST   | `/api/proxy/stop`   | control | Pause (and optionally abort in-flight)    |
+| POST   | `/api/proxy/pause`  | control | Alias of `stop`, `mode` forced to `pause` |
+| POST   | `/api/proxy/resume` | control | Clear pause/stop for a scope              |
 
 When the proxy is disabled these routes still work: reads return data with
 `proxy.enabled: false`, stop/resume still persist state in `proxy_state` (it
@@ -174,18 +174,79 @@ Optional query parameters: `project` (must match the project-name regex, else
   "generatedAt": "2026-12-20T10:00:00.000Z",
   "proxy": { "enabled": true, "port": 8791, "paused": false, "pausedScopes": [], "inFlight": 0 },
   "filter": { "project": null, "since": null },
-  "today": { "requests": 12, "ok": 10, "blocked": 1, "errors": 1, "tokensIn": 4200, "tokensOut": 1800, "costUsd": 0.0123, "localCostUsd": 0 },
-  "month": { "requests": 240, "ok": 230, "blocked": 6, "errors": 4, "tokensIn": 90000, "tokensOut": 40000, "costUsd": 0.41, "localCostUsd": 0 },
+  "today": {
+    "requests": 12,
+    "ok": 10,
+    "blocked": 1,
+    "errors": 1,
+    "tokensIn": 4200,
+    "tokensOut": 1800,
+    "costUsd": 0.0123,
+    "localCostUsd": 0
+  },
+  "month": {
+    "requests": 240,
+    "ok": 230,
+    "blocked": 6,
+    "errors": 4,
+    "tokensIn": 90000,
+    "tokensOut": 40000,
+    "costUsd": 0.41,
+    "localCostUsd": 0
+  },
   "since": null,
   "pace": {
-    "daily":   { "spentUsd": 0.0123, "capUsd": 2, "ratio": 0.00615, "elapsedFraction": 0.4167, "projectedUsd": 0.0295, "status": "on_track" },
-    "monthly": { "spentUsd": 0.41, "capUsd": 20, "ratio": 0.0205, "elapsedFraction": 0.63, "projectedUsd": 0.65, "status": "on_track" }
+    "daily": {
+      "spentUsd": 0.0123,
+      "capUsd": 2,
+      "ratio": 0.00615,
+      "elapsedFraction": 0.4167,
+      "projectedUsd": 0.0295,
+      "status": "on_track"
+    },
+    "monthly": {
+      "spentUsd": 0.41,
+      "capUsd": 20,
+      "ratio": 0.0205,
+      "elapsedFraction": 0.63,
+      "projectedUsd": 0.65,
+      "status": "on_track"
+    }
   },
-  "projects": [ { "project": "agentbar", "todayUsd": 0.01, "monthUsd": 0.3, "dailyCapUsd": 2, "monthlyCapUsd": 20, "requestsToday": 10, "paused": false } ],
-  "byProvider": [ { "provider": "openai", "location": "hosted", "requests": 8, "costUsd": 0.0123 } ],
-  "byModel": [ { "provider": "openai", "model": "gpt-4o-mini", "requests": 8, "tokensIn": 3000, "tokensOut": 1200, "costUsd": 0.0123 } ],
-  "byLocation": { "local": { "requests": 4, "costUsd": 0 }, "hosted": { "requests": 8, "costUsd": 0.0123 } },
-  "budgets": { "daily": {}, "monthly": {}, "warnAt": 0.8, "applyToLocal": false, "providers": [], "agents": [] },
+  "projects": [
+    {
+      "project": "agentbar",
+      "todayUsd": 0.01,
+      "monthUsd": 0.3,
+      "dailyCapUsd": 2,
+      "monthlyCapUsd": 20,
+      "requestsToday": 10,
+      "paused": false
+    }
+  ],
+  "byProvider": [{ "provider": "openai", "location": "hosted", "requests": 8, "costUsd": 0.0123 }],
+  "byModel": [
+    {
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "requests": 8,
+      "tokensIn": 3000,
+      "tokensOut": 1200,
+      "costUsd": 0.0123
+    }
+  ],
+  "byLocation": {
+    "local": { "requests": 4, "costUsd": 0 },
+    "hosted": { "requests": 8, "costUsd": 0.0123 }
+  },
+  "budgets": {
+    "daily": {},
+    "monthly": {},
+    "warnAt": 0.8,
+    "applyToLocal": false,
+    "providers": [],
+    "agents": []
+  },
   "recent": []
 }
 ```
@@ -219,12 +280,12 @@ proxy event types (unknown names → `400`). Replayed ids keep their original id
 
 ### New event types
 
-| type | data |
-| --- | --- |
-| `proxy.request.started` | `{ requestId, project, tier, provider, model, requestedModel, location, stream, reroutedLocal }` |
+| type                      | data                                                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `proxy.request.started`   | `{ requestId, project, tier, provider, model, requestedModel, location, stream, reroutedLocal }`                                                                           |
 | `proxy.request.completed` | `{ requestId, project, tier, provider, model, location, stream, outcome, status, tokensIn, tokensOut, costUsd, localCostUsd, costSource, usageSource, latencyMs, ttfbMs }` |
-| `proxy.request.blocked` | `{ requestId, project, tier, provider, model, requestedModel, location, reason, status }` |
-| `proxy.state.changed` | `{ scope, state, mode, abortedInFlight }` |
+| `proxy.request.blocked`   | `{ requestId, project, tier, provider, model, requestedModel, location, reason, status }`                                                                                  |
+| `proxy.state.changed`     | `{ scope, state, mode, abortedInFlight }`                                                                                                                                  |
 
 `requestId` is the `proxy:<uuid>` run id; `outcome` is `ok`/`upstream_error`/
 `client_abort`; `reason` is `budget`/`paused`/`privacy`/`unknown_model`. A request
@@ -254,7 +315,16 @@ same and also aborts in-flight upstream requests in that scope through the
 with `setProxyState()`, so it survives restarts. Response `200`:
 
 ```json
-{ "ok": true, "scope": "all", "mode": "abort", "state": "paused", "abortedInFlight": 2, "changed": true, "updatedAt": "2026-12-20T10:00:00.000Z", "proxy": { "enabled": true, "paused": true, "pausedScopes": ["all"] } }
+{
+  "ok": true,
+  "scope": "all",
+  "mode": "abort",
+  "state": "paused",
+  "abortedInFlight": 2,
+  "changed": true,
+  "updatedAt": "2026-12-20T10:00:00.000Z",
+  "proxy": { "enabled": true, "paused": true, "pausedScopes": ["all"] }
+}
 ```
 
 `changed` is false when the scope was already paused and nothing was aborted. A
