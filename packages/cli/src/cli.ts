@@ -9,6 +9,7 @@ import { runDoctorCommand } from "./doctor.js";
 import { runDecisions, runStatusCommand, runWhy } from "./explain.js";
 import { runInit } from "./init.js";
 import { runProbeCommand } from "./probe.js";
+import { runBudgetCommand, runProxyCommand } from "./proxy.js";
 import { runServeCommand } from "./serve.js";
 import { runSwiftBarCommand } from "./swiftbar.js";
 import { runTaskCommand } from "./task.js";
@@ -99,6 +100,16 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  if (cmd === "proxy") {
+    process.exitCode = await runProxyCommand(argv.slice(1));
+    return;
+  }
+
+  if (cmd === "budget") {
+    process.exitCode = await runBudgetCommand(argv.slice(1));
+    return;
+  }
+
   if (cmd === "demo") {
     await runDemoCommand(argv.slice(1));
     return;
@@ -179,6 +190,11 @@ Usage:
   ebbgate why <taskId> [--json]  every routing decision for a task, outcome, and why
   ebbgate decisions [--task ID] [--agent ID] [--kind route|admission] [--limit N] [--json]
                                  the decision audit log, newest first
+  ebbgate proxy [status|spend|events|pause|stop|resume] [--project NAME] [--abort] [--json]
+                                 inspect and steer the localhost proxy via the dispatcher
+                                 control plane (spend, live events, pause/stop/resume);
+                                 secret from ./.env like serve
+  ebbgate budget [--json]        daily/monthly spend vs caps, warnAt, per-provider/agent
   ebbgate runner
 `);
     return;
