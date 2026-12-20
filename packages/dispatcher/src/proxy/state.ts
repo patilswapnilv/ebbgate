@@ -58,24 +58,49 @@ export function listProxyState(db: Db): Array<{ scope: string; state: string; up
 
 /** Tracks the AbortController of each in-flight upstream request. */
 export class AbortRegistry {
-  readonly #controllers = new Map<string, AbortController>();
+  readonly #entries = new Map<string, { controller: AbortController; project: string }>();
   readonly #waiters = new Set<() => void>();
 
-  register(id: string, controller: AbortController): void {
-    this.#controllers.set(id, controller);
+  register(id: string, controller: AbortController, project = "default"): void {
+    this.#entries.set(id, { controller, project });
   }
 
   abort(id: string): void {
-    this.#controllers.get(id)?.abort();
+    this.#entries.get(id)?.controller.abort();
   }
 
-  abortAll(): void {
-    for (const controller of this.#controllers.values()) controller.abort();
+  /** Aborts every in-flight request; returns how many were aborted. */
+  abortAll(): number {
+    let n = 0;
+    for (const entry of this.#entries.values()) {
+      entry.controller.abort();
+      n += 1;
+    }
+    return n;
+  }
+
+  /** Aborts every in-flight request for one project; returns how many were aborted. */
+  abortProject(project: string): number {
+    let n = 0;
+    for (const entry of this.#entries.values()) {
+      if (entry.project !== project) continue;
+      entry.controller.abort();
+      n += 1;
+    }
+    return n;
+  }
+
+  /** Number of in-flight requests, optionally for one project. */
+  count(project?: string): number {
+    if (project === undefined) return this.#entries.size;
+    let n = 0;
+    for (const entry of this.#entries.values()) if (entry.project === project) n += 1;
+    return n;
   }
 
   release(id: string): void {
-    this.#controllers.delete(id);
-    if (this.#controllers.size === 0 && this.#waiters.size > 0) {
+    this.#entries.delete(id);
+    if (this.#entries.size === 0 && this.#waiters.size > 0) {
       for (const resolve of this.#waiters) resolve();
       this.#waiters.clear();
     }
@@ -86,7 +111,7 @@ export class AbortRegistry {
    * (or when `timeoutMs` elapses, if provided).
    */
   whenSettled(timeoutMs?: number): Promise<void> {
-    if (this.#controllers.size === 0) return Promise.resolve();
+    if (this.#entries.size === 0) return Promise.resolve();
     return new Promise<void>((resolve) => {
       let timer: NodeJS.Timeout | undefined;
       const done = (): void => {
@@ -102,6 +127,6 @@ export class AbortRegistry {
   }
 
   get size(): number {
-    return this.#controllers.size;
+    return this.#entries.size;
   }
 }

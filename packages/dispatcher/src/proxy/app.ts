@@ -18,8 +18,10 @@ import {
 import { Hono } from "hono";
 import type { Db } from "../db/index.js";
 import type { Logger } from "../logger.js";
+import type { EventBus } from "../services/events.js";
 import { identifyCaller } from "./auth.js";
 import { errors } from "./errors.js";
+import { emitProxyRequestBlocked, emitProxyRequestStarted } from "./events.js";
 import { forwardChat, settleProxyRun } from "./forward.js";
 import { type GateBlock, runGates } from "./gate.js";
 import { createKeyResolver, type KeyResolver } from "./keys.js";
@@ -39,6 +41,10 @@ export interface ProxyOptions {
   now?: () => Date;
   keyResolver?: KeyResolver;
   providers?: readonly ResolvedProvider[];
+  /** Shared in-flight abort registry (the dispatcher control plane also uses it). */
+  aborts?: AbortRegistry;
+  /** Shared event bus so proxy events join the dispatcher SSE stream. */
+  events?: EventBus | undefined;
 }
 
 export interface ProxyAppHandle {
@@ -56,7 +62,8 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
   const fetchFn = opts.fetch ?? fetch;
   const providers = opts.providers ?? resolveProviders(opts.config);
   const keyResolver = opts.keyResolver ?? createKeyResolver();
-  const aborts = new AbortRegistry();
+  const aborts = opts.aborts ?? new AbortRegistry();
+  const events = opts.events;
   const routes = opts.config.proxy?.routes ?? {};
   let closing = false;
 
@@ -175,11 +182,14 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
 
     if (!gated.ok) {
       recordBlock(opts.db, gated, {
+        id: runId,
         project: identified.caller.project,
         tier,
         stream,
         requestedModel: model,
         createdAt: now().toISOString(),
+        events,
+        logger,
       });
       return gated.response;
     }
@@ -196,7 +206,22 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
     } else {
       reqSignal.addEventListener("abort", onReqAbort, { once: true });
     }
-    aborts.register(runId, abort);
+    aborts.register(runId, abort, identified.caller.project);
+    emitProxyRequestStarted(
+      events,
+      {
+        requestId: runId,
+        project: identified.caller.project,
+        tier,
+        provider: gated.provider.id,
+        model: gated.model,
+        requestedModel: gated.requestedModel,
+        location: gated.location,
+        stream,
+        reroutedLocal: gated.reroutedLocal,
+      },
+      logger,
+    );
     let settled = false;
     const onSettled = (): void => {
       settled = true;
@@ -219,6 +244,8 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
             runId,
             stream,
             reroutedLocal: gated.reroutedLocal,
+            events,
+            logger,
           },
           {
             outcome,
@@ -269,6 +296,7 @@ export function createProxyApp(opts: ProxyOptions): ProxyAppHandle {
         reroutedLocal: gated.reroutedLocal,
         clientAuthorization: c.req.header("authorization") ?? null,
         onSettled,
+        events,
       });
     } catch {
       // Key resolution or forwarding failed before settling: settle the
@@ -409,17 +437,30 @@ async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promi
 function recordBlock(
   db: Db,
   block: GateBlock,
-  meta: { project: string; tier: Tier; stream: boolean; requestedModel: string; createdAt: string },
+  meta: {
+    id: string;
+    project: string;
+    tier: Tier;
+    stream: boolean;
+    requestedModel: string;
+    createdAt: string;
+    events?: EventBus | undefined;
+    logger?: Logger | undefined;
+  },
 ): void {
   if (!block.outcome) return;
+  const provider = block.provider?.id ?? "unknown";
+  const model = block.model ?? meta.requestedModel;
+  const requestedModel = block.requestedModel ?? meta.requestedModel;
+  const location = block.location ?? "hosted";
   insertProxyRequest(db, {
-    id: `proxy:${randomUUID()}`,
+    id: meta.id,
     project: meta.project,
     tier: meta.tier,
-    provider: block.provider?.id ?? "unknown",
-    model: block.model ?? meta.requestedModel,
-    requestedModel: block.requestedModel ?? meta.requestedModel,
-    location: block.location ?? "hosted",
+    provider,
+    model,
+    requestedModel,
+    location,
     stream: meta.stream,
     status: block.response.status,
     outcome: block.outcome,
@@ -435,4 +476,29 @@ function recordBlock(
     ttfbMs: null,
     createdAt: meta.createdAt,
   });
+  const reason =
+    block.outcome === "blocked_budget"
+      ? "budget"
+      : block.outcome === "blocked_paused"
+        ? "paused"
+        : block.outcome === "blocked_privacy"
+          ? "privacy"
+          : null;
+  if (reason) {
+    emitProxyRequestBlocked(
+      meta.events,
+      {
+        requestId: meta.id,
+        project: meta.project,
+        tier: meta.tier,
+        provider,
+        model,
+        requestedModel,
+        location,
+        reason,
+        status: block.response.status,
+      },
+      meta.logger,
+    );
+  }
 }

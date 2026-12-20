@@ -27,6 +27,10 @@ export const EVENT_TYPES = [
   "daemon.heartbeat",
   "hardware.updated",
   "providers.updated",
+  "proxy.request.started",
+  "proxy.request.completed",
+  "proxy.request.blocked",
+  "proxy.state.changed",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -206,6 +210,70 @@ const providersUpdatedDataSchema = z
   })
   .strict();
 
+/** Local inbound proxy traffic vs. hosted upstream (`proxy.request.*` events). */
+const proxyLocationSchema = z.enum(["local", "hosted"]);
+
+const proxyRequestStartedDataSchema = z
+  .object({
+    /** `proxy:<uuid>` run id. */
+    requestId: z.string().min(1),
+    project: z.string().min(1),
+    tier: tierSchema,
+    provider: z.string().min(1),
+    model: z.string().min(1),
+    requestedModel: z.string().min(1),
+    location: proxyLocationSchema,
+    stream: z.boolean(),
+    reroutedLocal: z.boolean(),
+  })
+  .strict();
+
+const proxyRequestCompletedDataSchema = z
+  .object({
+    requestId: z.string().min(1),
+    project: z.string().min(1),
+    tier: tierSchema,
+    provider: z.string().min(1),
+    model: z.string().min(1),
+    location: proxyLocationSchema,
+    stream: z.boolean(),
+    outcome: z.enum(["ok", "upstream_error", "client_abort"]),
+    status: z.number().int().nullable(),
+    tokensIn: z.number().int().nonnegative(),
+    tokensOut: z.number().int().nonnegative(),
+    costUsd: z.number().nonnegative(),
+    localCostUsd: z.number().nonnegative(),
+    costSource: z.string().min(1),
+    usageSource: z.string().min(1),
+    latencyMs: z.number().int().nonnegative().nullable(),
+    ttfbMs: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
+const proxyRequestBlockedDataSchema = z
+  .object({
+    requestId: z.string().min(1),
+    project: z.string().min(1),
+    tier: tierSchema,
+    provider: z.string().min(1),
+    model: z.string().min(1),
+    requestedModel: z.string().min(1),
+    location: proxyLocationSchema,
+    reason: z.enum(["budget", "paused", "privacy", "unknown_model"]),
+    status: z.number().int(),
+  })
+  .strict();
+
+const proxyStateChangedDataSchema = z
+  .object({
+    /** `all` or `project:<name>`. */
+    scope: z.string().min(1),
+    state: z.enum(["paused", "running"]),
+    mode: z.enum(["pause", "abort", "resume"]),
+    abortedInFlight: z.number().int().nonnegative(),
+  })
+  .strict();
+
 const eventBase = z.object({
   schemaVersion: z.literal(EVENT_SCHEMA_VERSION),
   /** Monotonic stream id (decimal string). Used as SSE `id` / `Last-Event-ID`. */
@@ -227,6 +295,19 @@ export const ebbgateEventSchema = z.discriminatedUnion("type", [
   eventBase.extend({ type: z.literal("daemon.heartbeat"), data: daemonHeartbeatDataSchema }),
   eventBase.extend({ type: z.literal("hardware.updated"), data: hardwareUpdatedDataSchema }),
   eventBase.extend({ type: z.literal("providers.updated"), data: providersUpdatedDataSchema }),
+  eventBase.extend({
+    type: z.literal("proxy.request.started"),
+    data: proxyRequestStartedDataSchema,
+  }),
+  eventBase.extend({
+    type: z.literal("proxy.request.completed"),
+    data: proxyRequestCompletedDataSchema,
+  }),
+  eventBase.extend({
+    type: z.literal("proxy.request.blocked"),
+    data: proxyRequestBlockedDataSchema,
+  }),
+  eventBase.extend({ type: z.literal("proxy.state.changed"), data: proxyStateChangedDataSchema }),
 ]);
 
 export type EbbgateEventV1 = z.infer<typeof ebbgateEventSchema>;
@@ -243,9 +324,20 @@ export type PresenceChangedEvent = Extract<EbbgateEventV1, { type: "presence.cha
 export type DaemonHeartbeatEvent = Extract<EbbgateEventV1, { type: "daemon.heartbeat" }>;
 export type HardwareUpdatedEvent = Extract<EbbgateEventV1, { type: "hardware.updated" }>;
 export type ProvidersUpdatedEvent = Extract<EbbgateEventV1, { type: "providers.updated" }>;
+export type ProxyRequestStartedEvent = Extract<EbbgateEventV1, { type: "proxy.request.started" }>;
+export type ProxyRequestCompletedEvent = Extract<
+  EbbgateEventV1,
+  { type: "proxy.request.completed" }
+>;
+export type ProxyRequestBlockedEvent = Extract<EbbgateEventV1, { type: "proxy.request.blocked" }>;
+export type ProxyStateChangedEvent = Extract<EbbgateEventV1, { type: "proxy.state.changed" }>;
 export type RoutingDecisionData = z.infer<typeof routingDecisionDataSchema>;
 export type BudgetAlertData = z.infer<typeof budgetAlertDataSchema>;
 export type RunStopData = z.infer<typeof runStopDataSchema>;
+export type ProxyRequestStartedData = z.infer<typeof proxyRequestStartedDataSchema>;
+export type ProxyRequestCompletedData = z.infer<typeof proxyRequestCompletedDataSchema>;
+export type ProxyRequestBlockedData = z.infer<typeof proxyRequestBlockedDataSchema>;
+export type ProxyStateChangedData = z.infer<typeof proxyStateChangedDataSchema>;
 
 /** Parse and validate a v1 event. Throws `ZodError` on failure. */
 export function parseEbbgateEvent(raw: unknown): EbbgateEventV1 {

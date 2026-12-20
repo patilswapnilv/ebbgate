@@ -9,7 +9,9 @@ import { DEFAULT_PROVIDER_BASE_URLS } from "@ebbgate/core";
 import type { Db } from "../db/index.js";
 import type { Logger } from "../logger.js";
 import { recordSpend } from "../services/budgets.js";
+import type { EventBus } from "../services/events.js";
 import { errors } from "./errors.js";
+import { emitProxyRequestCompleted } from "./events.js";
 import {
   estimateTokensFromBytes,
   hostedCost,
@@ -56,6 +58,8 @@ export interface ForwardArgs {
   clientAuthorization?: string | null;
   /** Called once when the request is settled (release the abort registration). */
   onSettled?: () => void;
+  /** Shared event bus; set by the proxy app so completions emit events. */
+  events?: EventBus | undefined;
 }
 
 /**
@@ -143,6 +147,9 @@ export interface SettleRunArgs {
   stream: boolean;
   reroutedLocal: boolean;
   onSettled?: (() => void) | undefined;
+  /** Shared event bus; a settled request emits exactly one completed event. */
+  events?: EventBus | undefined;
+  logger?: Logger | undefined;
 }
 
 /**
@@ -187,6 +194,35 @@ export function settleProxyRun(a: SettleRunArgs, fields: SettleFields): void {
     ttfbMs: fields.ttfbMs,
     createdAt,
   });
+  const completedOutcome =
+    fields.outcome === "ok" ||
+    fields.outcome === "upstream_error" ||
+    fields.outcome === "client_abort"
+      ? fields.outcome
+      : "upstream_error";
+  emitProxyRequestCompleted(
+    a.events,
+    {
+      requestId: a.runId,
+      project: a.project,
+      tier: a.tier,
+      provider: a.provider.id,
+      model: a.model,
+      location,
+      stream: a.stream,
+      outcome: completedOutcome,
+      status: fields.status,
+      tokensIn: fields.tokensIn,
+      tokensOut: fields.tokensOut,
+      costUsd: fields.costMicroUsd / MICRO_USD,
+      localCostUsd: fields.localCostMicroUsd / MICRO_USD,
+      costSource: fields.costSource,
+      usageSource: fields.usageSource,
+      latencyMs: fields.latencyMs,
+      ttfbMs: fields.ttfbMs,
+    },
+    a.logger,
+  );
   a.onSettled?.();
 }
 
@@ -216,6 +252,8 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
         stream: args.stream,
         reroutedLocal: args.reroutedLocal,
         onSettled: args.onSettled,
+        events: args.events,
+        logger,
       },
       fields,
     );

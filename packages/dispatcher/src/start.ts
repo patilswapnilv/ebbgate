@@ -58,7 +58,7 @@ export async function startDispatcher(
     logger.warn({ reason: paperclip.unavailable }, "running without a Paperclip API key");
   }
 
-  const { app, tick, presence } = createApp({ config, db, paperclip, logger });
+  const { app, tick, presence, proxyRuntime } = createApp({ config, db, paperclip, logger });
 
   // Close out runs a previous process left in flight, then replay every
   // interruption it did not finish recovering. Must finish before we listen.
@@ -88,9 +88,11 @@ export async function startDispatcher(
         db,
         logger,
         keyResolver: createKeyResolver({ env }),
+        events: proxyRuntime.events,
       });
       proxyServer = started.server;
       proxyHandle = started.handle;
+      proxyRuntime.aborts = started.handle.aborts;
       logger.info(
         { host: PROXY_HOST, port: config.proxy.port },
         "ebbgate proxy listening (OpenAI-compatible)",
@@ -141,6 +143,7 @@ export async function startDispatcher(
         proxyHandle?.close();
         proxyServer.closeAllConnections();
         await proxyHandle?.aborts.whenSettled(5_000);
+        proxyRuntime.aborts = null;
       }
       db.close();
       logger.info("ebbgate dispatcher stopped");
