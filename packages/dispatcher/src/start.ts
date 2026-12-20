@@ -10,6 +10,9 @@ import { createApp } from "./app.js";
 import { openDb } from "./db/index.js";
 import { createLogger } from "./logger.js";
 import { createHttpPaperclipClient } from "./paperclip/client.js";
+import type { ProxyAppHandle } from "./proxy/app.js";
+import { createKeyResolver } from "./proxy/keys.js";
+import { PROXY_HOST, startProxy } from "./proxy/server.js";
 import { listen } from "./serve.js";
 
 /** Create the database's parent directory so SQLite can create the file. */
@@ -75,6 +78,30 @@ export async function startDispatcher(
   });
   server.on("close", () => clearInterval(ticker));
 
+  // Optional localhost OpenAI-compatible proxy. Always loopback-only.
+  let proxyServer: Server | null = null;
+  let proxyHandle: ProxyAppHandle | null = null;
+  if (config.proxy?.enabled) {
+    try {
+      const started = await startProxy({
+        config,
+        db,
+        logger,
+        keyResolver: createKeyResolver({ env }),
+      });
+      proxyServer = started.server;
+      proxyHandle = started.handle;
+      logger.info(
+        { host: PROXY_HOST, port: config.proxy.port },
+        "ebbgate proxy listening (OpenAI-compatible)",
+      );
+    } catch (err) {
+      server.close();
+      db.close();
+      throw err;
+    }
+  }
+
   // Graceful shutdown: stop the ticker and new connections, let in-flight drains
   // and requests finish within the grace period, hand any deferred-queue claims
   // back, then close the database (WAL is checkpointed on close).
@@ -83,8 +110,15 @@ export async function startDispatcher(
   const shutdown = (): Promise<void> => {
     stopping ??= (async () => {
       clearInterval(ticker);
+      // Stop accepting new work on *both* listeners immediately; existing
+      // requests keep draining until their grace deadlines below.
       const closed = new Promise<void>((done) => server.close(() => done()));
       server.closeIdleConnections();
+      let proxyClosed: Promise<void> | null = null;
+      if (proxyServer) {
+        proxyClosed = new Promise<void>((done) => proxyServer?.close(() => done()));
+        proxyServer.closeIdleConnections();
+      }
       await presence.shutdown({ graceMs });
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([
@@ -95,6 +129,19 @@ export async function startDispatcher(
       ]);
       if (timer) clearTimeout(timer);
       server.closeAllConnections();
+      if (proxyServer && proxyClosed) {
+        let proxyTimer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          proxyClosed,
+          new Promise<void>((done) => {
+            proxyTimer = setTimeout(done, graceMs);
+          }),
+        ]);
+        if (proxyTimer) clearTimeout(proxyTimer);
+        proxyHandle?.close();
+        proxyServer.closeAllConnections();
+        await proxyHandle?.aborts.whenSettled(5_000);
+      }
       db.close();
       logger.info("ebbgate dispatcher stopped");
     })();

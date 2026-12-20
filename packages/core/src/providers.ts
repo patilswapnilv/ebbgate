@@ -242,6 +242,56 @@ export function providersForTier(
   return providers.filter((p) => mayUseProvider(tier, p));
 }
 
+/** A provider + upstream model id resolved for one request. */
+export interface ResolvedModel {
+  provider: ResolvedProvider;
+  model: string;
+}
+
+export type ModelResolution =
+  | ({ ok: true } & ResolvedModel)
+  | { ok: false; reason: "not_found" | "ambiguous" };
+
+/**
+ * Resolve a client-facing model name to a provider and upstream model id.
+ *
+ * Order: explicit `routes[name]` → `providerId/model` prefix → a unique match
+ * in some provider's `models[]`. No match is `not_found`; a tie is `ambiguous`.
+ */
+export function resolveProviderModel(
+  requested: string,
+  providers: readonly ResolvedProvider[],
+  routes?: Record<string, { provider: string; model: string }>,
+): ModelResolution {
+  const byId = new Map(providers.map((p) => [p.id, p]));
+
+  const route = routes && Object.hasOwn(routes, requested) ? routes[requested] : undefined;
+  if (route) {
+    const provider = byId.get(route.provider);
+    if (provider) return { ok: true, provider, model: route.model };
+    return { ok: false, reason: "not_found" };
+  }
+
+  if (requested.includes("/")) {
+    const idx = requested.indexOf("/");
+    const pid = requested.slice(0, idx);
+    const model = requested.slice(idx + 1);
+    const provider = byId.get(pid);
+    if (provider && model) return { ok: true, provider, model };
+  }
+
+  const matches: ResolvedModel[] = [];
+  for (const provider of providers) {
+    if (provider.models.includes(requested)) matches.push({ provider, model: requested });
+  }
+  if (matches.length === 1) {
+    const only = matches[0];
+    if (only) return { ok: true, provider: only.provider, model: only.model };
+  }
+  if (matches.length === 0) return { ok: false, reason: "not_found" };
+  return { ok: false, reason: "ambiguous" };
+}
+
 /**
  * Local-first ordering for `internal` / `public`. Private only ever sees local.
  * Returns [] when nothing is eligible (caller must fail closed / defer).

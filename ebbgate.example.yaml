@@ -133,3 +133,32 @@ presence:
 notify:
   telegram: { botToken: "${TG_BOT_TOKEN}", chatId: "${TG_CHAT_ID}" }
   webhook: { url: "${EG_NOTIFY_WEBHOOK}" }
+
+# Optional localhost OpenAI-compatible proxy (off by default). When enabled it
+# listens on 127.0.0.1:proxy.port (never `server.host`) and lets local agents call
+# `http://127.0.0.1:<port>/v1/chat/completions` while Ebbgate enforces the privacy
+# tier, pause state and spend budgets, and meters requests that reach the
+# gates or forwarding. See docs/proxy.md.
+# proxy:
+#   enabled: false
+#   port: 8791                 # must differ from server.port; always 127.0.0.1
+#   maxBodyBytes: 8388608      # 8 MiB
+#   defaultTier: private       # requests without a recognised client/project are private
+#   requireClientToken: false  # if true, Authorization must match a clients[] token, else 401
+#   clients:                   # token -> project mapping; token only via ${ENV}
+#     - token: "${EBBGATE_PROXY_TOKEN_AGENTBAR}"
+#       project: agentbar
+#       tier: internal
+#   projects:                  # per-project policy; unknown project -> defaultTier
+#     agentbar: { tier: internal, dailyUsd: 2, monthlyUsd: 20 }
+#   routes:                    # model name -> provider/model; "providerId/model" also works
+#     gpt-4o-mini: { provider: openai, model: gpt-4o-mini }
+#     llama3.2: { provider: ollama, model: llama3.2 }
+#   localFallbackModel: llama3.2  # optional; used for private requests to hosted-only models
+#   upstreamTimeoutMs: 600000
+#
+# pricing:
+#   models:                    # USD per 1M tokens, keyed "providerId/model"
+#     "openai/gpt-4o-mini": { inputPerMTok: 0.15, outputPerMTok: 0.60 }
+#   unknownModelUsdPerMTok: null   # null = unknown hosted price recorded unpriced (cost 0, flagged)
+#   local: { mode: zero, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 }  # zero | gpu-hour | electricity

@@ -7,6 +7,7 @@ import {
   modelsListUrl,
   publicBaseUrl,
   redactProviders,
+  resolveProviderModel,
   resolveProviders,
   selectProvidersForTier,
   validateProviderPrivacy,
@@ -224,5 +225,41 @@ describe("provider tier eligibility", () => {
     const ids = providers.map((p) => p.id).sort();
     expect(ids).toEqual(["ollama", "ollama-local"]);
     expect(providers.find((p) => p.kind === "ollama")?.id).toBe("ollama-local");
+  });
+});
+
+describe("resolveProviderModel route lookup", () => {
+  const providers = resolveProviders(
+    parseConfig(
+      baseRaw({
+        providers: {
+          ollama: {
+            kind: "ollama",
+            baseUrl: "http://127.0.0.1:11434",
+            models: ["constructor", "toString", "llama3.2"],
+          },
+        },
+      }),
+    ),
+  );
+
+  it("does not treat inherited Object properties as configured routes", () => {
+    const res = resolveProviderModel("constructor", providers, {});
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.provider.id).toBe("ollama");
+      expect(res.model).toBe("constructor");
+    }
+    const res2 = resolveProviderModel("toString", providers, {});
+    expect(res2.ok).toBe(true);
+    if (res2.ok) expect(res2.model).toBe("toString");
+  });
+
+  it("still honours explicit own-property route aliases", () => {
+    const res = resolveProviderModel("alias", providers, {
+      alias: { provider: "ollama", model: "llama3.2" },
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.model).toBe("llama3.2");
   });
 });
