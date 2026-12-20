@@ -5,10 +5,10 @@ Ebbgate can run a small OpenAI-compatible proxy on **127.0.0.1**. Local agents
 Ebbgate enforces the privacy tier, pause state and spend budgets on every call
 while metering what it forwards. It is **off by default**.
 
-> This page covers proxy PR 1 (the proxy core, gates, metering and keys) and
-> proxy PR 2 (the AgentBar control plane: `/api/proxy/spend`, `/events`,
-> `/stop`, `/pause`, `/resume`). The `ebbgate proxy` / `ebbgate budget` CLI
-> commands come next.
+> This page covers proxy PR 1 (the proxy core, gates, metering and keys), proxy
+> PR 2 (the AgentBar control plane: `/api/proxy/spend`, `/events`,
+> `/stop`, `/pause`, `/resume`) and the `ebbgate proxy` / `ebbgate budget` CLI
+> commands that drive those routes from a terminal.
 
 ## What it is
 
@@ -339,6 +339,56 @@ project does **not** clear a global pause, and `proxy.paused` stays true while
 `scope: all` is paused. Does not restart aborted requests. Response `200`:
 `{ "ok": true, "scope": "project:agentbar", "state": "running", "changed": true, "updatedAt": "...", "proxy": { "enabled": true, "paused": false, "pausedScopes": [] } }`.
 
+## CLI
+
+The `ebbgate proxy` and `ebbgate budget` commands drive the control plane from a
+terminal, so an operator never has to write `curl`. They talk to the **dispatcher**
+listener (`server.port`, default `8790`), never the proxy port.
+
+```
+ebbgate proxy [status] [--project NAME] [--json]
+ebbgate proxy spend  [--project NAME] [--since ISO] [--limit N] [--json]
+ebbgate proxy events [--project NAME] [--json]
+ebbgate proxy pause  [--project NAME] [--json]
+ebbgate proxy stop   [--project NAME] [--abort] [--json]
+ebbgate proxy resume [--project NAME] [--json]
+ebbgate budget [--json]
+```
+
+| Command                  | Route                                     | What it does                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `proxy` / `proxy status` | `GET /api/proxy/spend`                    | Proxy enabled/port, paused state and scopes, in-flight count, today's and this month's requests/cost, and daily/monthly pace.                                                                                                                                                                                                                        |
+| `proxy spend`            | `GET /api/proxy/spend`                    | Spend summary with breakdowns by project, provider, model and local-vs-hosted, plus the recent requests list. `--since` and `--limit` (integer 1..500) pass through to the route.                                                                                                                                                                    |
+| `proxy events`           | `GET /api/proxy/events` (SSE)             | Streams live `proxy.*` and budget events until Ctrl-C / SIGTERM. Human mode prints one line per event (time, type, short id/counter summary); `--json` prints one event per line (NDJSON), exactly as received. Comment lines (`:`) are ignored and frames split across chunks are reassembled. Exits 0 on a clean interrupt; it does not reconnect. |
+| `proxy pause`            | `POST /api/proxy/pause`                   | Refuses new requests for all projects, or one project with `--project NAME`.                                                                                                                                                                                                                                                                         |
+| `proxy stop`             | `POST /api/proxy/stop`                    | `mode: "pause"` by default; `--abort` sends `mode: "abort"` and also aborts in-flight requests, printing how many were aborted.                                                                                                                                                                                                                      |
+| `proxy resume`           | `POST /api/proxy/resume`                  | Clears the pause for the scope. If a global pause still applies it says so.                                                                                                                                                                                                                                                                          |
+| `budget`                 | `GET /budgets` (+ `GET /api/proxy/spend`) | Daily/monthly spent vs cap and ratio, `warnAt`, `applyToLocal`, and per-provider / per-agent lines. Also shows proxy pace when the control route exists.                                                                                                                                                                                             |
+
+`--project NAME` maps to `?project=NAME` on reads and `scope: { "project": NAME }`
+in POST bodies; without it the scope is `all`. Project names must match
+`/^[a-z0-9][a-z0-9_-]{0,63}$/`. POST bodies are JSON with
+`content-type: application/json`.
+
+Human output is short labelled lines; money is printed as USD (`$0.0123`) and a
+missing cap shows as `no cap`. `--json` prints the server's JSON response
+unchanged (pretty-printed with 2-space indent), except `proxy events`, which is
+NDJSON.
+
+The dispatcher token is resolved like `ebbgate status`: `--secret-file PATH`
+wins, then `EG_PAPERCLIP_SECRET` from the process environment, then `--env PATH`
+/ `EBBGATE_ENV_FILE` / `./.env` (the environment wins over the file). The token
+is never taken from the command line and never printed. `pause` / `stop` /
+`resume` need a token with the `control` scope; the read routes accept `read`.
+
+Exit codes: `0` success, `2` usage error, missing token, HTTP 401/403/404, an
+unexpected non-2xx, or an unreachable dispatcher. `--help` prints usage and
+exits 0.
+
+`ebbgate status --json` also gains a compact `proxy` object (enabled, paused,
+pausedScopes, inFlight, today's cost, pace status) when the dispatcher exposes
+`GET /api/proxy/spend`; older dispatchers leave the status output unchanged.
+
 ## Testing
 
 `pnpm test` covers the proxy (JSON/SSE, tier filtering, budget gate with in-flight
@@ -349,5 +399,8 @@ binding) and the control plane (`/api/proxy/spend`, `/events`, `/stop`, `/pause`
 against a recording fetch, that private requests never reach a hosted provider;
 `packages/dispatcher/test/privacy-guarantee/proxy-control.test.ts` asserts that
 prompts, provider keys and tokens never appear in control responses.
+`packages/cli/test/proxy-cli.test.ts` drives the `ebbgate proxy` / `ebbgate budget`
+commands against the real dispatcher app (including a loopback SSE listener) and
+asserts no token or provider key ever appears in output.
 `node scripts/privacy-mutants.mjs` includes six proxy mutants (29 total), all of
 which must be killed.
