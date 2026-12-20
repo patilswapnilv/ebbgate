@@ -181,6 +181,77 @@ describe("v1 event schema", () => {
           ],
         },
       }),
+      parseEbbgateEvent({
+        schemaVersion: "1",
+        id: "12",
+        type: "proxy.request.started",
+        ts: "2026-12-13T10:00:00.000Z",
+        data: {
+          requestId: "proxy:1",
+          project: "agentbar",
+          tier: "internal",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          requestedModel: "gpt-4o-mini",
+          location: "hosted",
+          stream: false,
+          reroutedLocal: false,
+        },
+      }),
+      parseEbbgateEvent({
+        schemaVersion: "1",
+        id: "13",
+        type: "proxy.request.completed",
+        ts: "2026-12-13T10:00:00.000Z",
+        data: {
+          requestId: "proxy:1",
+          project: "agentbar",
+          tier: "internal",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          location: "hosted",
+          stream: false,
+          outcome: "ok",
+          status: 200,
+          tokensIn: 10,
+          tokensOut: 5,
+          costUsd: 0.001,
+          localCostUsd: 0,
+          costSource: "table",
+          usageSource: "provider",
+          latencyMs: 12,
+          ttfbMs: 10,
+        },
+      }),
+      parseEbbgateEvent({
+        schemaVersion: "1",
+        id: "14",
+        type: "proxy.request.blocked",
+        ts: "2026-12-13T10:00:00.000Z",
+        data: {
+          requestId: "proxy:2",
+          project: "agentbar",
+          tier: "private",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          requestedModel: "gpt-4o-mini",
+          location: "hosted",
+          reason: "privacy",
+          status: 403,
+        },
+      }),
+      parseEbbgateEvent({
+        schemaVersion: "1",
+        id: "15",
+        type: "proxy.state.changed",
+        ts: "2026-12-13T10:00:00.000Z",
+        data: {
+          scope: "all",
+          state: "paused",
+          mode: "abort",
+          abortedInFlight: 2,
+        },
+      }),
     ];
     expect(samples.map((e) => e.type).sort()).toEqual([...EVENT_TYPES].sort());
   });
@@ -246,6 +317,34 @@ describe("v1 event schema", () => {
     expect(safeParseEbbgateEvent(withPayload).success).toBe(false);
     for (const key of EVENT_FORBIDDEN_PAYLOAD_KEYS) {
       expect(key.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("rejects extra keys on proxy events (strict schemas)", () => {
+    const started = {
+      schemaVersion: "1",
+      id: "20",
+      type: "proxy.request.started",
+      ts: "2026-12-13T10:00:00.000Z",
+      data: {
+        requestId: "proxy:1",
+        project: "agentbar",
+        tier: "internal",
+        provider: "openai",
+        model: "gpt-4o-mini",
+        requestedModel: "gpt-4o-mini",
+        location: "hosted",
+        stream: false,
+        reroutedLocal: false,
+      },
+    };
+    expect(parseEbbgateEvent(started).type).toBe("proxy.request.started");
+    expect(
+      safeParseEbbgateEvent({ ...started, data: { ...started.data, prompt: "secret" } }).success,
+    ).toBe(false);
+
+    for (const key of ["content", "messages", "completion", "apiKey", "authorization"]) {
+      expect(EVENT_FORBIDDEN_PAYLOAD_KEYS as readonly string[]).toContain(key);
     }
   });
 });
