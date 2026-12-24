@@ -153,6 +153,9 @@ describe("ebbgate proxy / budget against the real dispatcher", () => {
       expect(err.at(-1)).toContain("unknown flag --bogus");
       // --abort is only valid on `stop`.
       expect(await runProxyCommand(["status", "--abort"], deps())).toBe(EXPLAIN_EXIT.error);
+      expect(await runProxyCommand(["stop", "--abort=false"], deps())).toBe(EXPLAIN_EXIT.error);
+      expect(await runProxyCommand(["status", "--json=false"], deps())).toBe(EXPLAIN_EXIT.error);
+      expect(await runProxyCommand(["status", "--help=false"], deps())).toBe(EXPLAIN_EXIT.error);
       expect(await runProxyCommand(["status", "extra"], deps())).toBe(EXPLAIN_EXIT.error);
       expect(await runBudgetCommand(["extra"], deps())).toBe(EXPLAIN_EXIT.error);
     });
@@ -301,6 +304,25 @@ describe("ebbgate proxy / budget against the real dispatcher", () => {
       expect(await promise).toBe(EXPLAIN_EXIT.ok);
       out = eventOut;
       expect(out.some((l) => /proxy\.state\.changed project:agentbar paused/.test(l))).toBe(true);
+    });
+
+    it("fails when the live SSE stream ends with an unexpected read error", async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(": connected\n\n"));
+          controller.error(new Error("stream failed"));
+        },
+      });
+      const result = await runProxyCommand(["events"], {
+        env: { EG_PAPERCLIP_SECRET: SECRET, EBBGATE_DISPATCHER_URL: "http://dispatcher.test" },
+        fetch: async () =>
+          new Response(stream, { headers: { "content-type": "text/event-stream" } }),
+        out: (l) => out.push(l),
+        err: (l) => err.push(l),
+        readFile: () => `${SECRET}\n`,
+      });
+      expect(result).toBe(EXPLAIN_EXIT.error);
+      expect(err.at(-1)).toContain("dispatcher unreachable");
     });
   });
 

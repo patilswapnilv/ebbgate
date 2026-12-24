@@ -448,11 +448,40 @@ function recordBlock(
     logger?: Logger | undefined;
   },
 ): void {
-  if (!block.outcome) return;
   const provider = block.provider?.id ?? "unknown";
   const model = block.model ?? meta.requestedModel;
   const requestedModel = block.requestedModel ?? meta.requestedModel;
   const location = block.location ?? "hosted";
+  const reason =
+    block.outcome === "blocked_budget"
+      ? "budget"
+      : block.outcome === "blocked_paused"
+        ? "paused"
+        : block.outcome === "blocked_privacy"
+          ? "privacy"
+          : block.blockReason === "unknown_model"
+            ? "unknown_model"
+            : null;
+  if (!block.outcome) {
+    if (reason) {
+      emitProxyRequestBlocked(
+        meta.events,
+        {
+          requestId: meta.id,
+          project: meta.project,
+          tier: meta.tier,
+          provider,
+          model,
+          requestedModel,
+          location,
+          reason,
+          status: block.response.status,
+        },
+        meta.logger,
+      );
+    }
+    return;
+  }
   insertProxyRequest(db, {
     id: meta.id,
     project: meta.project,
@@ -476,14 +505,6 @@ function recordBlock(
     ttfbMs: null,
     createdAt: meta.createdAt,
   });
-  const reason =
-    block.outcome === "blocked_budget"
-      ? "budget"
-      : block.outcome === "blocked_paused"
-        ? "paused"
-        : block.outcome === "blocked_privacy"
-          ? "privacy"
-          : null;
   if (reason) {
     emitProxyRequestBlocked(
       meta.events,

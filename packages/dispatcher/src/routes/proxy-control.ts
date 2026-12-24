@@ -163,7 +163,14 @@ function paceEntry(
 ): PaceEntry {
   const elapsed = elapsedFraction(now, kind);
   const projectedUsd = round6(spentUsd / elapsed);
-  const ratio = capUsd === null ? null : spentUsd / capUsd;
+  const ratio =
+    capUsd === null
+      ? null
+      : capUsd <= 0
+        ? spentUsd > 0
+          ? Math.max(1, spentUsd)
+          : 1
+        : spentUsd / capUsd;
   let status: PaceEntry["status"];
   if (capUsd === null) status = "no_cap";
   else if (spentUsd >= capUsd) status = "exceeded";
@@ -227,7 +234,7 @@ function handleSpend(c: Context<AppEnv>): Response {
   let since: string | null = null;
   if (sinceRaw !== undefined) {
     if (Number.isNaN(Date.parse(sinceRaw))) return c.json({ error: "invalid since" }, 400);
-    since = sinceRaw;
+    since = new Date(sinceRaw).toISOString();
   }
 
   const limitRaw = c.req.query("limit");

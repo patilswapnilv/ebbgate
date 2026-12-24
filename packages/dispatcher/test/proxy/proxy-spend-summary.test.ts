@@ -106,6 +106,18 @@ describe("GET /api/proxy/spend", () => {
     }
   });
 
+  it("normalizes offset since timestamps before querying", async () => {
+    const h = controlHarness({ now: () => new Date("2026-12-20T12:30:00.000Z") });
+    try {
+      await postChat(h, chatPayload());
+      const res = await jsonRequest(h, "GET", "/api/proxy/spend?since=2026-12-20T14:00:00%2B02:00");
+      const body = (await res.json()) as { since: { requests: number } | null };
+      expect(body.since?.requests).toBe(1);
+    } finally {
+      h.close();
+    }
+  });
+
   it("computes pace status with an injected clock", async () => {
     const now = () => new Date("2026-12-20T12:00:00.000Z"); // 50% through the UTC day
     const onTrack = controlHarness({ projectCaps: true, now });
@@ -166,6 +178,15 @@ describe("GET /api/proxy/spend", () => {
       expect(body.pace.daily.ratio).toBeNull();
     } finally {
       noCap.close();
+    }
+
+    const zeroCap = controlHarness({ projectCaps: true, zeroProjectCaps: true, now });
+    try {
+      const res = await jsonRequest(zeroCap, "GET", "/api/proxy/spend?project=agentbar");
+      const body = (await res.json()) as { pace: { daily: { ratio: number } } };
+      expect(body.pace.daily.ratio).toBe(1);
+    } finally {
+      zeroCap.close();
     }
   });
 });

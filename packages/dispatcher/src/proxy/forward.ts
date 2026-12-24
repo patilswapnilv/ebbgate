@@ -33,6 +33,10 @@ export const MAX_ERROR_BODY_BYTES = 16 * 1024;
 
 const warnedUnpriced = new Set<string>();
 
+function elapsedMs(now: () => Date, started: number): number {
+  return Math.max(0, now().getTime() - started);
+}
+
 export interface ForwardArgs {
   provider: ResolvedProvider;
   model: string;
@@ -324,7 +328,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       costMicroUsd: 0,
       localCostMicroUsd: 0,
       costSource: "unpriced",
-      latencyMs: args.now().getTime() - started,
+      latencyMs: elapsedMs(args.now, started),
       ttfbMs: null,
     });
     return errors.upstreamError("Client disconnected.");
@@ -352,14 +356,14 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       costMicroUsd: 0,
       localCostMicroUsd: 0,
       costSource: "unpriced",
-      latencyMs: args.now().getTime() - started,
+      latencyMs: elapsedMs(args.now, started),
       ttfbMs: null,
     });
     if (aborted) return errors.upstreamError("Client disconnected.");
     return errors.upstreamError(safeMessage(err));
   }
 
-  const ttfbMs = args.now().getTime() - started;
+  const ttfbMs = elapsedMs(args.now, started);
   const contentType = upstream.headers.get("content-type") ?? "";
 
   // A redirect is never followed: the privacy re-check only validated the
@@ -375,7 +379,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       costMicroUsd: 0,
       localCostMicroUsd: 0,
       costSource: "unpriced",
-      latencyMs: args.now().getTime() - started,
+      latencyMs: elapsedMs(args.now, started),
       ttfbMs,
     });
     return errors.upstreamError("Upstream provider tried to redirect the request.");
@@ -409,7 +413,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
         costMicroUsd: 0,
         localCostMicroUsd: 0,
         costSource: "unpriced",
-        latencyMs: args.now().getTime() - started,
+        latencyMs: elapsedMs(args.now, started),
         ttfbMs,
       });
       return errors.upstreamError("Client disconnected.");
@@ -423,7 +427,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       costMicroUsd: 0,
       localCostMicroUsd: 0,
       costSource: "unpriced",
-      latencyMs: args.now().getTime() - started,
+      latencyMs: elapsedMs(args.now, started),
       ttfbMs,
     });
     return safeUpstreamErrorResponse(upstream.status, parsedError);
@@ -436,7 +440,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       outcome: ProxyOutcome,
       status: number = upstream.status,
     ): void => {
-      const latencyMs = args.now().getTime() - started;
+      const latencyMs = elapsedMs(args.now, started);
       if (usage) {
         const cost =
           location === "local"
@@ -530,7 +534,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
   // Non-streaming (or an upstream that ignored stream: true).
   const bodyRead = await readResponseText(upstream, signal);
   if (args.abort.signal.aborted) {
-    const latencyMs = args.now().getTime() - started;
+    const latencyMs = elapsedMs(args.now, started);
     const tokensIn = estimateTokensFromBytes(args.requestBytes);
     const tokensOut = estimateTokensFromBytes(bodyRead.bytesRead);
     const cost =
@@ -565,7 +569,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
       costMicroUsd: 0,
       localCostMicroUsd: 0,
       costSource: "unpriced",
-      latencyMs: args.now().getTime() - started,
+      latencyMs: elapsedMs(args.now, started),
       ttfbMs,
     });
     return errors.upstreamError("Upstream provider response could not be read.");
@@ -581,7 +585,7 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     /* relay the raw text */
   }
 
-  const latencyMs = args.now().getTime() - started;
+  const latencyMs = elapsedMs(args.now, started);
 
   // Build the downstream response first: status codes that forbid a body
   // (204/205) must not make response construction throw after we record `ok`.
@@ -679,13 +683,20 @@ function extractUsage(parsed: Record<string, unknown>): {
 } | null {
   const usage = parsed.usage;
   if (!isRecord(usage)) return null;
-  const promptTokens = typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : null;
-  const completionTokens =
-    typeof usage.completion_tokens === "number" ? usage.completion_tokens : null;
-  if (promptTokens === null && completionTokens === null) return null;
+  const promptTokens = usage.prompt_tokens;
+  const completionTokens = usage.completion_tokens;
+  if (
+    typeof promptTokens !== "number" ||
+    !Number.isSafeInteger(promptTokens) ||
+    promptTokens < 0 ||
+    typeof completionTokens !== "number" ||
+    !Number.isSafeInteger(completionTokens) ||
+    completionTokens < 0
+  )
+    return null;
   const out: { promptTokens: number; completionTokens: number; costUsd?: number } = {
-    promptTokens: promptTokens ?? 0,
-    completionTokens: completionTokens ?? 0,
+    promptTokens,
+    completionTokens,
   };
   if (typeof usage.cost === "number" && Number.isFinite(usage.cost)) out.costUsd = usage.cost;
   return out;

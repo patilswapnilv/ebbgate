@@ -13,6 +13,7 @@ import {
   postChat,
   readSse,
   SHARED_SECRET,
+  sseEvents,
 } from "../proxy/control-helpers.js";
 
 const PROMPT_MARKER = "PROMPT_MARKER_SECRET_STRING_DO_NOT_LEAK";
@@ -50,11 +51,19 @@ describe("proxy control-plane privacy", () => {
       assertClean(JSON.stringify(await spendOnce.json()));
 
       const proxyEvents = await jsonRequest(h, "GET", "/api/proxy/events?cursor=0");
-      const proxyText = await readSse(proxyEvents, (t) => t.includes("proxy.request.completed"));
+      const completedTwice = (t: string): boolean =>
+        (t.match(/event: proxy\.request\.completed/g)?.length ?? 0) >= 2;
+      const proxyText = await readSse(proxyEvents, completedTwice);
+      expect(sseEvents(proxyText).filter((e) => e.type === "proxy.request.completed")).toHaveLength(
+        2,
+      );
       assertClean(proxyText);
 
       const allEvents = await jsonRequest(h, "GET", "/events?cursor=0");
-      const allText = await readSse(allEvents, (t) => t.includes("proxy.request.completed"));
+      const allText = await readSse(allEvents, completedTwice);
+      expect(sseEvents(allText).filter((e) => e.type === "proxy.request.completed")).toHaveLength(
+        2,
+      );
       assertClean(allText);
 
       const stop = await jsonRequest(h, "POST", "/api/proxy/stop", { body: { mode: "abort" } });

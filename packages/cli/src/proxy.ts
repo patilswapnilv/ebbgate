@@ -108,6 +108,9 @@ function parseArgs(
     if (!values.has(name) && !booleans.has(name)) {
       throw new ExplainUsageError(`unknown flag ${name}`);
     }
+    if (booleans.has(name) && inline !== undefined) {
+      throw new ExplainUsageError(`${name} does not accept a value`);
+    }
     if (name === "--json") {
       json = true;
       continue;
@@ -176,9 +179,19 @@ function resolveDeps(deps: ProxyDeps) {
 type RequestResult = { ok: true; status: number; body: unknown } | { ok: false; message: string };
 
 /** Read a JSON `{ "error": "..." }` body without ever printing non-JSON content. */
-async function readErrorString(res: Response): Promise<string | null> {
+async function readErrorString(res: Response, signal?: AbortSignal): Promise<string | null> {
+  let onAbort: (() => void) | null = null;
   try {
-    const text = await res.text();
+    const text = signal
+      ? await new Promise<string>((resolve, reject) => {
+          onAbort = () => {
+            void res.body?.cancel().catch(() => {});
+            reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          void res.text().then(resolve, reject);
+        })
+      : await res.text();
     if (text.length === 0) return null;
     const parsed: unknown = JSON.parse(text);
     if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -187,8 +200,11 @@ async function readErrorString(res: Response): Promise<string | null> {
         return err;
       }
     }
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err;
     /* not a JSON error object */
+  } finally {
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
   }
   return null;
 }
@@ -517,8 +533,9 @@ async function consumeSse(
         idx = buffer.indexOf("\n\n");
       }
     }
-  } catch {
-    /* aborted or stream error — treated as a clean stop */
+  } catch (err) {
+    if (!signal.aborted) throw err;
+    /* explicit cancellation is a clean stop */
   } finally {
     await reader.cancel().catch(() => {});
   }
@@ -544,16 +561,20 @@ async function runEvents(c: Parsed, d: ReturnType<typeof resolveDeps>): Promise<
     };
   }
   const path = `/api/proxy/events${spendQuery(c)}`;
+  const setupAbort = new AbortController();
+  const setupTimer = setTimeout(() => setupAbort.abort(), TIMEOUT_MS);
+  const setupSignal = AbortSignal.any([controller.signal, setupAbort.signal]);
   try {
     const res = await d.fetchFn(`${c.dispatcher}${path}`, {
       headers: { authorization: `Bearer ${c.secret}` },
-      signal: controller.signal,
+      signal: setupSignal,
     });
     if (!res.ok) {
-      const serverError = await readErrorString(res);
+      const serverError = await readErrorString(res, setupSignal);
       d.err(`ebbgate proxy events: ${httpMessage(res.status, serverError, false)}`);
       return EXPLAIN_EXIT.error;
     }
+    clearTimeout(setupTimer);
     await consumeSse(res, c.json, d.out, controller.signal);
     return EXPLAIN_EXIT.ok;
   } catch (err) {
@@ -565,6 +586,7 @@ async function runEvents(c: Parsed, d: ReturnType<typeof resolveDeps>): Promise<
     );
     return EXPLAIN_EXIT.error;
   } finally {
+    clearTimeout(setupTimer);
     removeSignals?.();
   }
 }

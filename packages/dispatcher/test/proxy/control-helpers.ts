@@ -23,6 +23,7 @@ export const LOCAL_KEY = "sk-local-test-key-000001";
 export interface ControlConfigOverrides {
   proxyEnabled?: boolean;
   projectCaps?: boolean;
+  zeroProjectCaps?: boolean;
 }
 
 export function rawControlConfig(o: ControlConfigOverrides = {}): Record<string, unknown> {
@@ -36,7 +37,9 @@ export function rawControlConfig(o: ControlConfigOverrides = {}): Record<string,
     projects: {
       agentbar: {
         tier: "internal",
-        ...(o.projectCaps ? { dailyUsd: 2, monthlyUsd: 20 } : {}),
+        ...(o.projectCaps
+          ? { dailyUsd: o.zeroProjectCaps ? 0 : 2, monthlyUsd: o.zeroProjectCaps ? 0 : 20 }
+          : {}),
       },
       other: { tier: "public" },
     },

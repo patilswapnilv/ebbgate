@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CLIENT_TOKEN_B,
   chatPayload,
@@ -49,6 +49,22 @@ describe("GET /api/proxy/events SSE", () => {
       const blocked = sseEvents(text).find((e) => e.type === "proxy.request.blocked");
       if (!blocked) throw new Error("expected a proxy.request.blocked event");
       expect((blocked.data as { reason: string }).reason).toBe("paused");
+    } finally {
+      h.close();
+    }
+  });
+
+  it("emits unknown_model for model-resolution rejections", async () => {
+    const h = controlHarness();
+    try {
+      const res = await jsonRequest(h, "GET", "/api/proxy/events");
+      const read = readSse(res, (t) => t.includes("proxy.request.blocked"));
+      await delay(10);
+      const rejected = await postChat(h, chatPayload({ model: "does-not-exist" }));
+      expect(rejected.status).toBe(404);
+      const blocked = sseEvents(await read).find((e) => e.type === "proxy.request.blocked");
+      if (!blocked) throw new Error("expected a proxy.request.blocked event");
+      expect((blocked.data as { reason: string }).reason).toBe("unknown_model");
     } finally {
       h.close();
     }
@@ -160,15 +176,18 @@ describe("GET /api/proxy/events SSE", () => {
   it("cleans up the subscription on disconnect", async () => {
     const h = controlHarness();
     try {
+      const originalSubscribe = h.handle.events.subscribe.bind(h.handle.events);
+      const unsubscribe = vi.fn();
+      vi.spyOn(h.handle.events, "subscribe").mockImplementation((listener) => {
+        const off = originalSubscribe(listener);
+        return () => {
+          unsubscribe();
+          off();
+        };
+      });
       const res = await jsonRequest(h, "GET", "/api/proxy/events");
       await readSse(res, (t) => t.includes("connected"));
-      // Publishing after disconnect must not throw.
-      expect(() =>
-        h.handle.events.publish({
-          type: "budget.warning",
-          data: { scope: "daily", level: "warning", capUsd: 1, spentUsd: 1, ratio: 1 },
-        }),
-      ).not.toThrow();
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
     } finally {
       h.close();
     }
