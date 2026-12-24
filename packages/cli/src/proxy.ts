@@ -41,8 +41,10 @@ const NO_SECRET =
 const PROXY_USAGE = `ebbgate proxy — inspect and steer the localhost proxy (dispatcher control plane)
 
 Usage:
-  ebbgate proxy [status] [--project NAME] [--json]
-                                 proxy state, today/month spend and budget pace
+  ebbgate proxy [status] [--project NAME] [--oneline] [--json]
+                                 proxy state, today/month spend and budget pace;
+                                 --oneline prints one plain-ASCII statusline
+                                 (daily pace, exhaustion, in-flight) for hooks
   ebbgate proxy spend [--project NAME] [--since ISO] [--limit N] [--json]
                                  spend breakdowns (project, provider, model, local vs
                                  hosted) and the recent requests list
@@ -79,6 +81,7 @@ interface Parsed {
   since: string | null;
   limit: number | null;
   abort: boolean;
+  oneline: boolean;
   rest: string[];
 }
 
@@ -97,6 +100,7 @@ function parseArgs(
   let json = false;
   let help = false;
   let abort = false;
+  let oneline = false;
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
@@ -121,6 +125,10 @@ function parseArgs(
     }
     if (name === "--abort") {
       abort = true;
+      continue;
+    }
+    if (name === "--oneline") {
+      oneline = true;
       continue;
     }
     const value = inline ?? argv[++i];
@@ -160,7 +168,18 @@ function parseArgs(
   }
 
   const secret = resolveExplainSecret(flags, env, cwd, readFile, warn);
-  return { dispatcher, secret: secret || null, json, help, project, since, limit, abort, rest };
+  return {
+    dispatcher,
+    secret: secret || null,
+    json,
+    help,
+    project,
+    since,
+    limit,
+    abort,
+    oneline,
+    rest,
+  };
 }
 
 function resolveDeps(deps: ProxyDeps) {
@@ -263,6 +282,11 @@ function money(n: number | null | undefined): string {
   return `$${n.toFixed(4)}`;
 }
 
+/** Compact USD for the one-line statusline. */
+function money2(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
 function pct(n: number | null | undefined): string {
   if (n === null || n === undefined) return "—";
   return `${(n * 100).toFixed(1)}%`;
@@ -287,12 +311,28 @@ interface SpendTotals {
   localCostUsd: number;
 }
 
+interface PaceExhaustion {
+  burnUsdPerHour: number;
+  secondsUntilReset: number;
+  projectedExhaustionSeconds: number | null;
+  willLastUntilReset: boolean;
+  label: string;
+}
+
 interface PaceEntry {
   spentUsd: number;
   capUsd: number | null;
   ratio: number | null;
   projectedUsd: number;
   status: string;
+  exhaustion?: PaceExhaustion | undefined;
+}
+
+interface Tokens {
+  tokensIn: number;
+  tokensOut: number;
+  tokensCacheRead: number;
+  tokensCacheWrite: number;
 }
 
 interface SpendBody {
@@ -302,6 +342,9 @@ interface SpendBody {
   today: SpendTotals;
   month: SpendTotals;
   pace: { daily: PaceEntry; monthly: PaceEntry };
+  tokens?: { today: Tokens; month: Tokens } | undefined;
+  reserve?: { reservePct: number; appliesTo: string; backgroundProjects: string[] } | undefined;
+  pricing?: { useBundledTable: boolean; bundledUpdatedAt: string } | undefined;
   projects: Array<{
     project: string;
     todayUsd: number;
@@ -318,6 +361,8 @@ interface SpendBody {
     requests: number;
     tokensIn: number;
     tokensOut: number;
+    tokensCacheRead?: number | undefined;
+    tokensCacheWrite?: number | undefined;
     costUsd: number;
   }>;
   byLocation: {
@@ -336,6 +381,8 @@ interface SpendBody {
     blockReason: string | null;
     tokensIn: number;
     tokensOut: number;
+    tokensCacheRead?: number | undefined;
+    tokensCacheWrite?: number | undefined;
     costUsd: number;
     createdAt: string;
   }>;
@@ -358,6 +405,49 @@ function paceLine(label: string, p: PaceEntry): string {
   return `pace ${label}: ${p.status} ${money(p.spentUsd)} / ${money(p.capUsd)} (projected ${money(p.projectedUsd)})`;
 }
 
+/** `exhaustion daily: <label>` when the dispatcher reports it. */
+function exhaustionLine(label: string, p: PaceEntry): string | null {
+  if (!p.exhaustion) return null;
+  return `exhaustion ${label}: ${p.exhaustion.label}`;
+}
+
+/** `cache today: read N write M (in T)` from the additive tokens object. */
+function cacheLine(body: SpendBody): string | null {
+  const t = body.tokens?.today;
+  if (!t) return null;
+  return `cache today: read ${t.tokensCacheRead} write ${t.tokensCacheWrite} (in ${t.tokensIn})`;
+}
+
+/** `reserve: N% reserved for interactive projects (background: ...)` when set. */
+function reserveLine(body: SpendBody): string | null {
+  const r = body.reserve;
+  if (!r || r.reservePct <= 0) return null;
+  const bg =
+    r.backgroundProjects.length > 0 ? ` (background: ${r.backgroundProjects.join(", ")})` : "";
+  return `reserve: ${r.reservePct}% reserved for interactive projects${bg}`;
+}
+
+/** One-line, plain-ASCII, no-colour statusline for shell prompts / hooks. */
+function formatOneline(body: SpendBody): string {
+  const p = body.proxy;
+  const prefix = body.filter.project ? `ebbgate[${body.filter.project}]` : "ebbgate";
+  const daily = body.pace.daily;
+  const label = (
+    daily.exhaustion?.label ?? (daily.capUsd === null ? "No cap" : "unknown")
+  ).toLowerCase();
+  const spentCap =
+    daily.capUsd === null
+      ? money2(daily.spentUsd)
+      : `${money2(daily.spentUsd)}/${money2(daily.capUsd)} (${Math.round((daily.ratio ?? 0) * 100)}%)`;
+  const parts: string[] = [];
+  if (!p.enabled) parts.push("proxy disabled");
+  if (p.paused) parts.push("PAUSED");
+  parts.push(spentCap);
+  parts.push(label);
+  parts.push(`${p.inFlight} in-flight`);
+  return `${prefix}: ${parts.join(" | ")}`;
+}
+
 function formatProxyStatus(body: SpendBody): string[] {
   const p = body.proxy;
   const scopeNote = p.pausedScopes.length > 0 ? ` (scopes: ${p.pausedScopes.join(", ")})` : "";
@@ -373,7 +463,26 @@ function formatProxyStatus(body: SpendBody): string[] {
   lines.push(`month: ${body.month.requests} requests, ${money(body.month.costUsd)}`);
   lines.push(paceLine("daily", body.pace.daily));
   lines.push(paceLine("monthly", body.pace.monthly));
+  for (const l of [
+    exhaustionLine("daily", body.pace.daily),
+    exhaustionLine("monthly", body.pace.monthly),
+    cacheLine(body),
+    reserveLine(body),
+  ]) {
+    if (l) lines.push(l);
+  }
   return lines;
+}
+
+/** `cache r/w N/M` when the row reports cache tokens. */
+function cacheSuffix(row: {
+  tokensCacheRead?: number | undefined;
+  tokensCacheWrite?: number | undefined;
+}): string {
+  const read = row.tokensCacheRead ?? 0;
+  const write = row.tokensCacheWrite ?? 0;
+  if (read === 0 && write === 0) return "";
+  return `  cache r/w ${read}/${write}`;
 }
 
 function formatSpend(body: SpendBody): string[] {
@@ -385,6 +494,14 @@ function formatSpend(body: SpendBody): string[] {
   lines.push(`month: ${body.month.requests} requests, ${money(body.month.costUsd)}`);
   lines.push(paceLine("daily", body.pace.daily));
   lines.push(paceLine("monthly", body.pace.monthly));
+  for (const l of [
+    exhaustionLine("daily", body.pace.daily),
+    exhaustionLine("monthly", body.pace.monthly),
+    cacheLine(body),
+    reserveLine(body),
+  ]) {
+    if (l) lines.push(l);
+  }
 
   if (body.projects.length > 0) {
     lines.push("by project:");
@@ -406,7 +523,7 @@ function formatSpend(body: SpendBody): string[] {
     lines.push("by model:");
     for (const m of body.byModel) {
       lines.push(
-        `  ${m.provider}/${m.model}  ${m.requests} requests  in ${m.tokensIn} out ${m.tokensOut}  ${money(m.costUsd)}`,
+        `  ${m.provider}/${m.model}  ${m.requests} requests  in ${m.tokensIn} out ${m.tokensOut}${cacheSuffix(m)}  ${money(m.costUsd)}`,
       );
     }
   }
@@ -423,7 +540,7 @@ function formatSpend(body: SpendBody): string[] {
     const status = r.status > 0 ? ` ${r.status}` : "";
     lines.push(
       `  ${r.createdAt}  ${r.project}  ${r.provider}/${r.model}  ${r.outcome}${status}  ` +
-        `in ${r.tokensIn} out ${r.tokensOut}  ${money(r.costUsd)}`,
+        `in ${r.tokensIn} out ${r.tokensOut}${cacheSuffix(r)}  ${money(r.costUsd)}`,
     );
   }
   return lines;
@@ -592,7 +709,7 @@ async function runEvents(c: Parsed, d: ReturnType<typeof resolveDeps>): Promise<
 }
 
 const PROXY_SPECS: Record<string, { values: readonly string[]; booleans: readonly string[] }> = {
-  status: { values: ["--project"], booleans: [] },
+  status: { values: ["--project"], booleans: ["--oneline"] },
   spend: { values: ["--project", "--since", "--limit"], booleans: [] },
   events: { values: ["--project"], booleans: [] },
   pause: { values: ["--project"], booleans: [] },
@@ -625,6 +742,14 @@ export async function runProxyCommand(argv: string[], deps: ProxyDeps = {}): Pro
   }
   if (c.rest.length > 0) {
     d.err(`ebbgate proxy ${sub}: unexpected argument ${c.rest[0]}`);
+    return EXPLAIN_EXIT.error;
+  }
+  if (c.oneline && c.json) {
+    d.err(`ebbgate proxy ${sub}: --oneline cannot be combined with --json`);
+    return EXPLAIN_EXIT.error;
+  }
+  if (c.oneline && sub !== "status") {
+    d.err(`ebbgate proxy ${sub}: --oneline is only valid on status`);
     return EXPLAIN_EXIT.error;
   }
 
@@ -666,6 +791,7 @@ export async function runProxyCommand(argv: string[], deps: ProxyDeps = {}): Pro
   }
   const body = r.body as SpendBody;
   if (c.json) d.out(JSON.stringify(body, null, 2));
+  else if (sub === "status" && c.oneline) d.out(formatOneline(body));
   else d.out((sub === "spend" ? formatSpend(body) : formatProxyStatus(body)).join("\n"));
   return EXPLAIN_EXIT.ok;
 }
@@ -699,10 +825,7 @@ interface BudgetBody {
   };
 }
 
-function formatBudget(
-  body: BudgetBody,
-  proxyPace: { daily: PaceEntry; monthly: PaceEntry } | null,
-): string[] {
+function formatBudget(body: BudgetBody, proxySpend: SpendBody | null): string[] {
   const b = body.budgets;
   const lines = [`budgets (${body.generatedAt})`];
   lines.push(
@@ -722,9 +845,16 @@ function formatBudget(
     lines.push("by agent:");
     for (const a of b.agents) lines.push(`  ${a.key}  ${money(a.spentUsd)} / ${money(a.capUsd)}`);
   }
-  if (proxyPace) {
-    lines.push(paceLine("daily", proxyPace.daily));
-    lines.push(paceLine("monthly", proxyPace.monthly));
+  if (proxySpend) {
+    lines.push(paceLine("daily", proxySpend.pace.daily));
+    lines.push(paceLine("monthly", proxySpend.pace.monthly));
+    for (const l of [
+      exhaustionLine("daily", proxySpend.pace.daily),
+      exhaustionLine("monthly", proxySpend.pace.monthly),
+      reserveLine(proxySpend),
+    ]) {
+      if (l) lines.push(l);
+    }
   }
   return lines;
 }
@@ -755,14 +885,14 @@ export async function runBudgetCommand(argv: string[], deps: ProxyDeps = {}): Pr
   const body = r.body as BudgetBody;
 
   // Proxy pace is optional: an older dispatcher without the route still shows budgets.
-  let proxyPace: { daily: PaceEntry; monthly: PaceEntry } | null = null;
+  let proxySpend: SpendBody | null = null;
   const spend = await request(c, "/api/proxy/spend", {}, d.fetchFn);
   if (spend.ok) {
-    const pace = (spend.body as SpendBody).pace;
-    if (pace) proxyPace = pace;
+    const body2 = spend.body as SpendBody;
+    if (body2.pace) proxySpend = body2;
   }
 
   if (c.json) d.out(JSON.stringify(body, null, 2));
-  else d.out(formatBudget(body, proxyPace).join("\n"));
+  else d.out(formatBudget(body, proxySpend).join("\n"));
   return EXPLAIN_EXIT.ok;
 }
