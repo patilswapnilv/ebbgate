@@ -46,7 +46,7 @@ describe("proxy: spend namespacing", () => {
 
     const agentSpend = evaluateBudgets(
       db,
-      { budgets: { perAgentUsd: { agentbar: 4 }, warnAt: 0, applyToLocal: false } },
+      { budgets: { perAgentUsd: { agentbar: 4 }, warnAt: 0, applyToLocal: false, reservePct: 0 } },
       { now: NOW, agentId: "agentbar" },
     );
     // Only the agent's own $3 counts, not the proxy project's spend.

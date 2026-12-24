@@ -429,10 +429,13 @@ describe("proxy: cancellation and upstream errors", () => {
     const raw = rawProxyConfig();
     delete (raw as Record<string, unknown>).pricing;
     (raw as Record<string, unknown>).budgets = { dailyUsd: 1 };
+    // A model the bundled snapshot does not price, so the unpriced block applies.
+    const routes = (raw.proxy as Record<string, unknown>).routes as Record<string, unknown>;
+    routes.mystery = { provider: "openai", model: "mystery-model" };
     const config = parseConfig(raw);
     const proxy = makeProxy({ fetch: fetch, config });
     closers.push(() => proxy.db.close());
-    const res = await callChat(proxy, chatBody());
+    const res = await callChat(proxy, chatBody({ model: "mystery" }));
     expect(res.status).toBe(429);
     const json = (await res.json()) as { error: { code: string } };
     expect(json.error.code).toBe("ebbgate_budget_exceeded");

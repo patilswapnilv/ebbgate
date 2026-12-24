@@ -11,6 +11,7 @@ function pricing(overrides: Partial<PricingConfig> = {}): PricingConfig {
   return {
     models: {},
     unknownModelUsdPerMTok: null,
+    useBundledTable: false,
     local: { mode: "zero", usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
     ...overrides,
   };

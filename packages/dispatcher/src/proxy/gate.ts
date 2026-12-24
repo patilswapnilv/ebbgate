@@ -148,14 +148,17 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
   const completionReserve = Math.max(0, args.maxTokens);
   const promptUpper = estimatePromptTokens(args.bodyBytes, args.maxTokens);
   const promptTokens = promptUpper - completionReserve;
+  const pricing = config.pricing ?? EMPTY_PRICING;
+  const pricingCtx = { kind: provider.kind, baseUrl: provider.baseUrl };
   const estimatedUsd =
     location === "hosted"
       ? estimateRequestCostUsd(
-          config.pricing ?? EMPTY_PRICING,
+          pricing,
           provider.id,
           model,
           promptTokens,
           completionReserve,
+          pricingCtx,
         )
       : 0;
 
@@ -186,7 +189,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
   // the settled cost would both be $0, so paid requests could run unbounded.
   if (
     location === "hosted" &&
-    !isModelPriced(config.pricing ?? EMPTY_PRICING, provider.id, model) &&
+    !isModelPriced(pricing, provider.id, model, pricingCtx) &&
     hasBudgetCaps(config, project, provider.id)
   ) {
     return {
@@ -233,6 +236,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
 const EMPTY_PRICING = {
   models: {},
   unknownModelUsdPerMTok: null,
+  useBundledTable: true,
   local: { mode: "zero" as const, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
 };
 

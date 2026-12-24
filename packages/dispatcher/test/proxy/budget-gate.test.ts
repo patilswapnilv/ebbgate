@@ -239,6 +239,11 @@ describe("proxy: budget gate", () => {
         };
         const p = raw.proxy as Record<string, unknown>;
         (p.routes as Record<string, unknown>)["grok-2"] = { provider: "xai", model: "grok-2" };
+        // An openai model with no bundled/user price (not in the bundled snapshot).
+        (p.routes as Record<string, unknown>).mystery = {
+          provider: "openai",
+          model: "mystery-model",
+        };
         raw.budgets = budgets;
       });
       const proxy = makeProxy({ fetch: net.fn, config });
@@ -249,14 +254,14 @@ describe("proxy: budget gate", () => {
     // Only openai is capped -> unpriced xai is allowed, unpriced openai is rejected.
     const providerScoped = makeScoped({ perProviderUsd: { openai: 5 } });
     expect((await callChat(providerScoped, chatBody({ model: "grok-2" }))).status).toBe(200);
-    expect((await callChat(providerScoped, chatBody({ model: "gpt-4o-mini" }))).status).toBe(429);
+    expect((await callChat(providerScoped, chatBody({ model: "mystery" }))).status).toBe(429);
 
     // Only an unrelated agent is capped -> unpriced agentbar project is allowed.
     const unrelatedAgent = makeScoped({ perAgentUsd: { agent_ops: 5 } });
-    expect((await callChat(unrelatedAgent, chatBody({ model: "gpt-4o-mini" }))).status).toBe(200);
+    expect((await callChat(unrelatedAgent, chatBody({ model: "mystery" }))).status).toBe(200);
 
     // Matching proxy:agentbar cap -> unpriced agentbar project is rejected.
     const matchingAgent = makeScoped({ perAgentUsd: { "proxy:agentbar": 5 } });
-    expect((await callChat(matchingAgent, chatBody({ model: "gpt-4o-mini" }))).status).toBe(429);
+    expect((await callChat(matchingAgent, chatBody({ model: "mystery" }))).status).toBe(429);
   });
 });

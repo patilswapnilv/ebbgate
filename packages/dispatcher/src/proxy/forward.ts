@@ -21,10 +21,12 @@ import {
 } from "./pricing.js";
 import { insertProxyRequest, type ProxyOutcome, proxySpendAgentId } from "./store.js";
 import { type StreamUsage, tapUsageStream } from "./stream-usage.js";
+import { parseCacheTokens } from "./usage.js";
 
 const EMPTY_PRICING = {
   models: {},
   unknownModelUsdPerMTok: null,
+  useBundledTable: true,
   local: { mode: "zero" as const, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
 };
 
@@ -130,6 +132,10 @@ export interface SettleFields {
   status: number | null;
   tokensIn: number;
   tokensOut: number;
+  /** Cache-read tokens, when the provider reported them (default 0). */
+  tokensCacheRead?: number;
+  /** Cache-write tokens, when the provider reported them (default 0). */
+  tokensCacheWrite?: number;
   usageSource: UsageSource;
   costMicroUsd: number;
   localCostMicroUsd: number;
@@ -164,6 +170,8 @@ export interface SettleRunArgs {
 export function settleProxyRun(a: SettleRunArgs, fields: SettleFields): void {
   const createdAt = a.now().toISOString();
   const location: "local" | "hosted" = a.provider.location === "local" ? "local" : "hosted";
+  const tokensCacheRead = fields.tokensCacheRead ?? 0;
+  const tokensCacheWrite = fields.tokensCacheWrite ?? 0;
   recordSpend(a.db, {
     runId: a.runId,
     agentId: proxySpendAgentId(a.project),
@@ -172,6 +180,8 @@ export function settleProxyRun(a: SettleRunArgs, fields: SettleFields): void {
     kind: "actual",
     tokensIn: fields.tokensIn,
     tokensOut: fields.tokensOut,
+    tokensCacheRead,
+    tokensCacheWrite,
     costUsd: (location === "local" ? fields.localCostMicroUsd : fields.costMicroUsd) / MICRO_USD,
     createdAt,
   });
@@ -190,6 +200,8 @@ export function settleProxyRun(a: SettleRunArgs, fields: SettleFields): void {
     reroutedLocal: a.reroutedLocal,
     tokensIn: fields.tokensIn,
     tokensOut: fields.tokensOut,
+    tokensCacheRead,
+    tokensCacheWrite,
     usageSource: fields.usageSource,
     costMicroUsd: fields.costMicroUsd,
     localCostMicroUsd: fields.localCostMicroUsd,
@@ -233,6 +245,7 @@ export function settleProxyRun(a: SettleRunArgs, fields: SettleFields): void {
 export async function forwardChat(args: ForwardArgs): Promise<Response> {
   const { provider, model, config, logger } = args;
   const pricing = config.pricing ?? EMPTY_PRICING;
+  const pricingCtx = { kind: provider.kind, baseUrl: provider.baseUrl };
   const location: "local" | "hosted" = provider.location === "local" ? "local" : "hosted";
   const started = args.now().getTime();
   let settled = false;
@@ -445,17 +458,27 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
         const cost =
           location === "local"
             ? { costMicroUsd: 0, costSource: "local" as const }
-            : hostedCost(pricing, provider.id, model, {
-                promptTokens: usage.promptTokens,
-                completionTokens: usage.completionTokens,
-                costUsd: usage.costUsd,
-              });
+            : hostedCost(
+                pricing,
+                provider.id,
+                model,
+                {
+                  promptTokens: usage.promptTokens,
+                  completionTokens: usage.completionTokens,
+                  costUsd: usage.costUsd,
+                  cacheReadTokens: usage.cacheReadTokens,
+                  cacheWriteTokens: usage.cacheWriteTokens,
+                },
+                pricingCtx,
+              );
         warnIfUnpriced(logger, provider.id, model, cost.costSource);
         record({
           outcome,
           status,
           tokensIn: usage.promptTokens,
           tokensOut: usage.completionTokens,
+          tokensCacheRead: usage.cacheReadTokens,
+          tokensCacheWrite: usage.cacheWriteTokens,
           usageSource: usage.source,
           costMicroUsd: cost.costMicroUsd,
           localCostMicroUsd: location === "local" ? localCostMicroUsd(pricing, latencyMs) : 0,
@@ -481,10 +504,16 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
         const tokensOut = estimateTokensFromBytes(tapped.byteLength());
         const cost =
           location === "hosted"
-            ? hostedCost(pricing, provider.id, model, {
-                promptTokens: tokensIn,
-                completionTokens: tokensOut,
-              })
+            ? hostedCost(
+                pricing,
+                provider.id,
+                model,
+                {
+                  promptTokens: tokensIn,
+                  completionTokens: tokensOut,
+                },
+                pricingCtx,
+              )
             : { costMicroUsd: 0, costSource: "local" as const };
         warnIfUnpriced(logger, provider.id, model, cost.costSource);
         record({
@@ -539,10 +568,16 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     const tokensOut = estimateTokensFromBytes(bodyRead.bytesRead);
     const cost =
       location === "hosted"
-        ? hostedCost(pricing, provider.id, model, {
-            promptTokens: tokensIn,
-            completionTokens: tokensOut,
-          })
+        ? hostedCost(
+            pricing,
+            provider.id,
+            model,
+            {
+              promptTokens: tokensIn,
+              completionTokens: tokensOut,
+            },
+            pricingCtx,
+          )
         : { costMicroUsd: 0, costSource: "local" as const };
     warnIfUnpriced(logger, provider.id, model, cost.costSource);
     record({
@@ -600,13 +635,27 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     const cost =
       location === "local"
         ? { costMicroUsd: 0, costSource: "local" as const }
-        : hostedCost(pricing, provider.id, model, usage);
+        : hostedCost(
+            pricing,
+            provider.id,
+            model,
+            {
+              promptTokens: usage.promptTokens,
+              completionTokens: usage.completionTokens,
+              costUsd: usage.costUsd,
+              cacheReadTokens: usage.cacheReadTokens,
+              cacheWriteTokens: usage.cacheWriteTokens,
+            },
+            pricingCtx,
+          );
     warnIfUnpriced(logger, provider.id, model, cost.costSource);
     record({
       outcome: "ok",
       status: upstream.status,
       tokensIn: usage.promptTokens,
       tokensOut: usage.completionTokens,
+      tokensCacheRead: usage.cacheReadTokens,
+      tokensCacheWrite: usage.cacheWriteTokens,
       usageSource: "provider",
       costMicroUsd: cost.costMicroUsd,
       localCostMicroUsd: location === "local" ? localCostMicroUsd(pricing, latencyMs) : 0,
@@ -619,10 +668,16 @@ export async function forwardChat(args: ForwardArgs): Promise<Response> {
     const tokensOut = estimateTokensFromBytes(Buffer.byteLength(text));
     const cost =
       location === "hosted"
-        ? hostedCost(pricing, provider.id, model, {
-            promptTokens: tokensIn,
-            completionTokens: tokensOut,
-          })
+        ? hostedCost(
+            pricing,
+            provider.id,
+            model,
+            {
+              promptTokens: tokensIn,
+              completionTokens: tokensOut,
+            },
+            pricingCtx,
+          )
         : { costMicroUsd: 0, costSource: "local" as const };
     warnIfUnpriced(logger, provider.id, model, cost.costSource);
     record({
@@ -680,6 +735,8 @@ function extractUsage(parsed: Record<string, unknown>): {
   promptTokens: number;
   completionTokens: number;
   costUsd?: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
 } | null {
   const usage = parsed.usage;
   if (!isRecord(usage)) return null;
@@ -694,9 +751,18 @@ function extractUsage(parsed: Record<string, unknown>): {
     completionTokens < 0
   )
     return null;
-  const out: { promptTokens: number; completionTokens: number; costUsd?: number } = {
+  const cache = parseCacheTokens(usage);
+  const out: {
+    promptTokens: number;
+    completionTokens: number;
+    costUsd?: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  } = {
     promptTokens,
     completionTokens,
+    cacheReadTokens: cache.cacheReadTokens,
+    cacheWriteTokens: cache.cacheWriteTokens,
   };
   if (typeof usage.cost === "number" && Number.isFinite(usage.cost)) out.costUsd = usage.cost;
   return out;

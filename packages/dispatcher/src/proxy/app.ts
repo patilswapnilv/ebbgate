@@ -497,6 +497,8 @@ function recordBlock(
     reroutedLocal: false,
     tokensIn: 0,
     tokensOut: 0,
+    tokensCacheRead: 0,
+    tokensCacheWrite: 0,
     usageSource: "none",
     costMicroUsd: 0,
     localCostMicroUsd: 0,

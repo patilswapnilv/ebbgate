@@ -39,6 +39,8 @@ export interface ProxyRequestRecord {
   reroutedLocal: boolean;
   tokensIn: number;
   tokensOut: number;
+  tokensCacheRead: number;
+  tokensCacheWrite: number;
   usageSource: string;
   costMicroUsd: number;
   localCostMicroUsd: number;
@@ -52,9 +54,10 @@ export function insertProxyRequest(db: Db, r: ProxyRequestRecord): void {
   db.prepare(
     `INSERT INTO proxy_requests
        (id, project, tier, provider, model, requested_model, location, stream, status,
-        outcome, block_reason, rerouted_local, tokens_in, tokens_out, usage_source,
+        outcome, block_reason, rerouted_local, tokens_in, tokens_out,
+        tokens_cache_read, tokens_cache_write, usage_source,
         cost_micro_usd, local_cost_micro_usd, cost_source, latency_ms, ttfb_ms, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     r.id,
     r.project,
@@ -70,6 +73,8 @@ export function insertProxyRequest(db: Db, r: ProxyRequestRecord): void {
     r.reroutedLocal ? 1 : 0,
     r.tokensIn,
     r.tokensOut,
+    r.tokensCacheRead,
+    r.tokensCacheWrite,
     r.usageSource,
     r.costMicroUsd,
     r.localCostMicroUsd,
@@ -119,6 +124,8 @@ export function listProxyRequests(db: Db, q: ProxyRequestQuery = {}): ProxyReque
     reroutedLocal: Number(row.rerouted_local) !== 0,
     tokensIn: Number(row.tokens_in),
     tokensOut: Number(row.tokens_out),
+    tokensCacheRead: Number(row.tokens_cache_read ?? 0),
+    tokensCacheWrite: Number(row.tokens_cache_write ?? 0),
     usageSource: String(row.usage_source),
     costMicroUsd: Number(row.cost_micro_usd),
     localCostMicroUsd: Number(row.local_cost_micro_usd),
