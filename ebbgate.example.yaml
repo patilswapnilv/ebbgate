@@ -45,6 +45,7 @@ paperclip:
 #   monthlyUsd: 400
 #   warnAt: 0.8
 #   applyToLocal: false
+#   reservePct: 0            # 0-50; hold back this % of each cap for interactive projects
 #   perProviderUsd: { openai: 100 }
 #   perAgentUsd: { agent_research: 50 }
 
@@ -150,7 +151,7 @@ notify:
 #       project: agentbar
 #       tier: internal
 #   projects:                  # per-project policy; unknown project -> defaultTier
-#     agentbar: { tier: internal, dailyUsd: 2, monthlyUsd: 20 }
+#     agentbar: { tier: internal, dailyUsd: 2, monthlyUsd: 20, priority: interactive }
 #   routes:                    # model name -> provider/model; "providerId/model" also works
 #     gpt-4o-mini: { provider: openai, model: gpt-4o-mini }
 #     llama3.2: { provider: ollama, model: llama3.2 }
@@ -159,6 +160,7 @@ notify:
 #
 # pricing:
 #   models:                    # USD per 1M tokens, keyed "providerId/model"
-#     "openai/gpt-4o-mini": { inputPerMTok: 0.15, outputPerMTok: 0.60 }
+#     "openai/gpt-4o-mini": { inputPerMTok: 0.15, outputPerMTok: 0.60, cacheReadPerMTok: 0.075 }
 #   unknownModelUsdPerMTok: null   # null = unknown hosted price recorded unpriced (cost 0, flagged)
+#   useBundledTable: true          # price hosted models from the bundled offline snapshot (default true)
 #   local: { mode: zero, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 }  # zero | gpu-hour | electricity
