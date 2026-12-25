@@ -70,9 +70,19 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
   const resolution = resolveProviderModel(requestedModel, providers, routes);
   if (!resolution.ok) {
     if (resolution.reason === "ambiguous") {
-      return { ok: false, response: errors.ambiguousModel(requestedModel) };
+      return {
+        ok: false,
+        response: errors.ambiguousModel(requestedModel),
+        blockReason: "unknown_model",
+        requestedModel,
+      };
     }
-    return { ok: false, response: errors.modelNotFound(requestedModel) };
+    return {
+      ok: false,
+      response: errors.modelNotFound(requestedModel),
+      blockReason: "unknown_model",
+      requestedModel,
+    };
   }
 
   let provider = resolution.provider;

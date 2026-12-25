@@ -5,6 +5,7 @@ import type { Db } from "./db/index.js";
 import { createDemoWriter, type DemoWriter, isDemoMode } from "./demo.js";
 import { createLogger, type Logger } from "./logger.js";
 import type { PaperclipClient } from "./paperclip/types.js";
+import { createProxyRuntime, type ProxyRuntime } from "./proxy/runtime.js";
 import { admitRoutes } from "./routes/admit.js";
 import { controlRoutes } from "./routes/control.js";
 import { discoveryRoutes } from "./routes/discovery.js";
@@ -12,6 +13,7 @@ import { eventsRoutes } from "./routes/events.js";
 import { healthzRoutes } from "./routes/healthz.js";
 import { nodesRoutes } from "./routes/nodes.js";
 import { presenceRoutes } from "./routes/presence.js";
+import { proxyControlRoutes } from "./routes/proxy-control.js";
 import { runRoutes } from "./routes/run.js";
 import { statusRoutes } from "./routes/status.js";
 import { tasksRoutes } from "./routes/tasks.js";
@@ -43,6 +45,8 @@ export interface CreateAppOptions {
   notifier?: Notifier;
   /** Override the live event bus (tests). */
   events?: EventBus;
+  /** Override the shared proxy runtime (tests); defaults to one on `events`. */
+  proxyRuntime?: ProxyRuntime;
   /** Override in-flight registry (tests). */
   inflight?: InflightRegistry;
   /** Override process ops for safe stop (tests). */
@@ -66,6 +70,7 @@ export interface AppHandle {
   discovery: DiscoveryService;
   notifier: Notifier;
   events: EventBus;
+  proxyRuntime: ProxyRuntime;
   tick: () => Promise<void>;
 }
 
@@ -79,6 +84,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
   const simulateAllowed = playground || demoEnabled;
   const demo = createDemoWriter(demoEnabled, opts.demoWrite);
   const events = opts.events ?? createEventBus({ now });
+  const proxyRuntime = opts.proxyRuntime ?? createProxyRuntime(events);
   const inflight = opts.inflight ?? createInflightRegistry();
   const processOps = opts.processOps ?? createProcessOps();
   const notifier = opts.notifier ?? createNotifier(opts.config, logger, fetchFn);
@@ -119,6 +125,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
     c.set("discovery", discovery);
     c.set("notifier", notifier);
     c.set("events", events);
+    c.set("proxyRuntime", proxyRuntime);
     c.set("logger", logger);
     c.set("now", now);
     c.set("fetch", fetchFn);
@@ -139,6 +146,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
   app.route("/", runRoutes());
   app.route("/", tasksRoutes());
   app.route("/", controlRoutes());
+  app.route("/", proxyControlRoutes());
   app.route("/", admitRoutes());
 
   // Audit retention runs on the presence tick, at most once per interval.
@@ -178,6 +186,7 @@ export function createApp(opts: CreateAppOptions): AppHandle {
     discovery,
     notifier,
     events,
+    proxyRuntime,
     tick: async () => {
       pruneIfDue();
       heartbeatIfDue();

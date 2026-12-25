@@ -194,6 +194,31 @@ const MUTANTS = [
       "${" +
       "args.apiKey}`);",
   },
+  // --- localhost proxy control plane (PR 2): mutants 30–31 ---
+  {
+    name: "proxy control read scope check dropped on GET /api/proxy/spend",
+    file: "packages/dispatcher/src/routes/proxy-control.ts",
+    from:
+      '  const auth = authorizeApi(c.req.header("authorization"), c.get("config"), "read");\n' +
+      "  if (!auth.ok) return c.json({ error: auth.error }, auth.status);\n" +
+      '\n  const db = c.get("db");',
+    to:
+      '  const auth = authorizeApi(c.req.header("authorization"), c.get("config"), "read");\n' +
+      '\n  const db = c.get("db");',
+  },
+  {
+    name: "proxy spend summary leaks the provider API key",
+    file: "packages/dispatcher/src/routes/proxy-control.ts",
+    from:
+      "  return c.json({\n" +
+      "    generatedAt: now.toISOString(),\n" +
+      "    proxy: proxyStatus(db, config, runtime, project),",
+    to:
+      "  return c.json({\n" +
+      "    generatedAt: now.toISOString(),\n" +
+      "    providerKey: config.providers.openai?.apiKey,\n" +
+      "    proxy: proxyStatus(db, config, runtime, project),",
+  },
 ];
 
 const originals = new Map();

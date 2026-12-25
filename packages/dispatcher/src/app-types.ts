@@ -3,6 +3,7 @@ import type { Db } from "./db/index.js";
 import type { DemoWriter } from "./demo.js";
 import type { Logger } from "./logger.js";
 import type { PaperclipClient } from "./paperclip/types.js";
+import type { ProxyRuntime } from "./proxy/runtime.js";
 import type { DiscoveryService } from "./services/discovery.js";
 import type { EventBus } from "./services/events.js";
 import type { InflightRegistry } from "./services/inflight.js";
@@ -18,6 +19,8 @@ export type AppVariables = {
   discovery: DiscoveryService;
   notifier: Notifier;
   events: EventBus;
+  /** Shared proxy runtime: in-flight registry + the shared event bus. */
+  proxyRuntime: ProxyRuntime;
   logger: Logger;
   now: () => Date;
   fetch: typeof fetch;

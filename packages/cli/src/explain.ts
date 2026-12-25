@@ -236,6 +236,36 @@ function classifyStatusFailure(message: string): SwiftBarDispatcherState {
   return { kind: "error", message };
 }
 
+/**
+ * Compact proxy summary for `status --json`. Returns null when the dispatcher
+ * has no proxy control route (404) or the request fails, so the status output is
+ * unchanged on older dispatchers. Never throws.
+ */
+async function fetchProxySummary(
+  c: Common,
+  fetchFn: typeof fetch,
+): Promise<Record<string, unknown> | null> {
+  const r = await getJson(c, "/api/proxy/spend", fetchFn);
+  if (!r.ok) return null;
+  const body = r.body as {
+    proxy?: { enabled?: unknown; paused?: unknown; pausedScopes?: unknown; inFlight?: unknown };
+    today?: { costUsd?: unknown };
+    pace?: { daily?: { status?: unknown }; monthly?: { status?: unknown } };
+  };
+  if (body === null || typeof body !== "object" || !body.proxy) return null;
+  return {
+    enabled: body.proxy.enabled === true,
+    paused: body.proxy.paused === true,
+    pausedScopes: Array.isArray(body.proxy.pausedScopes) ? body.proxy.pausedScopes : [],
+    inFlight: typeof body.proxy.inFlight === "number" ? body.proxy.inFlight : 0,
+    todayCostUsd: typeof body.today?.costUsd === "number" ? body.today.costUsd : 0,
+    pace: {
+      daily: body.pace?.daily?.status ?? null,
+      monthly: body.pace?.monthly?.status ?? null,
+    },
+  };
+}
+
 /** `ebbgate status`. Without a dispatcher secret, falls back to the node-local view. */
 export async function runStatusCommand(argv: string[], deps: ExplainDeps = {}): Promise<number> {
   const d = resolveDeps(deps);
@@ -275,6 +305,11 @@ export async function runStatusCommand(argv: string[], deps: ExplainDeps = {}): 
     return EXPLAIN_EXIT.error;
   }
   if (c.json) {
+    const body = r.body as Record<string, unknown>;
+    if (body !== null && typeof body === "object" && !Array.isArray(body)) {
+      const proxy = await fetchProxySummary(c, d.fetchFn);
+      if (proxy) body.proxy = proxy;
+    }
     d.out(JSON.stringify(r.body, null, 2));
     return EXPLAIN_EXIT.ok;
   }
