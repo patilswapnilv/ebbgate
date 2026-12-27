@@ -150,6 +150,12 @@ const proxyProjectSchema = z
     dailyUsd: z.number().nonnegative().optional(),
     /** Per-project monthly USD cap (UTC month). */
     monthlyUsd: z.number().nonnegative().optional(),
+    /**
+     * Request priority. `background` projects have `budgets.reservePct` held
+     * back from every cap that applies to them; `interactive` (default) keeps
+     * the full caps. Config-only — a client can never set this.
+     */
+    priority: z.enum(["interactive", "background"]).default("interactive"),
   })
   .strict();
 
@@ -193,6 +199,10 @@ const pricingModelSchema = z
   .object({
     inputPerMTok: z.number().nonnegative(),
     outputPerMTok: z.number().nonnegative(),
+    /** Optional cache-read rate (USD / 1M tokens); falls back to `inputPerMTok`. */
+    cacheReadPerMTok: z.number().nonnegative().optional(),
+    /** Optional cache-write rate (USD / 1M tokens); falls back to `inputPerMTok`. */
+    cacheWritePerMTok: z.number().nonnegative().optional(),
   })
   .strict();
 
@@ -202,6 +212,11 @@ const pricingSchema = z
     models: z.record(z.string().min(1), pricingModelSchema).default({}),
     /** USD per 1M tokens for a hosted model with no table entry. null = unpriced. */
     unknownModelUsdPerMTok: z.number().nonnegative().nullable().default(null),
+    /**
+     * Use the bundled, versioned offline price snapshot for hosted models with
+     * no `models` entry. No network call is ever made. Default true.
+     */
+    useBundledTable: z.boolean().default(true),
     /** How to cost local inference. */
     local: z
       .object({
@@ -419,6 +434,13 @@ export const configSchema = z
          * spend cap must not stall free local work.
          */
         applyToLocal: z.boolean().default(false),
+        /**
+         * Percentage (0–50) of every cap held back for `interactive` projects.
+         * `background` projects (see `proxy.projects.<name>.priority`) are
+         * enforced against `cap × (1 - reservePct/100)`; interactive projects
+         * keep the full cap. Default 0: behaviour is unchanged.
+         */
+        reservePct: z.number().min(0).max(50).default(0),
       })
       .strict()
       .optional(),

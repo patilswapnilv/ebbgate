@@ -1,0 +1,512 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-24",
+  "unit": "USD per 1M tokens",
+  "source": "OpenRouter public model list (https://openrouter.ai/api/v1/models), snapshot 2026-12-24",
+  "models": {
+    "anthropic/claude-fable-5": {
+      "inputPerMTok": 10,
+      "outputPerMTok": 50,
+      "cacheReadPerMTok": 1,
+      "cacheWritePerMTok": 12.5
+    },
+    "anthropic/claude-fable-5.1": {
+      "inputPerMTok": 10,
+      "outputPerMTok": 50,
+      "cacheReadPerMTok": 0.25,
+      "cacheWritePerMTok": 12.5
+    },
+    "anthropic/claude-fable-5.2": {
+      "inputPerMTok": 8,
+      "outputPerMTok": 40,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": 10
+    },
+    "anthropic/claude-haiku-4.5": {
+      "inputPerMTok": 1,
+      "outputPerMTok": 5,
+      "cacheReadPerMTok": 0.1,
+      "cacheWritePerMTok": 1.25
+    },
+    "anthropic/claude-haiku-5.5": {
+      "inputPerMTok": 0.1,
+      "outputPerMTok": 0.5,
+      "cacheReadPerMTok": 0.01,
+      "cacheWritePerMTok": 0.125
+    },
+    "anthropic/claude-mythos-5": {
+      "inputPerMTok": 10,
+      "outputPerMTok": 50,
+      "cacheReadPerMTok": 1,
+      "cacheWritePerMTok": 12.5
+    },
+    "anthropic/claude-mythos-5.1": {
+      "inputPerMTok": 10,
+      "outputPerMTok": 50,
+      "cacheReadPerMTok": 0.25,
+      "cacheWritePerMTok": 12.5
+    },
+    "anthropic/claude-mythos-5.2": {
+      "inputPerMTok": 8,
+      "outputPerMTok": 40,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": 10
+    },
+    "anthropic/claude-opus-4.1": {
+      "inputPerMTok": 15,
+      "outputPerMTok": 75,
+      "cacheReadPerMTok": 1.5,
+      "cacheWritePerMTok": 18.75
+    },
+    "anthropic/claude-opus-4.5": {
+      "inputPerMTok": 5,
+      "outputPerMTok": 25,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": 6.25
+    },
+    "anthropic/claude-opus-4.6": {
+      "inputPerMTok": 5,
+      "outputPerMTok": 25,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": 6.25
+    },
+    "anthropic/claude-opus-4.7": {
+      "inputPerMTok": 5,
+      "outputPerMTok": 25,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": 6.25
+    },
+    "anthropic/claude-opus-4.8": {
+      "inputPerMTok": 5,
+      "outputPerMTok": 25,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": 6.25
+    },
+    "anthropic/claude-opus-5": {
+      "inputPerMTok": 5,
+      "outputPerMTok": 25,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": 6.25
+    },
+    "anthropic/claude-opus-5.5": {
+      "inputPerMTok": 4,
+      "outputPerMTok": 20,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": 5
+    },
+    "anthropic/claude-opus-5.6": {
+      "inputPerMTok": 4,
+      "outputPerMTok": 20,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": 5
+    },
+    "anthropic/claude-sonnet-4.5": {
+      "inputPerMTok": 3,
+      "outputPerMTok": 15,
+      "cacheReadPerMTok": 0.3,
+      "cacheWritePerMTok": 3.75
+    },
+    "anthropic/claude-sonnet-4.6": {
+      "inputPerMTok": 3,
+      "outputPerMTok": 15,
+      "cacheReadPerMTok": 0.3,
+      "cacheWritePerMTok": 3.75
+    },
+    "anthropic/claude-sonnet-5": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": 2.5
+    },
+    "anthropic/claude-sonnet-5.5": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.1,
+      "cacheWritePerMTok": 2.5
+    },
+    "anthropic/claude-sonnet-5.6": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.1,
+      "cacheWritePerMTok": 2.5
+    },
+    "deepseek/deepseek-chat": {
+      "inputPerMTok": 0.2574,
+      "outputPerMTok": 1.0287,
+      "cacheReadPerMTok": null,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v3.2": {
+      "inputPerMTok": 0.26,
+      "outputPerMTok": 0.38,
+      "cacheReadPerMTok": 0.13,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v4-flash": {
+      "inputPerMTok": 0.09,
+      "outputPerMTok": 0.18,
+      "cacheReadPerMTok": 0.018,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v4-flash-0731": {
+      "inputPerMTok": 0.06,
+      "outputPerMTok": 0.18,
+      "cacheReadPerMTok": 0.015,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v4-flash-vision-exp": {
+      "inputPerMTok": 0.2156,
+      "outputPerMTok": 0.6468,
+      "cacheReadPerMTok": 0.0069,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v4-pro": {
+      "inputPerMTok": 0.87894,
+      "outputPerMTok": 1.5146,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v4-pro-0813": {
+      "inputPerMTok": 0.66,
+      "outputPerMTok": 1.98,
+      "cacheReadPerMTok": 0.022,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v4.1-flash": {
+      "inputPerMTok": 0.13,
+      "outputPerMTok": 0.59,
+      "cacheReadPerMTok": 0.002,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v4.1-flash-1017": {
+      "inputPerMTok": 0.098,
+      "outputPerMTok": 0.294,
+      "cacheReadPerMTok": 0.0029,
+      "cacheWritePerMTok": null
+    },
+    "deepseek/deepseek-v4.1-flash-1214": {
+      "inputPerMTok": 0.02,
+      "outputPerMTok": 0.1,
+      "cacheReadPerMTok": 0.018,
+      "cacheWritePerMTok": null
+    },
+    "google/gemini-2.5-flash-lite": {
+      "inputPerMTok": 0.1,
+      "outputPerMTok": 0.4,
+      "cacheReadPerMTok": 0.01,
+      "cacheWritePerMTok": 0.083333
+    },
+    "google/gemini-3.1-flash-lite": {
+      "inputPerMTok": 0.25,
+      "outputPerMTok": 1.5,
+      "cacheReadPerMTok": 0.025,
+      "cacheWritePerMTok": 0.083333
+    },
+    "google/gemini-3.5-flash": {
+      "inputPerMTok": 1.5,
+      "outputPerMTok": 9,
+      "cacheReadPerMTok": 0.15,
+      "cacheWritePerMTok": 0.083333
+    },
+    "google/gemini-3.5-flash-lite": {
+      "inputPerMTok": 0.3,
+      "outputPerMTok": 2.5,
+      "cacheReadPerMTok": 0.03,
+      "cacheWritePerMTok": 0.083333
+    },
+    "google/gemini-3.6-flash": {
+      "inputPerMTok": 0.75,
+      "outputPerMTok": 3.75,
+      "cacheReadPerMTok": 0.075,
+      "cacheWritePerMTok": 0.041667
+    },
+    "google/gemini-3.7-flash": {
+      "inputPerMTok": 0.75,
+      "outputPerMTok": 3.75,
+      "cacheReadPerMTok": 0.075,
+      "cacheWritePerMTok": 0.041667
+    },
+    "google/gemini-3.8-flash": {
+      "inputPerMTok": 0.825,
+      "outputPerMTok": 4.125,
+      "cacheReadPerMTok": 0.0825,
+      "cacheWritePerMTok": 0.041667
+    },
+    "google/gemini-4-argon": {
+      "inputPerMTok": 4,
+      "outputPerMTok": 20,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": null
+    },
+    "google/gemini-4-carbon": {
+      "inputPerMTok": 4,
+      "outputPerMTok": 20,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": null
+    },
+    "google/gemini-4-hydrogen": {
+      "inputPerMTok": 1.5,
+      "outputPerMTok": 7.5,
+      "cacheReadPerMTok": 0.075,
+      "cacheWritePerMTok": null
+    },
+    "google/gemini-4-neon": {
+      "inputPerMTok": 3,
+      "outputPerMTok": 15,
+      "cacheReadPerMTok": 0.15,
+      "cacheWritePerMTok": null
+    },
+    "google/gemini-helium": {
+      "inputPerMTok": 1.5,
+      "outputPerMTok": 7.5,
+      "cacheReadPerMTok": 0.075,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-4.1": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 8,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-4.1-mini": {
+      "inputPerMTok": 0.4,
+      "outputPerMTok": 1.6,
+      "cacheReadPerMTok": 0.1,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-4.1-nano": {
+      "inputPerMTok": 0.1,
+      "outputPerMTok": 0.4,
+      "cacheReadPerMTok": 0.03,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-4o": {
+      "inputPerMTok": 2.5,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 1.25,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-4o-mini": {
+      "inputPerMTok": 0.15,
+      "outputPerMTok": 0.6,
+      "cacheReadPerMTok": 0.075,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5": {
+      "inputPerMTok": 1.25,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.125,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5-mini": {
+      "inputPerMTok": 0.25,
+      "outputPerMTok": 2,
+      "cacheReadPerMTok": 0.03,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5-nano": {
+      "inputPerMTok": 0.05,
+      "outputPerMTok": 0.4,
+      "cacheReadPerMTok": 0.01,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.1": {
+      "inputPerMTok": 1.25,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.125,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.1-codex": {
+      "inputPerMTok": 1.25,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.13,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.2": {
+      "inputPerMTok": 1.75,
+      "outputPerMTok": 14,
+      "cacheReadPerMTok": 0.175,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.3-codex": {
+      "inputPerMTok": 1.75,
+      "outputPerMTok": 14,
+      "cacheReadPerMTok": 0.175,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.4": {
+      "inputPerMTok": 2.5,
+      "outputPerMTok": 15,
+      "cacheReadPerMTok": 0.25,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.4-mini": {
+      "inputPerMTok": 0.75,
+      "outputPerMTok": 4.5,
+      "cacheReadPerMTok": 0.075,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.4-nano": {
+      "inputPerMTok": 0.2,
+      "outputPerMTok": 1.25,
+      "cacheReadPerMTok": 0.02,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.5": {
+      "inputPerMTok": 5,
+      "outputPerMTok": 30,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": null
+    },
+    "openai/gpt-5.6-luna": {
+      "inputPerMTok": 0.2,
+      "outputPerMTok": 1.2,
+      "cacheReadPerMTok": 0.02,
+      "cacheWritePerMTok": 0.25
+    },
+    "openai/gpt-5.6-sol": {
+      "inputPerMTok": 5.5,
+      "outputPerMTok": 33,
+      "cacheReadPerMTok": 0.55,
+      "cacheWritePerMTok": 6.875
+    },
+    "openai/gpt-5.6-terra": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 12,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": 2.5
+    },
+    "openai/gpt-6-astra": {
+      "inputPerMTok": 10,
+      "outputPerMTok": 50,
+      "cacheReadPerMTok": 1,
+      "cacheWritePerMTok": 12.5
+    },
+    "openai/gpt-6-astra-pro": {
+      "inputPerMTok": 10,
+      "outputPerMTok": 50,
+      "cacheReadPerMTok": 1,
+      "cacheWritePerMTok": 12.5
+    },
+    "openai/gpt-6-luna": {
+      "inputPerMTok": 0.1,
+      "outputPerMTok": 0.5,
+      "cacheReadPerMTok": 0.01,
+      "cacheWritePerMTok": 0.125
+    },
+    "openai/gpt-6-luna-pro": {
+      "inputPerMTok": 0.1,
+      "outputPerMTok": 0.5,
+      "cacheReadPerMTok": 0.01,
+      "cacheWritePerMTok": 0.125
+    },
+    "openai/gpt-6-sol": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": 2.5
+    },
+    "openai/gpt-6-sol-pro": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": 2.5
+    },
+    "openai/gpt-6.1-sol": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.1,
+      "cacheWritePerMTok": 2.5
+    },
+    "openai/gpt-6.1-sol-pro": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.1,
+      "cacheWritePerMTok": 2.5
+    },
+    "openai/gpt-6.1-terra": {
+      "inputPerMTok": 1,
+      "outputPerMTok": 5,
+      "cacheReadPerMTok": 0.05,
+      "cacheWritePerMTok": 1.25
+    },
+    "openai/gpt-6.1-terra-pro": {
+      "inputPerMTok": 1,
+      "outputPerMTok": 5,
+      "cacheReadPerMTok": 0.05,
+      "cacheWritePerMTok": 1.25
+    },
+    "openai/gpt-6.2-astra": {
+      "inputPerMTok": 8,
+      "outputPerMTok": 40,
+      "cacheReadPerMTok": 0.4,
+      "cacheWritePerMTok": 10
+    },
+    "openai/gpt-6.2-astra-pro": {
+      "inputPerMTok": 8,
+      "outputPerMTok": 40,
+      "cacheReadPerMTok": 0.4,
+      "cacheWritePerMTok": 10
+    },
+    "openai/gpt-6.2-cyber": {
+      "inputPerMTok": 40,
+      "outputPerMTok": 200,
+      "cacheReadPerMTok": 2,
+      "cacheWritePerMTok": 50
+    },
+    "openai/gpt-6.2-sol": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.1,
+      "cacheWritePerMTok": 2.5
+    },
+    "openai/gpt-6.2-sol-pro": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10,
+      "cacheReadPerMTok": 0.1,
+      "cacheWritePerMTok": 2.5
+    },
+    "openai/gpt-6.3-astra": {
+      "inputPerMTok": 8,
+      "outputPerMTok": 40,
+      "cacheReadPerMTok": 0.4,
+      "cacheWritePerMTok": 10
+    },
+    "x-ai/grok-4.20": {
+      "inputPerMTok": 1.25,
+      "outputPerMTok": 2.5,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": null
+    },
+    "x-ai/grok-4.20-multi-agent": {
+      "inputPerMTok": 1.25,
+      "outputPerMTok": 2.5,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": null
+    },
+    "x-ai/grok-4.3": {
+      "inputPerMTok": 1.25,
+      "outputPerMTok": 2.5,
+      "cacheReadPerMTok": 0.2,
+      "cacheWritePerMTok": null
+    },
+    "x-ai/grok-4.5": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 6,
+      "cacheReadPerMTok": 0.3,
+      "cacheWritePerMTok": null
+    },
+    "x-ai/grok-4.6": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 6,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": null
+    },
+    "x-ai/grok-4.7": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 6,
+      "cacheReadPerMTok": 0.5,
+      "cacheWritePerMTok": null
+    }
+  }
+}

@@ -9,6 +9,15 @@ while metering what it forwards. It is **off by default**.
 > PR 2 (the AgentBar control plane: `/api/proxy/spend`, `/events`,
 > `/stop`, `/pause`, `/resume`) and the `ebbgate proxy` / `ebbgate budget` CLI
 > commands that drive those routes from a terminal.
+>
+> **PR 2.5** makes the metering accurate for prompt-cached coding-agent traffic:
+> cache-read/cache-write tokens are recorded and priced at cache rates, hosted
+> models are priced out of the box from a bundled offline snapshot (no network),
+> `GET /api/proxy/spend` gains an **exhaustion** decision ("will this budget last
+> until reset?") plus a token breakdown, `budgets.reservePct` holds part of each
+> cap back for `interactive` projects, and `ebbgate proxy status --oneline`
+> prints a one-line statusline for hooks. Agent Bar can render `exhaustion`,
+> `reserve` and the cache fields later.
 
 ## What it is
 
@@ -52,7 +61,7 @@ proxy:
       project: agentbar
       tier: internal
   projects: # per-project policy; unknown project -> defaultTier
-    agentbar: { tier: internal, dailyUsd: 2, monthlyUsd: 20 }
+    agentbar: { tier: internal, dailyUsd: 2, monthlyUsd: 20, priority: interactive }
   routes: # model name -> provider/model; "providerId/model" also works
     gpt-4o-mini: { provider: openai, model: gpt-4o-mini }
     llama3.2: { provider: ollama, model: llama3.2 }
@@ -61,10 +70,17 @@ proxy:
 
 pricing:
   models: # USD per 1M tokens, keyed "providerId/model"
-    "openai/gpt-4o-mini": { inputPerMTok: 0.15, outputPerMTok: 0.60 }
+    "openai/gpt-4o-mini": { inputPerMTok: 0.15, outputPerMTok: 0.60, cacheReadPerMTok: 0.075 }
   unknownModelUsdPerMTok: null # null = unknown hosted price recorded unpriced (cost 0, flagged)
+  useBundledTable: true # price hosted models from the bundled offline snapshot (default true)
   local: { mode: zero, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 } # zero | gpu-hour | electricity
 ```
+
+`proxy.projects.<name>.priority` is `interactive` (default) or `background`; it
+comes **only from config** — never from a request header or body, so a client
+cannot promote itself. With `budgets.reservePct > 0`, a `background` project is
+enforced against `cap × (1 - reservePct/100)` for every applicable cap, holding
+the rest back for interactive projects. See "Reserve buffer" below.
 
 Config load fails with a clear message when `proxy.port` equals `server.port`,
 when a route names an unknown provider, or when `localFallbackModel` does not
@@ -102,19 +118,74 @@ resolve to a local provider.
    `429 ebbgate_budget_exceeded`. Local targets are blocked only when
    `budgets.applyToLocal` is true. In-flight requests hold an estimated
    `spend_ledger` row, so concurrent requests cannot overshoot a cap together.
+   A hosted model with no price is refused under a cap (`budget:unpriced-hosted`)
+   — but the bundled snapshot prices most hosted models, so this is rare.
 5. **Reserve** — an estimated `spend_ledger` row (`run_id = proxy:<uuid>`,
    `target` local|paid) is appended before forwarding and replaced by the actual
    row on settle.
 
+### Reserve buffer
+
+`budgets.reservePct` (number, 0–50, default `0`) holds back part of each cap for
+interactive projects:
+
+- `reservePct = 0` (default): behaviour is exactly as before for every project.
+- `reservePct > 0`: for a project whose `proxy.projects.<name>.priority` is
+  `background`, every cap that applies to the request (global daily/monthly,
+  per-provider, per-agent `proxy:<project>`, and that project's own
+  `dailyUsd`/`monthlyUsd`) is enforced against the reduced cap
+  `cap × (1 - reservePct/100)`, keeping the same comparison operators and the
+  same reservation accounting. `interactive` projects keep the full caps, so the
+  reserve stays available to them.
+- Applies only where the budget gate applies today (hosted targets, plus local
+  when `budgets.applyToLocal` is true).
+
+A request blocked by the reduced cap keeps outcome `blocked_budget` and HTTP
+`429 ebbgate_budget_exceeded`, with `block_reason` `budget:reserve:<scope>`
+(e.g. `budget:reserve:daily`) and a message like
+`Ebbgate budget reserve reached (daily 4.76/4.75 USD; 5% reserved for interactive projects)`.
+A request that would also exceed the full cap keeps the normal
+`budget:<scope>` reason.
+
 ## Metering and storage
 
 Migration `016_proxy_requests.sql` adds `proxy_requests` (one row per request
-that reaches recording or forwarding, append-only) and `proxy_state`. Requests
+that reaches recording or forwarding, append-only) and `proxy_state`. Migration
+`017_proxy_cache_tokens.sql` adds `tokens_cache_read` / `tokens_cache_write` to
+`proxy_requests` and `spend_ledger` (both `NOT NULL DEFAULT 0`; `ALTER TABLE …
+ADD COLUMN` leaves the append-only triggers intact). Requests
 rejected before the gates — malformed JSON, a missing or wrong-typed `model`,
-an unauthorised client token — return early and leave no row. Hosted cost priority: provider-reported
-`usage.cost` → `pricing.models` table → `pricing.unknownModelUsdPerMTok` →
-unpriced (0, logged once per model). Local cost follows `pricing.local.mode`
-(`gpu-hour`, `electricity` or `zero`). All costs are integer micro-USD.
+an unauthorised client token — return early and leave no row.
+
+**Cache tokens.** `tokens_in` keeps storing the provider's prompt token count
+exactly as before. Cache reads/writes are parsed from the provider usage
+(OpenAI `prompt_tokens_details.cached_tokens`, Anthropic-style /
+OpenRouter `cache_read_input_tokens` / `cache_creation_input_tokens`,
+`cached_tokens`) and stored separately. OpenAI's `prompt_tokens` _includes_
+cached tokens; when a gateway reports cache tokens _in addition_ to
+`prompt_tokens` (`cache_read + cache_write > prompt_tokens`) `prompt_tokens` is
+treated as the uncached part. Cache-aware pricing computes
+`uncached_in × input + cache_read × cacheReadRate + cache_write × cacheWriteRate + tokens_out × output`,
+where a missing cache rate falls back to the input rate (identical to the
+previous cost when no cache rates are known). Requests without provider usage
+(estimated / none) store `0`. Reservations still price the prompt at the input
+rate (an upper bound; a reservation cannot know cache hits in advance).
+
+**Cost priority (hosted):** provider-reported `usage.cost` (`cost_source:
+provider`) → user `pricing.models["<providerId>/<model>"]` (`table`) → bundled
+offline snapshot when `pricing.useBundledTable` is true (`table`) →
+`pricing.unknownModelUsdPerMTok` (`table`) → unpriced (`unpriced`, 0, logged
+once per model). The bundled snapshot (`proxy/pricing-bundled.json`,
+`updatedAt` exposed as `pricing.bundledUpdatedAt` on `GET /api/proxy/spend`) is
+static data — no network call is ever made. Lookup keys are `vendor/model`:
+the upstream model id itself when it contains `/` (OpenRouter style), else
+`<provider kind>/<model>`, with a trailing `-YYYY-MM-DD` / `-YYYYMMDD` date
+suffix stripped and retried once. A user table entry always overrides the
+bundled snapshot, and a user entry that omits cache rates uses its own input
+rate for cache tokens (bundled cache rates are never mixed in). Local cost
+follows `pricing.local.mode` (`gpu-hour`, `electricity` or `zero`). All costs
+are integer micro-USD. `cost_source: "table"` covers both the user table and
+the bundled snapshot.
 
 Streaming: Ebbgate asks upstream for `stream_options.include_usage = true`,
 captures the usage chunk, and drops the usage-only chunk before relaying unless
@@ -181,6 +252,8 @@ Optional query parameters: `project` (must match the project-name regex, else
     "errors": 1,
     "tokensIn": 4200,
     "tokensOut": 1800,
+    "tokensCacheRead": 3000,
+    "tokensCacheWrite": 400,
     "costUsd": 0.0123,
     "localCostUsd": 0
   },
@@ -191,6 +264,8 @@ Optional query parameters: `project` (must match the project-name regex, else
     "errors": 4,
     "tokensIn": 90000,
     "tokensOut": 40000,
+    "tokensCacheRead": 60000,
+    "tokensCacheWrite": 8000,
     "costUsd": 0.41,
     "localCostUsd": 0
   },
@@ -202,7 +277,14 @@ Optional query parameters: `project` (must match the project-name regex, else
       "ratio": 0.00615,
       "elapsedFraction": 0.4167,
       "projectedUsd": 0.0295,
-      "status": "on_track"
+      "status": "on_track",
+      "exhaustion": {
+        "burnUsdPerHour": 0.031,
+        "secondsUntilReset": 50400,
+        "projectedExhaustionSeconds": null,
+        "willLastUntilReset": true,
+        "label": "Lasts until reset"
+      }
     },
     "monthly": {
       "spentUsd": 0.41,
@@ -210,9 +292,32 @@ Optional query parameters: `project` (must match the project-name regex, else
       "ratio": 0.0205,
       "elapsedFraction": 0.63,
       "projectedUsd": 0.65,
-      "status": "on_track"
+      "status": "on_track",
+      "exhaustion": {
+        "burnUsdPerHour": 0.0325,
+        "secondsUntilReset": 967680,
+        "projectedExhaustionSeconds": null,
+        "willLastUntilReset": true,
+        "label": "Lasts until reset"
+      }
     }
   },
+  "tokens": {
+    "today": {
+      "tokensIn": 4200,
+      "tokensOut": 1800,
+      "tokensCacheRead": 3000,
+      "tokensCacheWrite": 400
+    },
+    "month": {
+      "tokensIn": 90000,
+      "tokensOut": 40000,
+      "tokensCacheRead": 60000,
+      "tokensCacheWrite": 8000
+    }
+  },
+  "reserve": { "reservePct": 0, "appliesTo": "background", "backgroundProjects": [] },
+  "pricing": { "useBundledTable": true, "bundledUpdatedAt": "2026-12-24" },
   "projects": [
     {
       "project": "agentbar",
@@ -232,6 +337,8 @@ Optional query parameters: `project` (must match the project-name regex, else
       "requests": 8,
       "tokensIn": 3000,
       "tokensOut": 1200,
+      "tokensCacheRead": 2000,
+      "tokensCacheWrite": 300,
       "costUsd": 0.0123
     }
   ],
@@ -264,6 +371,20 @@ capUsd` (null without a cap). `status` is `no_cap`, `exceeded` (a zero cap is
 exceeded), `ahead` (`projectedUsd > capUsd`) or `on_track`. `budgets` is exactly
 `budgetSnapshot()`. `recent` is ids, enums and counters only — never prompts,
 messages, completions or header values.
+
+**`pace.*.exhaustion`** turns the pace into a decision. `secondsUntilReset` is
+the time to the end of the UTC day/month; `burnUsdPerHour` is
+`spentUsd / max(60, elapsedSeconds) × 3600` (6 dp); with a cap,
+`projectedExhaustionSeconds = (capUsd - spentUsd) / burnUsdPerHour × 3600` and
+`willLastUntilReset` is `projectedExhaustionSeconds >= secondsUntilReset`. The
+`label` is `No cap`, `Cap reached`, `Lasts until reset` or
+`Runs out in <duration>` (ASCII: `<1m`, `42m`, `4h 20m`, `3d 4h`). **`tokens`**
+is the cache breakdown for today and this month (respecting `project`); each
+`recent` row and `byModel` entry also carries `tokensCacheRead` /
+`tokensCacheWrite`. **`reserve`** reports `reservePct`, `appliesTo:
+"background"` and the configured `backgroundProjects`. **`pricing`** reports
+whether the bundled table is on and its snapshot date. All four are additive:
+older clients ignore them.
 
 ### GET /api/proxy/events
 
@@ -346,7 +467,7 @@ terminal, so an operator never has to write `curl`. They talk to the **dispatche
 listener (`server.port`, default `8790`), never the proxy port.
 
 ```
-ebbgate proxy [status] [--project NAME] [--json]
+ebbgate proxy [status] [--project NAME] [--oneline] [--json]
 ebbgate proxy spend  [--project NAME] [--since ISO] [--limit N] [--json]
 ebbgate proxy events [--project NAME] [--json]
 ebbgate proxy pause  [--project NAME] [--json]
@@ -357,18 +478,44 @@ ebbgate budget [--json]
 
 | Command                  | Route                                     | What it does                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `proxy` / `proxy status` | `GET /api/proxy/spend`                    | Proxy enabled/port, paused state and scopes, in-flight count, today's and this month's requests/cost, and daily/monthly pace.                                                                                                                                                                                                                        |
+| `proxy` / `proxy status` | `GET /api/proxy/spend`                    | Proxy enabled/port, paused state and scopes, in-flight count, today's and this month's requests/cost, and daily/monthly pace + exhaustion. `--oneline` prints one plain-ASCII statusline.                                                                                                                                                            |
 | `proxy spend`            | `GET /api/proxy/spend`                    | Spend summary with breakdowns by project, provider, model and local-vs-hosted, plus the recent requests list. `--since` and `--limit` (integer 1..500) pass through to the route.                                                                                                                                                                    |
 | `proxy events`           | `GET /api/proxy/events` (SSE)             | Streams live `proxy.*` and budget events until Ctrl-C / SIGTERM. Human mode prints one line per event (time, type, short id/counter summary); `--json` prints one event per line (NDJSON), exactly as received. Comment lines (`:`) are ignored and frames split across chunks are reassembled. Exits 0 on a clean interrupt; it does not reconnect. |
 | `proxy pause`            | `POST /api/proxy/pause`                   | Refuses new requests for all projects, or one project with `--project NAME`.                                                                                                                                                                                                                                                                         |
 | `proxy stop`             | `POST /api/proxy/stop`                    | `mode: "pause"` by default; `--abort` sends `mode: "abort"` and also aborts in-flight requests, printing how many were aborted.                                                                                                                                                                                                                      |
 | `proxy resume`           | `POST /api/proxy/resume`                  | Clears the pause for the scope. If a global pause still applies it says so.                                                                                                                                                                                                                                                                          |
-| `budget`                 | `GET /budgets` (+ `GET /api/proxy/spend`) | Daily/monthly spent vs cap and ratio, `warnAt`, `applyToLocal`, and per-provider / per-agent lines. Also shows proxy pace when the control route exists.                                                                                                                                                                                             |
+| `budget`                 | `GET /budgets` (+ `GET /api/proxy/spend`) | Daily/monthly spent vs cap and ratio, `warnAt`, `applyToLocal`, and per-provider / per-agent lines. Also shows proxy pace, exhaustion and the reserve when the control route exists.                                                                                                                                                                 |
 
 `--project NAME` maps to `?project=NAME` on reads and `scope: { "project": NAME }`
 in POST bodies; without it the scope is `all`. Project names must match
 `/^[a-z0-9][a-z0-9_-]{0,63}$/`. POST bodies are JSON with
 `content-type: application/json`.
+
+`proxy status --oneline` prints exactly one plain-ASCII line (no colour) ending
+with a newline, for Claude Code hooks, tmux and shell prompts:
+
+```
+ebbgate: $1.42/$5.00 (28%) | lasts until reset | 0 in-flight
+ebbgate: $4.80/$5.00 (96%) | runs out in 1h 05m | 2 in-flight
+ebbgate: PAUSED | $1.42/$5.00 (28%) | lasts until reset | 0 in-flight
+ebbgate: $0.12 | no cap | 0 in-flight
+ebbgate: proxy disabled | $0.00 | no cap | 0 in-flight
+```
+
+It uses the daily pace, lower-cases the exhaustion label, shows `no cap` when
+`capUsd` is null and prefixes the project with `--project` (`ebbgate[agentbar]: …`).
+`--oneline` is only valid on `status`; with `--json` it is a usage error (exit 2).
+It never prints tokens, keys or credential-bearing URLs. A dispatcher error
+prints a short one-line ASCII message on stderr (`ebbgate: dispatcher
+unreachable`, `ebbgate: unauthorized`) and exits 2, so a prompt never shows
+secrets or stack traces.
+
+Human `proxy status` / `proxy spend` add `exhaustion daily: <label>` /
+`exhaustion monthly: <label>` (omitted for an older dispatcher), a
+`cache today: read N write M (in T)` line, a `reserve: …` line when
+`reservePct > 0`, and cache counts on recent/by-model rows. `ebbgate budget`
+adds the exhaustion labels and the reserve. `--json` prints the server response
+unchanged, so the new fields appear automatically.
 
 Human output is short labelled lines; money is printed as USD (`$0.0123`) and a
 missing cap shows as `no cap`. `--json` prints the server's JSON response

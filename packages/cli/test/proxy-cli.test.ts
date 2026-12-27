@@ -202,6 +202,81 @@ describe("ebbgate proxy / budget against the real dispatcher", () => {
       expect(body.filter.project).toBe("agentbar");
       expect(body).toEqual(await getJson("/api/proxy/spend?project=agentbar&limit=1"));
     });
+
+    it("prints a one-line statusline for hooks", async () => {
+      expect(await runProxyCommand(["status", "--oneline"], deps())).toBe(EXPLAIN_EXIT.ok);
+      const line = out.join("\n");
+      expect(line).toMatch(/^ebbgate: /);
+      expect(line).toContain("in-flight");
+      // One line only, plain ASCII, no colour escapes.
+      expect(line.includes("\n")).toBe(false);
+      expect([...line].every((ch) => (ch.codePointAt(0) ?? 0) < 0x80)).toBe(true);
+
+      out = [];
+      expect(await runProxyCommand(["status", "--oneline", "--project", "agentbar"], deps())).toBe(
+        EXPLAIN_EXIT.ok,
+      );
+      expect(out.join("\n")).toMatch(/^ebbgate\[agentbar\]: /);
+
+      // --oneline is invalid with --json (usage error, exit 2).
+      out = [];
+      expect(await runProxyCommand(["status", "--oneline", "--json"], deps())).toBe(
+        EXPLAIN_EXIT.error,
+      );
+      expect(err.at(-1)).toContain("--oneline");
+    });
+
+    it("formats an older dispatcher response without the new fields", async () => {
+      const legacy = {
+        generatedAt: now.toISOString(),
+        proxy: { enabled: true, port: 8791, paused: false, pausedScopes: [], inFlight: 0 },
+        filter: { project: null, since: null },
+        today: {
+          requests: 0,
+          ok: 0,
+          blocked: 0,
+          errors: 0,
+          tokensIn: 0,
+          tokensOut: 0,
+          costUsd: 0.12,
+          localCostUsd: 0,
+        },
+        month: {
+          requests: 0,
+          ok: 0,
+          blocked: 0,
+          errors: 0,
+          tokensIn: 0,
+          tokensOut: 0,
+          costUsd: 0.12,
+          localCostUsd: 0,
+        },
+        pace: {
+          daily: { spentUsd: 0.12, capUsd: null, ratio: null, projectedUsd: 0, status: "no_cap" },
+          monthly: { spentUsd: 0.12, capUsd: null, ratio: null, projectedUsd: 0, status: "no_cap" },
+        },
+        projects: [],
+        byProvider: [],
+        byModel: [],
+        byLocation: { local: { requests: 0, costUsd: 0 }, hosted: { requests: 0, costUsd: 0 } },
+        recent: [],
+      };
+      const fakeFetch: typeof fetch = async () =>
+        new Response(JSON.stringify(legacy), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      expect(await runProxyCommand(["status"], deps({}, { fetch: fakeFetch }))).toBe(
+        EXPLAIN_EXIT.ok,
+      );
+      expect(out.join("\n")).toContain("pace daily:");
+      out = [];
+      expect(await runProxyCommand(["status", "--oneline"], deps({}, { fetch: fakeFetch }))).toBe(
+        EXPLAIN_EXIT.ok,
+      );
+      expect(out.join("\n")).toMatch(/^ebbgate: /);
+      expect(out.join("\n")).toContain("no cap");
+    });
   });
 
   describe("proxy pause / stop / resume", () => {

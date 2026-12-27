@@ -148,14 +148,17 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
   const completionReserve = Math.max(0, args.maxTokens);
   const promptUpper = estimatePromptTokens(args.bodyBytes, args.maxTokens);
   const promptTokens = promptUpper - completionReserve;
+  const pricing = config.pricing ?? EMPTY_PRICING;
+  const pricingCtx = { kind: provider.kind, baseUrl: provider.baseUrl };
   const estimatedUsd =
     location === "hosted"
       ? estimateRequestCostUsd(
-          config.pricing ?? EMPTY_PRICING,
+          pricing,
           provider.id,
           model,
           promptTokens,
           completionReserve,
+          pricingCtx,
         )
       : 0;
 
@@ -186,7 +189,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
   // the settled cost would both be $0, so paid requests could run unbounded.
   if (
     location === "hosted" &&
-    !isModelPriced(config.pricing ?? EMPTY_PRICING, provider.id, model) &&
+    !isModelPriced(pricing, provider.id, model, pricingCtx) &&
     hasBudgetCaps(config, project, provider.id)
   ) {
     return {
@@ -233,6 +236,7 @@ export function runGates(args: GateArgs): GateSuccess | GateBlock {
 const EMPTY_PRICING = {
   models: {},
   unknownModelUsdPerMTok: null,
+  useBundledTable: true,
   local: { mode: "zero" as const, usdPerGpuHour: 0, usdPerKwh: 0, avgWatts: 0 },
 };
 
@@ -260,7 +264,120 @@ export interface BudgetCheck {
   reason: string;
 }
 
-/** Enforce global/provider/agent caps plus per-project daily/monthly caps. */
+/** The first cap a request would exceed, at the config it was evaluated against. */
+interface CapHit {
+  /** Reason suffix: `daily`, `provider:<id>`, `project-daily`, ... */
+  reasonScope: string;
+  /** Human label used in the message: `daily`, `provider:openai`, ... */
+  display: string;
+  spentUsd: number;
+  capUsd: number;
+}
+
+/** Scale every configured cap by `factor` (used for the reserve buffer). */
+function scaleConfigCaps(config: EbbgateConfig, factor: number): EbbgateConfig {
+  const b = config.budgets;
+  const scaleRecord = (r: Record<string, number>): Record<string, number> =>
+    Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v * factor]));
+  const budgets = b
+    ? {
+        ...b,
+        ...(b.dailyUsd !== undefined ? { dailyUsd: b.dailyUsd * factor } : {}),
+        ...(b.monthlyUsd !== undefined ? { monthlyUsd: b.monthlyUsd * factor } : {}),
+        ...(b.perProviderUsd !== undefined
+          ? { perProviderUsd: scaleRecord(b.perProviderUsd) }
+          : {}),
+        ...(b.perAgentUsd !== undefined ? { perAgentUsd: scaleRecord(b.perAgentUsd) } : {}),
+      }
+    : undefined;
+  const proxy = config.proxy
+    ? {
+        ...config.proxy,
+        projects: Object.fromEntries(
+          Object.entries(config.proxy.projects).map(([name, p]) => [
+            name,
+            {
+              ...p,
+              ...(p.dailyUsd !== undefined ? { dailyUsd: p.dailyUsd * factor } : {}),
+              ...(p.monthlyUsd !== undefined ? { monthlyUsd: p.monthlyUsd * factor } : {}),
+            },
+          ]),
+        ),
+      }
+    : undefined;
+  return {
+    ...config,
+    ...(budgets !== undefined ? { budgets } : {}),
+    ...(proxy !== undefined ? { proxy } : {}),
+  };
+}
+
+/** First exceeded cap for the request context, or null. */
+function collectExceeded(
+  db: Db,
+  config: EbbgateConfig,
+  args: {
+    project: string;
+    providerId: string;
+    estimateUsd: number;
+    now: Date;
+    applyToLocal: boolean;
+  },
+): CapHit | null {
+  const { project, providerId, estimateUsd, now, applyToLocal } = args;
+  const hits = evaluateBudgets(db, config, {
+    now,
+    agentId: proxySpendAgentId(project),
+    provider: providerId,
+    proposedUsd: estimateUsd,
+  });
+  const exceeded = hits.find((h) => h.level === "exceeded");
+  if (exceeded) {
+    const key = exceeded.key ? `:${exceeded.key}` : "";
+    return {
+      reasonScope: `${exceeded.scope}${key}`,
+      display: `${exceeded.scope}${key}`,
+      spentUsd: exceeded.spentUsd,
+      capUsd: exceeded.capUsd,
+    };
+  }
+
+  const projectPolicy = config.proxy?.projects[project];
+  if (projectPolicy?.dailyUsd !== undefined) {
+    const spent =
+      sumProjectSpendUsd(db, project, proxyPeriodStart(now, "daily"), applyToLocal) + estimateUsd;
+    if (spent >= projectPolicy.dailyUsd) {
+      return {
+        reasonScope: "project-daily",
+        display: "daily",
+        spentUsd: spent,
+        capUsd: projectPolicy.dailyUsd,
+      };
+    }
+  }
+  if (projectPolicy?.monthlyUsd !== undefined) {
+    const spent =
+      sumProjectSpendUsd(db, project, proxyPeriodStart(now, "monthly"), applyToLocal) + estimateUsd;
+    if (spent >= projectPolicy.monthlyUsd) {
+      return {
+        reasonScope: "project-monthly",
+        display: "monthly",
+        spentUsd: spent,
+        capUsd: projectPolicy.monthlyUsd,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Enforce global/provider/agent caps plus per-project daily/monthly caps.
+ *
+ * Reserve buffer: when `budgets.reservePct > 0` and the project priority is
+ * `background`, every applicable cap is reduced to `cap × (1 - reservePct/100)`
+ * so the held-back part stays available to `interactive` projects. Interactive
+ * projects always use the full caps.
+ */
 export function checkProxyBudget(args: {
   db: Db;
   config: EbbgateConfig;
@@ -277,45 +394,39 @@ export function checkProxyBudget(args: {
     return { blocked: false, message: "", reason: "" };
   }
 
-  const hits = evaluateBudgets(db, config, {
+  const reservePct = config.budgets?.reservePct ?? 0;
+  const priority = config.proxy?.projects[project]?.priority ?? "interactive";
+  const reserveActive = reservePct > 0 && priority === "background";
+  const factor = reserveActive ? 1 - reservePct / 100 : 1;
+
+  const effective = reserveActive ? scaleConfigCaps(config, factor) : config;
+  const hit = collectExceeded(db, effective, {
+    project,
+    providerId,
+    estimateUsd,
     now,
-    agentId: proxySpendAgentId(project),
-    provider: providerId,
-    proposedUsd: estimateUsd,
+    applyToLocal,
   });
-  const exceeded = hits.find((h) => h.level === "exceeded");
-  if (exceeded) {
-    const key = exceeded.key ? `:${exceeded.key}` : "";
+  if (!hit) return { blocked: false, message: "", reason: "" };
+
+  // A block that would also happen at the full cap is a normal cap block; only a
+  // block caused by the reduced (reserved) cap reports the reserve reason.
+  const fullHit = reserveActive
+    ? collectExceeded(db, config, { project, providerId, estimateUsd, now, applyToLocal })
+    : hit;
+  const isReserve = reserveActive && fullHit === null;
+
+  if (isReserve) {
     return {
       blocked: true,
-      message: `Ebbgate budget cap reached (${exceeded.scope}${key} ${exceeded.spentUsd.toFixed(2)}/${exceeded.capUsd.toFixed(2)} USD)`,
-      reason: `budget:${exceeded.scope}${key}`,
+      message: `Ebbgate budget reserve reached (${hit.display} ${hit.spentUsd.toFixed(2)}/${hit.capUsd.toFixed(2)} USD; ${reservePct}% reserved for interactive projects)`,
+      reason: `budget:reserve:${hit.reasonScope}`,
     };
   }
-
-  const projectPolicy = config.proxy?.projects[project];
-  if (projectPolicy?.dailyUsd !== undefined) {
-    const spent =
-      sumProjectSpendUsd(db, project, proxyPeriodStart(now, "daily"), applyToLocal) + estimateUsd;
-    if (spent >= projectPolicy.dailyUsd) {
-      return {
-        blocked: true,
-        message: `Ebbgate budget cap reached (daily ${spent.toFixed(2)}/${projectPolicy.dailyUsd.toFixed(2)} USD)`,
-        reason: "budget:project-daily",
-      };
-    }
-  }
-  if (projectPolicy?.monthlyUsd !== undefined) {
-    const spent =
-      sumProjectSpendUsd(db, project, proxyPeriodStart(now, "monthly"), applyToLocal) + estimateUsd;
-    if (spent >= projectPolicy.monthlyUsd) {
-      return {
-        blocked: true,
-        message: `Ebbgate budget cap reached (monthly ${spent.toFixed(2)}/${projectPolicy.monthlyUsd.toFixed(2)} USD)`,
-        reason: "budget:project-monthly",
-      };
-    }
-  }
-
-  return { blocked: false, message: "", reason: "" };
+  const normalHit = fullHit ?? hit;
+  return {
+    blocked: true,
+    message: `Ebbgate budget cap reached (${normalHit.display} ${normalHit.spentUsd.toFixed(2)}/${normalHit.capUsd.toFixed(2)} USD)`,
+    reason: `budget:${normalHit.reasonScope}`,
+  };
 }

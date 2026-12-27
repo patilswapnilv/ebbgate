@@ -4,6 +4,7 @@ import type { AppEnv } from "../app-types.js";
 import { authorizeApi } from "../auth.js";
 import type { Db } from "../db/index.js";
 import { emitProxyStateChanged } from "../proxy/events.js";
+import { BUNDLED_PRICING_UPDATED_AT } from "../proxy/pricing-bundled.js";
 import type { ProxyRuntime } from "../proxy/runtime.js";
 import {
   clearProxyState,
@@ -85,6 +86,8 @@ interface Totals {
   errors: number;
   tokensIn: number;
   tokensOut: number;
+  tokensCacheRead: number;
+  tokensCacheWrite: number;
   costUsd: number;
   localCostUsd: number;
 }
@@ -105,6 +108,8 @@ function proxyTotals(db: Db, opts: { since: string; project?: string }): Totals 
          COALESCE(SUM(CASE WHEN outcome IN ('upstream_error', 'client_abort') THEN 1 ELSE 0 END), 0) AS errors,
          COALESCE(SUM(tokens_in), 0) AS tokens_in,
          COALESCE(SUM(tokens_out), 0) AS tokens_out,
+         COALESCE(SUM(tokens_cache_read), 0) AS tokens_cache_read,
+         COALESCE(SUM(tokens_cache_write), 0) AS tokens_cache_write,
          COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd,
          COALESCE(SUM(local_cost_micro_usd), 0) AS local_cost_micro_usd
        FROM proxy_requests WHERE ${where.join(" AND ")}`,
@@ -116,6 +121,8 @@ function proxyTotals(db: Db, opts: { since: string; project?: string }): Totals 
     errors: number;
     tokens_in: number;
     tokens_out: number;
+    tokens_cache_read: number;
+    tokens_cache_write: number;
     cost_micro_usd: number;
     local_cost_micro_usd: number;
   };
@@ -126,6 +133,8 @@ function proxyTotals(db: Db, opts: { since: string; project?: string }): Totals 
     errors: Number(row.errors),
     tokensIn: Number(row.tokens_in),
     tokensOut: Number(row.tokens_out),
+    tokensCacheRead: Number(row.tokens_cache_read),
+    tokensCacheWrite: Number(row.tokens_cache_write),
     costUsd: fromMicroUsd(Number(row.cost_micro_usd)),
     localCostUsd: fromMicroUsd(Number(row.local_cost_micro_usd)),
   };
@@ -146,6 +155,96 @@ function elapsedFraction(now: Date, kind: "daily" | "monthly"): number {
   return Math.min(Math.max(frac, 1e-9), 1);
 }
 
+/** Seconds until the end of the UTC day / UTC month. */
+function secondsUntilReset(now: Date, kind: "daily" | "monthly"): number {
+  const start = new Date(proxyPeriodStart(now, kind)).getTime();
+  const end =
+    kind === "daily"
+      ? start + 24 * 60 * 60 * 1000
+      : Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+  return Math.max(0, Math.round((end - now.getTime()) / 1000));
+}
+
+/** Elapsed seconds in the period, floored at 60 to avoid wild rates after reset. */
+function elapsedSeconds(now: Date, kind: "daily" | "monthly"): number {
+  const start = new Date(proxyPeriodStart(now, kind)).getTime();
+  return Math.max(60, Math.round((now.getTime() - start) / 1000));
+}
+
+/** ASCII human duration: `<1m`, `42m`, `4h 20m`, `3d 4h`. */
+function humanDuration(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 60) return "<1m";
+  const totalMin = Math.floor(s / 60);
+  if (totalMin < 60) return `${totalMin}m`;
+  const hours = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (hours < 24) return mins > 0 ? `${hours}h ${String(mins).padStart(2, "0")}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  const remH = hours % 24;
+  return remH > 0 ? `${days}d ${remH}h` : `${days}d`;
+}
+
+interface Exhaustion {
+  burnUsdPerHour: number;
+  secondsUntilReset: number;
+  projectedExhaustionSeconds: number | null;
+  willLastUntilReset: boolean;
+  label: string;
+}
+
+/**
+ * "Will this budget last until reset?" — a decision on top of the existing
+ * pace numbers. `spentUsd` includes reservations (same as the pace).
+ */
+function exhaustionEntry(
+  now: Date,
+  kind: "daily" | "monthly",
+  spentUsd: number,
+  capUsd: number | null,
+): Exhaustion {
+  const reset = secondsUntilReset(now, kind);
+  const burnUsdPerHour = round6((spentUsd / elapsedSeconds(now, kind)) * 3600);
+  if (capUsd === null) {
+    return {
+      burnUsdPerHour,
+      secondsUntilReset: reset,
+      projectedExhaustionSeconds: null,
+      willLastUntilReset: true,
+      label: "No cap",
+    };
+  }
+  if (spentUsd >= capUsd) {
+    return {
+      burnUsdPerHour,
+      secondsUntilReset: reset,
+      projectedExhaustionSeconds: 0,
+      willLastUntilReset: false,
+      label: "Cap reached",
+    };
+  }
+  if (burnUsdPerHour === 0) {
+    return {
+      burnUsdPerHour,
+      secondsUntilReset: reset,
+      projectedExhaustionSeconds: null,
+      willLastUntilReset: true,
+      label: "Lasts until reset",
+    };
+  }
+  const projectedExhaustionSeconds = Math.round(((capUsd - spentUsd) / burnUsdPerHour) * 3600);
+  const willLastUntilReset = projectedExhaustionSeconds >= reset;
+  return {
+    burnUsdPerHour,
+    secondsUntilReset: reset,
+    projectedExhaustionSeconds,
+    willLastUntilReset,
+    label: willLastUntilReset
+      ? "Lasts until reset"
+      : `Runs out in ${humanDuration(projectedExhaustionSeconds)}`,
+  };
+}
+
 interface PaceEntry {
   spentUsd: number;
   capUsd: number | null;
@@ -153,6 +252,7 @@ interface PaceEntry {
   elapsedFraction: number;
   projectedUsd: number;
   status: "no_cap" | "exceeded" | "ahead" | "on_track";
+  exhaustion: Exhaustion;
 }
 
 function paceEntry(
@@ -160,6 +260,7 @@ function paceEntry(
   kind: "daily" | "monthly",
   spentUsd: number,
   capUsd: number | null,
+  exhaustionCapUsd = capUsd,
 ): PaceEntry {
   const elapsed = elapsedFraction(now, kind);
   const projectedUsd = round6(spentUsd / elapsed);
@@ -176,7 +277,26 @@ function paceEntry(
   else if (spentUsd >= capUsd) status = "exceeded";
   else if (projectedUsd > capUsd) status = "ahead";
   else status = "on_track";
-  return { spentUsd, capUsd, ratio, elapsedFraction: elapsed, projectedUsd, status };
+  return {
+    spentUsd,
+    capUsd,
+    ratio,
+    elapsedFraction: elapsed,
+    projectedUsd,
+    status,
+    exhaustion: exhaustionEntry(now, kind, spentUsd, exhaustionCapUsd),
+  };
+}
+
+function backgroundExhaustionCap(
+  config: EbbgateConfig,
+  project: string,
+  capUsd: number | null,
+): number | null {
+  const policy = config.proxy?.projects[project];
+  const reservePct = config.budgets?.reservePct ?? 0;
+  if (capUsd === null || policy?.priority !== "background" || reservePct <= 0) return capUsd;
+  return capUsd * (1 - reservePct / 100);
 }
 
 function listProjectNames(db: Db, config: EbbgateConfig, monthStart: string): string[] {
@@ -205,6 +325,8 @@ function recentRecord(r: ProxyRequestRecord): Record<string, unknown> {
     reroutedLocal: r.reroutedLocal,
     tokensIn: r.tokensIn,
     tokensOut: r.tokensOut,
+    tokensCacheRead: r.tokensCacheRead,
+    tokensCacheWrite: r.tokensCacheWrite,
     usageSource: r.usageSource,
     costUsd: fromMicroUsd(r.costMicroUsd),
     localCostUsd: fromMicroUsd(r.localCostMicroUsd),
@@ -258,17 +380,21 @@ function handleSpend(c: Context<AppEnv>): Response {
   let monthlyPace: PaceEntry;
   if (project) {
     const policy = config.proxy?.projects[project];
+    const dailyCap = policy?.dailyUsd ?? null;
+    const monthlyCap = policy?.monthlyUsd ?? null;
     dailyPace = paceEntry(
       now,
       "daily",
       sumProjectSpendUsd(db, project, dayStart, applyToLocal),
-      policy?.dailyUsd ?? null,
+      dailyCap,
+      backgroundExhaustionCap(config, project, dailyCap),
     );
     monthlyPace = paceEntry(
       now,
       "monthly",
       sumProjectSpendUsd(db, project, monthStart, applyToLocal),
-      policy?.monthlyUsd ?? null,
+      monthlyCap,
+      backgroundExhaustionCap(config, project, monthlyCap),
     );
   } else {
     const snap = budgetSnapshot(db, config, now);
@@ -311,6 +437,8 @@ function handleSpend(c: Context<AppEnv>): Response {
     `SELECT provider, model, COUNT(*) AS requests,
             COALESCE(SUM(tokens_in), 0) AS tokens_in,
             COALESCE(SUM(tokens_out), 0) AS tokens_out,
+            COALESCE(SUM(tokens_cache_read), 0) AS tokens_cache_read,
+            COALESCE(SUM(tokens_cache_write), 0) AS tokens_cache_write,
             COALESCE(SUM(cost_micro_usd), 0) AS cost
        FROM proxy_requests`,
     "provider, model",
@@ -322,6 +450,8 @@ function handleSpend(c: Context<AppEnv>): Response {
       requests: Number(row.requests),
       tokensIn: Number(row.tokens_in),
       tokensOut: Number(row.tokens_out),
+      tokensCacheRead: Number(row.tokens_cache_read),
+      tokensCacheWrite: Number(row.tokens_cache_write),
       costUsd: fromMicroUsd(Number(row.cost)),
     }),
     "ORDER BY cost DESC, provider ASC, model ASC",
@@ -348,6 +478,11 @@ function handleSpend(c: Context<AppEnv>): Response {
       byLocation.hosted = { requests: l.requests, costUsd: l.costUsd };
   }
 
+  const backgroundProjects = Object.entries(config.proxy?.projects ?? {})
+    .filter(([, policy]) => policy.priority === "background")
+    .map(([name]) => name)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
   return c.json({
     generatedAt: now.toISOString(),
     proxy: proxyStatus(db, config, runtime, project),
@@ -356,6 +491,29 @@ function handleSpend(c: Context<AppEnv>): Response {
     month,
     since: sinceTotals,
     pace: { daily: dailyPace, monthly: monthlyPace },
+    tokens: {
+      today: {
+        tokensIn: today.tokensIn,
+        tokensOut: today.tokensOut,
+        tokensCacheRead: today.tokensCacheRead,
+        tokensCacheWrite: today.tokensCacheWrite,
+      },
+      month: {
+        tokensIn: month.tokensIn,
+        tokensOut: month.tokensOut,
+        tokensCacheRead: month.tokensCacheRead,
+        tokensCacheWrite: month.tokensCacheWrite,
+      },
+    },
+    reserve: {
+      reservePct: config.budgets?.reservePct ?? 0,
+      appliesTo: "background",
+      backgroundProjects,
+    },
+    pricing: {
+      useBundledTable: config.pricing?.useBundledTable ?? true,
+      bundledUpdatedAt: BUNDLED_PRICING_UPDATED_AT,
+    },
     projects,
     byProvider,
     byModel,

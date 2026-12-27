@@ -1,0 +1,7 @@
+---
+"ebbgate": minor
+"@ebbgate/core": minor
+"@ebbgate/dispatcher": minor
+---
+
+Accurate metering and pace for the localhost proxy (PR 2.5). Cache-read/cache-write tokens are recorded on `proxy_requests` and `spend_ledger` (migration `017_proxy_cache_tokens.sql`) and priced at cache rates (a missing cache rate falls back to the input rate; provider-reported cost still wins). Hosted models are priced out of the box from a bundled, versioned offline snapshot (`pricing.useBundledTable`, default true) with no network call; the snapshot date is exposed as `pricing.bundledUpdatedAt` on `GET /api/proxy/spend`. `GET /api/proxy/spend` gains an additive `pace.*.exhaustion` decision ("Lasts until reset" / "Runs out in X" / "Cap reached"), a `tokens` cache breakdown, a `reserve` object and a `pricing` object; `recent` rows and `byModel` entries carry `tokensCacheRead`/`tokensCacheWrite`. `budgets.reservePct` (0–50) holds back part of each cap for `interactive` projects, enforced against `background` projects (`proxy.projects.<name>.priority`, config-only) with `block_reason` `budget:reserve:<scope>`. New config keys: `pricing.models[*].cacheReadPerMTok`/`cacheWritePerMTok`, `pricing.useBundledTable`, `budgets.reservePct`, `proxy.projects[*].priority`. CLI: `ebbgate proxy status --oneline` prints a one-line ASCII statusline, and the human `proxy status`/`spend`/`budget` output adds exhaustion, cache and reserve lines. All existing endpoints, configs and CLI output stay backward compatible.

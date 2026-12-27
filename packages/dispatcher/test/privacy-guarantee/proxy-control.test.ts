@@ -45,7 +45,19 @@ describe("proxy control-plane privacy", () => {
 
       const spend = await jsonRequest(h, "GET", "/api/proxy/spend");
       expect(spend.status).toBe(200);
-      assertClean(JSON.stringify(await spend.json()));
+      const spendBody = (await spend.json()) as {
+        tokens: unknown;
+        reserve: unknown;
+        pricing: unknown;
+      };
+      assertClean(JSON.stringify(spendBody));
+      // The new additive fields are present and carry counters/config only.
+      expect(spendBody.tokens).toBeDefined();
+      expect(spendBody.reserve).toBeDefined();
+      expect(spendBody.pricing).toBeDefined();
+      assertClean(JSON.stringify(spendBody.tokens));
+      assertClean(JSON.stringify(spendBody.reserve));
+      assertClean(JSON.stringify(spendBody.pricing));
 
       const spendOnce = await jsonRequest(h, "GET", "/api/proxy/spend");
       assertClean(JSON.stringify(await spendOnce.json()));

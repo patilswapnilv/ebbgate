@@ -189,4 +189,120 @@ describe("GET /api/proxy/spend", () => {
       zeroCap.close();
     }
   });
+
+  it("adds an exhaustion decision to the daily and monthly pace", async () => {
+    type Exhaustion = {
+      burnUsdPerHour: number;
+      secondsUntilReset: number;
+      projectedExhaustionSeconds: number | null;
+      willLastUntilReset: boolean;
+      label: string;
+    };
+    const now = () => new Date("2026-12-20T12:00:00.000Z"); // 12h until UTC day end
+
+    const noCap = controlHarness({ now });
+    try {
+      const res = await jsonRequest(noCap, "GET", "/api/proxy/spend?project=agentbar");
+      const body = (await res.json()) as { pace: { daily: { exhaustion: Exhaustion } } };
+      expect(body.pace.daily.exhaustion.label).toBe("No cap");
+      expect(body.pace.daily.exhaustion.willLastUntilReset).toBe(true);
+      expect(body.pace.daily.exhaustion.projectedExhaustionSeconds).toBeNull();
+    } finally {
+      noCap.close();
+    }
+
+    const zeroBurn = controlHarness({ projectCaps: true, now });
+    try {
+      const res = await jsonRequest(zeroBurn, "GET", "/api/proxy/spend?project=agentbar");
+      const body = (await res.json()) as { pace: { daily: { exhaustion: Exhaustion } } };
+      expect(body.pace.daily.exhaustion.label).toBe("Lasts until reset");
+      expect(body.pace.daily.exhaustion.projectedExhaustionSeconds).toBeNull();
+    } finally {
+      zeroBurn.close();
+    }
+
+    const lasts = controlHarness({ projectCaps: true, now });
+    try {
+      seedPaid(lasts, 0.5);
+      const res = await jsonRequest(lasts, "GET", "/api/proxy/spend?project=agentbar");
+      const body = (await res.json()) as { pace: { daily: { exhaustion: Exhaustion } } };
+      expect(body.pace.daily.exhaustion.willLastUntilReset).toBe(true);
+      expect(body.pace.daily.exhaustion.label).toBe("Lasts until reset");
+      expect(body.pace.daily.exhaustion.secondsUntilReset).toBe(43200);
+    } finally {
+      lasts.close();
+    }
+
+    const runsOut = controlHarness({ projectCaps: true, now });
+    try {
+      seedPaid(runsOut, 1.5);
+      const res = await jsonRequest(runsOut, "GET", "/api/proxy/spend?project=agentbar");
+      const body = (await res.json()) as { pace: { daily: { exhaustion: Exhaustion } } };
+      expect(body.pace.daily.exhaustion.willLastUntilReset).toBe(false);
+      expect(body.pace.daily.exhaustion.label).toBe("Runs out in 4h");
+    } finally {
+      runsOut.close();
+    }
+
+    const reached = controlHarness({ projectCaps: true, now });
+    try {
+      seedPaid(reached, 2);
+      const res = await jsonRequest(reached, "GET", "/api/proxy/spend?project=agentbar");
+      const body = (await res.json()) as { pace: { daily: { exhaustion: Exhaustion } } };
+      expect(body.pace.daily.exhaustion.label).toBe("Cap reached");
+      expect(body.pace.daily.exhaustion.projectedExhaustionSeconds).toBe(0);
+      expect(body.pace.daily.exhaustion.willLastUntilReset).toBe(false);
+    } finally {
+      reached.close();
+    }
+  });
+
+  it("reports the reserve and token breakdown additively", async () => {
+    const h = controlHarness({ projectCaps: true });
+    try {
+      const res = await jsonRequest(h, "GET", "/api/proxy/spend");
+      const body = (await res.json()) as {
+        reserve: { reservePct: number; appliesTo: string; backgroundProjects: string[] };
+        tokens: {
+          today: {
+            tokensIn: number;
+            tokensOut: number;
+            tokensCacheRead: number;
+            tokensCacheWrite: number;
+          };
+        };
+        pricing: { useBundledTable: boolean; bundledUpdatedAt: string };
+      };
+      expect(body.reserve.reservePct).toBe(0);
+      expect(body.reserve.appliesTo).toBe("background");
+      expect(Array.isArray(body.reserve.backgroundProjects)).toBe(true);
+      expect(body.tokens.today.tokensCacheRead).toBe(0);
+      expect(body.pricing.useBundledTable).toBe(true);
+      expect(typeof body.pricing.bundledUpdatedAt).toBe("string");
+    } finally {
+      h.close();
+    }
+  });
+
+  it("uses the reserve-adjusted project cap for exhaustion", async () => {
+    const now = () => new Date("2026-12-20T12:00:00.000Z");
+    const h = controlHarness({ projectCaps: true, backgroundProject: true, now });
+    try {
+      seedPaid(h, 1.8);
+      const res = await jsonRequest(h, "GET", "/api/proxy/spend?project=agentbar");
+      const body = (await res.json()) as {
+        pace: {
+          daily: {
+            capUsd: number;
+            exhaustion: { label: string; projectedExhaustionSeconds: number };
+          };
+        };
+      };
+      expect(body.pace.daily.capUsd).toBe(2);
+      expect(body.pace.daily.exhaustion.label).toBe("Cap reached");
+      expect(body.pace.daily.exhaustion.projectedExhaustionSeconds).toBe(0);
+    } finally {
+      h.close();
+    }
+  });
 });

@@ -190,10 +190,10 @@ Usage:
   ebbgate why <taskId> [--json]  every routing decision for a task, outcome, and why
   ebbgate decisions [--task ID] [--agent ID] [--kind route|admission] [--limit N] [--json]
                                  the decision audit log, newest first
-  ebbgate proxy [status|spend|events|pause|stop|resume] [--project NAME] [--abort] [--json]
+  ebbgate proxy [status|spend|events|pause|stop|resume] [--project NAME] [--oneline] [--abort] [--json]
                                  inspect and steer the localhost proxy via the dispatcher
                                  control plane (spend, live events, pause/stop/resume);
-                                 secret from ./.env like serve
+                                 status --oneline prints one statusline; secret from ./.env like serve
   ebbgate budget [--json]        daily/monthly spend vs caps, warnAt, per-provider/agent
   ebbgate runner
 `);

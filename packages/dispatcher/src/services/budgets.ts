@@ -25,6 +25,10 @@ export interface SpendEntry {
   kind: SpendKind;
   tokensIn?: number;
   tokensOut?: number;
+  /** Cache-read tokens (subset of the provider's prompt count, or additional). */
+  tokensCacheRead?: number;
+  /** Cache-write tokens (subset of the provider's prompt count, or additional). */
+  tokensCacheWrite?: number;
   /** Cost in USD (converted to micro-USD on write). */
   costUsd: number;
   createdAt: string;
@@ -73,8 +77,9 @@ export function fromMicroUsd(micro: number): number {
 export function recordSpend(db: Db, entry: SpendEntry): void {
   db.prepare(
     `INSERT INTO spend_ledger
-       (run_id, agent_id, provider, target, kind, tokens_in, tokens_out, cost_micro_usd, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (run_id, agent_id, provider, target, kind, tokens_in, tokens_out,
+        tokens_cache_read, tokens_cache_write, cost_micro_usd, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     entry.runId,
     entry.agentId,
@@ -83,6 +88,8 @@ export function recordSpend(db: Db, entry: SpendEntry): void {
     entry.kind,
     entry.tokensIn ?? 0,
     entry.tokensOut ?? 0,
+    entry.tokensCacheRead ?? 0,
+    entry.tokensCacheWrite ?? 0,
     toMicroUsd(entry.costUsd),
     entry.createdAt,
   );

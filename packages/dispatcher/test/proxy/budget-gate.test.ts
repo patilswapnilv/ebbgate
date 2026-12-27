@@ -1,5 +1,8 @@
 import { parseConfig } from "@ebbgate/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { checkProxyBudget } from "../../src/proxy/gate.js";
+import { proxySpendAgentId } from "../../src/proxy/store.js";
+import { recordSpend } from "../../src/services/budgets.js";
 import {
   callChat,
   chatBody,
@@ -239,6 +242,11 @@ describe("proxy: budget gate", () => {
         };
         const p = raw.proxy as Record<string, unknown>;
         (p.routes as Record<string, unknown>)["grok-2"] = { provider: "xai", model: "grok-2" };
+        // An openai model with no bundled/user price (not in the bundled snapshot).
+        (p.routes as Record<string, unknown>).mystery = {
+          provider: "openai",
+          model: "mystery-model",
+        };
         raw.budgets = budgets;
       });
       const proxy = makeProxy({ fetch: net.fn, config });
@@ -249,14 +257,191 @@ describe("proxy: budget gate", () => {
     // Only openai is capped -> unpriced xai is allowed, unpriced openai is rejected.
     const providerScoped = makeScoped({ perProviderUsd: { openai: 5 } });
     expect((await callChat(providerScoped, chatBody({ model: "grok-2" }))).status).toBe(200);
-    expect((await callChat(providerScoped, chatBody({ model: "gpt-4o-mini" }))).status).toBe(429);
+    expect((await callChat(providerScoped, chatBody({ model: "mystery" }))).status).toBe(429);
 
     // Only an unrelated agent is capped -> unpriced agentbar project is allowed.
     const unrelatedAgent = makeScoped({ perAgentUsd: { agent_ops: 5 } });
-    expect((await callChat(unrelatedAgent, chatBody({ model: "gpt-4o-mini" }))).status).toBe(200);
+    expect((await callChat(unrelatedAgent, chatBody({ model: "mystery" }))).status).toBe(200);
 
     // Matching proxy:agentbar cap -> unpriced agentbar project is rejected.
     const matchingAgent = makeScoped({ perAgentUsd: { "proxy:agentbar": 5 } });
-    expect((await callChat(matchingAgent, chatBody({ model: "gpt-4o-mini" }))).status).toBe(429);
+    expect((await callChat(matchingAgent, chatBody({ model: "mystery" }))).status).toBe(429);
+  });
+
+  it("holds back a reserve for interactive projects from a background project", async () => {
+    const net = recordingFetch(() =>
+      jsonUpstream({ usage: { prompt_tokens: 1, completion_tokens: 1 } }),
+    );
+    const seed = (proxy: ReturnType<typeof makeProxy>, costUsd: number) =>
+      recordSpend(proxy.db, {
+        runId: `proxy:seed-${costUsd}-${Math.random()}`,
+        agentId: proxySpendAgentId("agentbar"),
+        provider: "openai",
+        target: "paid",
+        kind: "actual",
+        costUsd,
+        createdAt: new Date().toISOString(),
+      });
+
+    // reservePct 10% on a $1 daily cap -> background cap is $0.90.
+    const background = makeProxy({
+      fetch: net.fn,
+      config: configWith((raw) => {
+        raw.budgets = { dailyUsd: 1, reservePct: 10 };
+        (raw.proxy as Record<string, unknown>).projects = {
+          agentbar: { tier: "internal", priority: "background" },
+        };
+      }),
+    });
+    closers.push(() => background.db.close());
+    seed(background, 0.95);
+    const blocked = await callChat(background, chatBody());
+    expect(blocked.status).toBe(429);
+    const body = (await blocked.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("ebbgate_budget_exceeded");
+    expect(body.error.message).toContain("reserve reached");
+    const row = background.db
+      .prepare("SELECT block_reason FROM proxy_requests ORDER BY rowid DESC LIMIT 1")
+      .get() as { block_reason: string };
+    expect(row.block_reason).toBe("budget:reserve:daily");
+
+    // The same spend passes for an interactive project (full cap).
+    const interactive = makeProxy({
+      fetch: net.fn,
+      config: configWith((raw) => {
+        raw.budgets = { dailyUsd: 1, reservePct: 10 };
+        (raw.proxy as Record<string, unknown>).projects = {
+          agentbar: { tier: "internal", priority: "interactive" },
+        };
+      }),
+    });
+    closers.push(() => interactive.db.close());
+    seed(interactive, 0.95);
+    expect((await callChat(interactive, chatBody())).status).toBe(200);
+
+    // reservePct 0 leaves behaviour unchanged.
+    const off = makeProxy({
+      fetch: net.fn,
+      config: configWith((raw) => {
+        raw.budgets = { dailyUsd: 1, reservePct: 0 };
+        (raw.proxy as Record<string, unknown>).projects = {
+          agentbar: { tier: "internal", priority: "background" },
+        };
+      }),
+    });
+    closers.push(() => off.db.close());
+    seed(off, 0.95);
+    expect((await callChat(off, chatBody())).status).toBe(200);
+  });
+
+  it("reports the full cap when a background reserve block also hits another full cap", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    const proxy = makeProxy({
+      config: configWith((raw) => {
+        raw.budgets = { dailyUsd: 100, monthlyUsd: 1000, reservePct: 10 };
+        (raw.proxy as Record<string, unknown>).projects = {
+          agentbar: { tier: "internal", priority: "background" },
+        };
+      }),
+    });
+    closers.push(() => proxy.db.close());
+
+    recordSpend(proxy.db, {
+      runId: "proxy:old-spend",
+      agentId: proxySpendAgentId("agentbar"),
+      provider: "openai",
+      target: "paid",
+      kind: "actual",
+      costUsd: 906,
+      createdAt: "2026-12-01T12:00:00.000Z",
+    });
+    recordSpend(proxy.db, {
+      runId: "proxy:today-spend",
+      agentId: proxySpendAgentId("agentbar"),
+      provider: "openai",
+      target: "paid",
+      kind: "actual",
+      costUsd: 95,
+      createdAt: now.toISOString(),
+    });
+
+    const result = checkProxyBudget({
+      db: proxy.db,
+      config: proxy.config,
+      project: "agentbar",
+      providerId: "openai",
+      location: "hosted",
+      estimateUsd: 0,
+      now,
+    });
+    expect(result.reason).toBe("budget:monthly");
+    expect(result.message).toContain("monthly 1001.00/1000.00 USD");
+  });
+
+  it("applies the reserve to per-project caps and only to local targets when applyToLocal", async () => {
+    const net = recordingFetch(() =>
+      jsonUpstream({ usage: { prompt_tokens: 1, completion_tokens: 1 } }),
+    );
+    const seed = (proxy: ReturnType<typeof makeProxy>) =>
+      recordSpend(proxy.db, {
+        runId: `proxy:seed-${Math.random()}`,
+        agentId: proxySpendAgentId("agentbar"),
+        provider: "openai",
+        target: "paid",
+        kind: "actual",
+        costUsd: 0.95,
+        createdAt: new Date().toISOString(),
+      });
+
+    const projectCap = makeProxy({
+      fetch: net.fn,
+      config: configWith((raw) => {
+        raw.budgets = { reservePct: 10 };
+        (raw.proxy as Record<string, unknown>).projects = {
+          agentbar: { tier: "internal", dailyUsd: 1, priority: "background" },
+        };
+      }),
+    });
+    closers.push(() => projectCap.db.close());
+    seed(projectCap);
+    const blocked = await callChat(projectCap, chatBody());
+    expect(blocked.status).toBe(429);
+    const row = projectCap.db
+      .prepare("SELECT block_reason FROM proxy_requests ORDER BY rowid DESC LIMIT 1")
+      .get() as { block_reason: string };
+    expect(row.block_reason).toBe("budget:reserve:project-daily");
+
+    // Local targets are only gated when applyToLocal is true.
+    const localNo = makeProxy({
+      fetch: net.fn,
+      config: configWith((raw) => {
+        raw.budgets = { dailyUsd: 1, reservePct: 10, applyToLocal: false };
+        (raw.proxy as Record<string, unknown>).projects = {
+          agentbar: { tier: "internal", priority: "background" },
+        };
+      }),
+    });
+    closers.push(() => localNo.db.close());
+    seed(localNo);
+    expect((await callChat(localNo, chatBody({ model: "llama3.2" }))).status).toBe(200);
+
+    const localYes = makeProxy({
+      fetch: net.fn,
+      config: configWith((raw) => {
+        raw.budgets = { dailyUsd: 1, reservePct: 10, applyToLocal: true };
+        (raw.proxy as Record<string, unknown>).projects = {
+          agentbar: { tier: "internal", priority: "background" },
+        };
+      }),
+    });
+    closers.push(() => localYes.db.close());
+    seed(localYes);
+    expect((await callChat(localYes, chatBody({ model: "llama3.2" }))).status).toBe(429);
+  });
+
+  it("rejects an out-of-range reservePct at config load", () => {
+    expect(() => configWith((raw) => (raw.budgets = { reservePct: -1 }))).toThrow();
+    expect(() => configWith((raw) => (raw.budgets = { reservePct: 51 }))).toThrow();
+    expect(() => configWith((raw) => (raw.budgets = { reservePct: 50 }))).not.toThrow();
   });
 });

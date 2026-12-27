@@ -8,12 +8,17 @@
  */
 
 import type { UsageSource } from "./pricing.js";
+import { parseCacheTokens } from "./usage.js";
 
 export interface StreamUsage {
   promptTokens: number;
   completionTokens: number;
   /** Provider-reported USD cost, when present (e.g. OpenRouter). */
   costUsd?: number;
+  /** Cache-read tokens reported by the provider (default 0). */
+  cacheReadTokens: number;
+  /** Cache-write tokens reported by the provider (default 0). */
+  cacheWriteTokens: number;
   source: UsageSource;
 }
 
@@ -74,8 +79,13 @@ function extractUsage(chunk: ParsedChunk): StreamUsage | null {
   const usage: StreamUsage = {
     promptTokens: u.prompt_tokens,
     completionTokens: u.completion_tokens,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
     source: "provider",
   };
+  const cache = parseCacheTokens(u);
+  usage.cacheReadTokens = cache.cacheReadTokens;
+  usage.cacheWriteTokens = cache.cacheWriteTokens;
   if (typeof u.cost === "number" && Number.isFinite(u.cost)) usage.costUsd = u.cost;
   return usage;
 }
