@@ -1,5 +1,6 @@
 import { parseConfig } from "@ebbgate/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { checkProxyBudget } from "../../src/proxy/gate.js";
 import { proxySpendAgentId } from "../../src/proxy/store.js";
 import { recordSpend } from "../../src/services/budgets.js";
 import {
@@ -331,6 +332,50 @@ describe("proxy: budget gate", () => {
     closers.push(() => off.db.close());
     seed(off, 0.95);
     expect((await callChat(off, chatBody())).status).toBe(200);
+  });
+
+  it("reports the full cap when a background reserve block also hits another full cap", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    const proxy = makeProxy({
+      config: configWith((raw) => {
+        raw.budgets = { dailyUsd: 100, monthlyUsd: 1000, reservePct: 10 };
+        (raw.proxy as Record<string, unknown>).projects = {
+          agentbar: { tier: "internal", priority: "background" },
+        };
+      }),
+    });
+    closers.push(() => proxy.db.close());
+
+    recordSpend(proxy.db, {
+      runId: "proxy:old-spend",
+      agentId: proxySpendAgentId("agentbar"),
+      provider: "openai",
+      target: "paid",
+      kind: "actual",
+      costUsd: 906,
+      createdAt: "2026-12-01T12:00:00.000Z",
+    });
+    recordSpend(proxy.db, {
+      runId: "proxy:today-spend",
+      agentId: proxySpendAgentId("agentbar"),
+      provider: "openai",
+      target: "paid",
+      kind: "actual",
+      costUsd: 95,
+      createdAt: now.toISOString(),
+    });
+
+    const result = checkProxyBudget({
+      db: proxy.db,
+      config: proxy.config,
+      project: "agentbar",
+      providerId: "openai",
+      location: "hosted",
+      estimateUsd: 0,
+      now,
+    });
+    expect(result.reason).toBe("budget:monthly");
+    expect(result.message).toContain("monthly 1001.00/1000.00 USD");
   });
 
   it("applies the reserve to per-project caps and only to local targets when applyToLocal", async () => {

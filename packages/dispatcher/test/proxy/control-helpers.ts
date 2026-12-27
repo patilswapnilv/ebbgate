@@ -24,6 +24,7 @@ export interface ControlConfigOverrides {
   proxyEnabled?: boolean;
   projectCaps?: boolean;
   zeroProjectCaps?: boolean;
+  backgroundProject?: boolean;
 }
 
 export function rawControlConfig(o: ControlConfigOverrides = {}): Record<string, unknown> {
@@ -37,6 +38,7 @@ export function rawControlConfig(o: ControlConfigOverrides = {}): Record<string,
     projects: {
       agentbar: {
         tier: "internal",
+        ...(o.backgroundProject ? { priority: "background" } : {}),
         ...(o.projectCaps
           ? { dailyUsd: o.zeroProjectCaps ? 0 : 2, monthlyUsd: o.zeroProjectCaps ? 0 : 20 }
           : {}),
@@ -68,7 +70,14 @@ export function rawControlConfig(o: ControlConfigOverrides = {}): Record<string,
       ollama: { kind: "ollama", baseUrl: "http://127.0.0.1:11434", models: ["llama3.2"] },
       openai: { kind: "openai", apiKey: OPENAI_KEY, models: ["gpt-4o-mini"] },
     },
-    budgets: o.projectCaps ? { dailyUsd: 10, monthlyUsd: 100, warnAt: 0.8 } : undefined,
+    budgets: o.projectCaps
+      ? {
+          dailyUsd: 10,
+          monthlyUsd: 100,
+          warnAt: 0.8,
+          ...(o.backgroundProject ? { reservePct: 10 } : {}),
+        }
+      : undefined,
     proxy,
     pricing: {
       models: { "openai/gpt-4o-mini": { inputPerMTok: 0.15, outputPerMTok: 0.6 } },

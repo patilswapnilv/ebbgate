@@ -423,9 +423,10 @@ export function checkProxyBudget(args: {
       reason: `budget:reserve:${hit.reasonScope}`,
     };
   }
+  const normalHit = fullHit ?? hit;
   return {
     blocked: true,
-    message: `Ebbgate budget cap reached (${hit.display} ${hit.spentUsd.toFixed(2)}/${hit.capUsd.toFixed(2)} USD)`,
-    reason: `budget:${hit.reasonScope}`,
+    message: `Ebbgate budget cap reached (${normalHit.display} ${normalHit.spentUsd.toFixed(2)}/${normalHit.capUsd.toFixed(2)} USD)`,
+    reason: `budget:${normalHit.reasonScope}`,
   };
 }

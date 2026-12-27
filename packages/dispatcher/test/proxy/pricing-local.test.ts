@@ -66,6 +66,43 @@ describe("proxy: pricing", () => {
     expect(estimateRequestCostUsd(p, "openai", "x", 1_000_000, 100_000)).toBe(11);
   });
 
+  it("reserves prompt tokens at the highest input or cache rate", () => {
+    const p = pricing({
+      models: {
+        "openai/x": {
+          inputPerMTok: 10,
+          outputPerMTok: 0,
+          cacheReadPerMTok: 8,
+          cacheWritePerMTok: 12.5,
+        },
+      },
+    });
+    // 1000 prompt tokens at the $12.50 cache-write rate, not the $10 input rate.
+    expect(estimateRequestCostUsd(p, "openai", "x", 1000, 0)).toBe(0.0125);
+
+    const settled = hostedCost(p, "openai", "x", {
+      promptTokens: 1000,
+      completionTokens: 0,
+      cacheWriteTokens: 1000,
+    });
+    expect(settled.costMicroUsd / MICRO_USD).toBe(0.0125);
+    expect(settled.costMicroUsd / MICRO_USD).toBeLessThanOrEqual(
+      estimateRequestCostUsd(p, "openai", "x", 1000, 0),
+    );
+
+    const cheaperRead = pricing({
+      models: {
+        "openai/x": {
+          inputPerMTok: 10,
+          outputPerMTok: 2,
+          cacheReadPerMTok: 1,
+        },
+      },
+    });
+    // A cache-read rate below the input rate must not lower the reservation.
+    expect(estimateRequestCostUsd(cheaperRead, "openai", "x", 1000, 500)).toBe(0.011);
+  });
+
   it("applies unknownModelUsdPerMTok to both parts", () => {
     const p = pricing({ unknownModelUsdPerMTok: 2 });
     expect(estimateRequestCostUsd(p, "openai", "unknown", 1_000_000, 1_000_000)).toBe(4);

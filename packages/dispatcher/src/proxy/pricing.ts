@@ -93,8 +93,9 @@ export interface HostedUsage {
 
 /**
  * Upper-bound USD estimate for a hosted request, used to reserve against caps.
- * Pre-flight reservations cannot know cache hits, so the prompt is priced at the
- * input rate and the completion reserve (`max_tokens`) at the output rate.
+ * Pre-flight reservations cannot know cache hits, so the prompt uses the
+ * highest applicable input or cache rate (never below the input rate) and the
+ * completion reserve (`max_tokens`) uses the output rate.
  */
 export function estimateRequestCostUsd(
   pricing: PricingConfig,
@@ -106,11 +107,9 @@ export function estimateRequestCostUsd(
 ): number {
   const resolved = resolveModelRates(pricing, providerId, model, ctx);
   if (resolved) {
-    return (
-      (promptTokens * resolved.rates.inputPerMTok +
-        completionTokens * resolved.rates.outputPerMTok) /
-      1_000_000
-    );
+    const { inputPerMTok, cacheReadPerMTok, cacheWritePerMTok, outputPerMTok } = resolved.rates;
+    const promptRate = Math.max(inputPerMTok, cacheReadPerMTok ?? 0, cacheWritePerMTok ?? 0);
+    return (promptTokens * promptRate + completionTokens * outputPerMTok) / 1_000_000;
   }
   if (pricing.unknownModelUsdPerMTok !== null) {
     return ((promptTokens + completionTokens) * pricing.unknownModelUsdPerMTok) / 1_000_000;

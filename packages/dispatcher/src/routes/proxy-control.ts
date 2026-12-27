@@ -260,6 +260,7 @@ function paceEntry(
   kind: "daily" | "monthly",
   spentUsd: number,
   capUsd: number | null,
+  exhaustionCapUsd = capUsd,
 ): PaceEntry {
   const elapsed = elapsedFraction(now, kind);
   const projectedUsd = round6(spentUsd / elapsed);
@@ -283,8 +284,19 @@ function paceEntry(
     elapsedFraction: elapsed,
     projectedUsd,
     status,
-    exhaustion: exhaustionEntry(now, kind, spentUsd, capUsd),
+    exhaustion: exhaustionEntry(now, kind, spentUsd, exhaustionCapUsd),
   };
+}
+
+function backgroundExhaustionCap(
+  config: EbbgateConfig,
+  project: string,
+  capUsd: number | null,
+): number | null {
+  const policy = config.proxy?.projects[project];
+  const reservePct = config.budgets?.reservePct ?? 0;
+  if (capUsd === null || policy?.priority !== "background" || reservePct <= 0) return capUsd;
+  return capUsd * (1 - reservePct / 100);
 }
 
 function listProjectNames(db: Db, config: EbbgateConfig, monthStart: string): string[] {
@@ -368,17 +380,21 @@ function handleSpend(c: Context<AppEnv>): Response {
   let monthlyPace: PaceEntry;
   if (project) {
     const policy = config.proxy?.projects[project];
+    const dailyCap = policy?.dailyUsd ?? null;
+    const monthlyCap = policy?.monthlyUsd ?? null;
     dailyPace = paceEntry(
       now,
       "daily",
       sumProjectSpendUsd(db, project, dayStart, applyToLocal),
-      policy?.dailyUsd ?? null,
+      dailyCap,
+      backgroundExhaustionCap(config, project, dailyCap),
     );
     monthlyPace = paceEntry(
       now,
       "monthly",
       sumProjectSpendUsd(db, project, monthStart, applyToLocal),
-      policy?.monthlyUsd ?? null,
+      monthlyCap,
+      backgroundExhaustionCap(config, project, monthlyCap),
     );
   } else {
     const snap = budgetSnapshot(db, config, now);

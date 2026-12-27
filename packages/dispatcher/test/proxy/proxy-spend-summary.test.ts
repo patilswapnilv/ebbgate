@@ -283,4 +283,26 @@ describe("GET /api/proxy/spend", () => {
       h.close();
     }
   });
+
+  it("uses the reserve-adjusted project cap for exhaustion", async () => {
+    const now = () => new Date("2026-12-20T12:00:00.000Z");
+    const h = controlHarness({ projectCaps: true, backgroundProject: true, now });
+    try {
+      seedPaid(h, 1.8);
+      const res = await jsonRequest(h, "GET", "/api/proxy/spend?project=agentbar");
+      const body = (await res.json()) as {
+        pace: {
+          daily: {
+            capUsd: number;
+            exhaustion: { label: string; projectedExhaustionSeconds: number };
+          };
+        };
+      };
+      expect(body.pace.daily.capUsd).toBe(2);
+      expect(body.pace.daily.exhaustion.label).toBe("Cap reached");
+      expect(body.pace.daily.exhaustion.projectedExhaustionSeconds).toBe(0);
+    } finally {
+      h.close();
+    }
+  });
 });
