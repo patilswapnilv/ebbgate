@@ -59,7 +59,7 @@ Regenerate the GIF with [`docs/demo.tape`](./docs/demo.tape) (`CI= vhs docs/demo
 - **Free local inference when you’re on** — Ollama (or your local gateway) while the Mac is available.
 - **Agents don’t stop when you’re off** — non-private work moves to a cloud runtime; private work waits and resumes.
 - **Private work never silently goes to the cloud** — config and runtime guards; unknown agents fail closed as private.
-- **Hardware-aware placement (opt-in)** — with `routing.mode: two-axis`, `/run`, `POST /tasks`, deferred replays and recovery resolve intensity × capability from config (a payload intensity hint may only raise, never lower), so a heavy private task is not placed on a node that cannot run it. Spec: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
+- **Hardware-aware placement (opt-in)** — with `routing.mode: two-axis`, `/run`, `POST /tasks`, deferred replays and recovery resolve intensity × capability from config (a payload intensity hint may only raise, never lower), so a heavy private task is not placed on a node that cannot run it, provided agent intensity and node capability are configured accurately (a node without a capability profile is treated as unbounded, and an agent without configured intensity defaults to `medium`). Spec: [`docs/two-axis-routing.md`](./docs/two-axis-routing.md).
 
 Model-level fallback (per LLM call) stays with [LiteLLM](https://github.com/BerriAI/litellm). Ebbgate works one level up: per **task**. Longer write-up: [`docs/why-not-litellm-fallbacks.md`](./docs/why-not-litellm-fallbacks.md).
 
