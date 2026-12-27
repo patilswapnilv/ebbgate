@@ -22,15 +22,28 @@ import {
   runnerHealthzUrl,
 } from "../src/doctor.js";
 import { runInit } from "../src/init.js";
+import type { RuntimeInstallProbe } from "../src/runtime-install.js";
 
 const NOW = new Date("2026-11-23T10:00:00Z");
 const PAPERCLIP_KEY = "pc-live-key-0123456789";
 
 type Route = (url: URL, init?: RequestInit) => Response | Promise<Response>;
 
+function stubInstall(which: string[] = []): RuntimeInstallProbe {
+  const set = new Set(which);
+  return {
+    which: async (cmd) => set.has(cmd),
+    pathExists: () => false,
+    homedir: () => "/tmp",
+    env: {},
+    platform: "linux",
+  };
+}
+
 /** A fake network: dispatcher, runner, gateway, Ollama and Paperclip, each overridable. */
 function fakeNet(overrides: Record<string, Route> = {}, secret?: () => string) {
   const calls: string[] = [];
+  const bodies: string[] = [];
   const routes: Record<string, Route> = {
     "127.0.0.1:8790/healthz": () => Response.json({ ok: true }),
     "127.0.0.1:8790/status": (_u, init) => {
@@ -43,6 +56,8 @@ function fakeNet(overrides: Record<string, Route> = {}, secret?: () => string) {
     "127.0.0.1:8787/healthz": () => Response.json({ ok: true }),
     "127.0.0.1:18789/paperclip": () => new Response(null, { status: 405 }),
     "127.0.0.1:11434/api/tags": () => Response.json({ models: [{ name: "llama3.2" }] }),
+    "127.0.0.1:11434/api/generate": () =>
+      Response.json({ response: "SMOKE_BODY_MUST_NOT_LEAK", done: true }),
     // Authenticated: /api/health ignores the bearer, so doctor must not use it.
     "127.0.0.1:3100/api/companies": (_u, init) => {
       const auth = new Headers(init?.headers).get("authorization");
@@ -55,11 +70,12 @@ function fakeNet(overrides: Record<string, Route> = {}, secret?: () => string) {
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     calls.push(`${url.host}${url.pathname}`);
+    if (typeof init?.body === "string") bodies.push(init.body);
     const route = routes[`${url.host}${url.pathname}`];
     if (!route) throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
     return route(url, init);
   }) as typeof fetch;
-  return { fetchFn, calls };
+  return { fetchFn, calls, bodies };
 }
 
 const down: Route = () => {
@@ -90,8 +106,20 @@ describe("ebbgate doctor", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  const doctor = (net = fakeNet({}, () => secret), env: NodeJS.ProcessEnv = {}) =>
-    runDoctor({ cwd: dir, env, fetch: net.fetchFn, now: () => NOW, nodeVersion: "22.12.0" });
+  const doctor = (
+    net = fakeNet({}, () => secret),
+    env: NodeJS.ProcessEnv = {},
+    extra: Parameters<typeof runDoctor>[0] = {},
+  ) =>
+    runDoctor({
+      cwd: dir,
+      env,
+      fetch: net.fetchFn,
+      now: () => NOW,
+      nodeVersion: "22.12.0",
+      installProbe: stubInstall(),
+      ...extra,
+    });
 
   it("passes every check on a fresh init with everything running", async () => {
     const report = await doctor();
@@ -105,6 +133,9 @@ describe("ebbgate doctor", () => {
       ["runner", "pass"],
       ["gateway", "pass"],
       ["ollama", "pass"],
+      ["lmstudio", "pass"],
+      ["litellm", "pass"],
+      ["smoke-ollama", "pass"],
       ["cloud", "pass"],
       ["sqlite", "pass"],
       ["paperclip", "pass"],
@@ -113,7 +144,7 @@ describe("ebbgate doctor", () => {
     expect(byId(report, "cloud").message).toMatch(/nothing leaves your machines/);
   });
 
-  it("never prints a secret, in text or JSON", async () => {
+  it("never prints a secret or smoke completion body, in text or JSON", async () => {
     const out: string[] = [];
     const net = fakeNet({}, () => secret);
     for (const args of [[], ["--json"]]) {
@@ -123,12 +154,14 @@ describe("ebbgate doctor", () => {
         fetch: net.fetchFn,
         now: () => NOW,
         nodeVersion: "22.12.0",
+        installProbe: stubInstall(),
         write: (s) => out.push(s),
       });
     }
     const text = out.join("\n");
     expect(text).not.toContain(secret);
     expect(text).not.toContain(PAPERCLIP_KEY);
+    expect(text).not.toContain("SMOKE_BODY_MUST_NOT_LEAK");
   });
 
   it("fails with a fix when there is no config, and exits 1", async () => {
@@ -226,11 +259,62 @@ describe("ebbgate doctor", () => {
   it("warns when Ollama is unreachable or has no models", async () => {
     const off = byId(await doctor(fakeNet({ "127.0.0.1:11434/api/tags": down })), "ollama");
     expect(off.status).toBe("warn");
+    expect(off.message).toMatch(/not installed/);
     const empty = byId(
       await doctor(fakeNet({ "127.0.0.1:11434/api/tags": () => Response.json({ models: [] }) })),
       "ollama",
     );
     expect(empty.fix).toContain("ollama pull");
+  });
+
+  it("distinguishes installed-but-stopped Ollama from not installed", async () => {
+    const report = await doctor(
+      fakeNet({ "127.0.0.1:11434/api/tags": down }),
+      {},
+      {
+        installProbe: stubInstall(["ollama"]),
+      },
+    );
+    const ollama = byId(report, "ollama");
+    expect(ollama.status).toBe("warn");
+    expect(ollama.message).toMatch(/installed but not running/);
+    expect(ollama.fix).toMatch(/ollama serve|systemctl/);
+    expect(ollama.message).not.toMatch(/not installed/);
+  });
+
+  it("warns when LM Studio / LiteLLM are installed but stopped", async () => {
+    const report = await doctor(fakeNet(), {}, { installProbe: stubInstall(["lms", "litellm"]) });
+    expect(byId(report, "lmstudio").message).toMatch(/installed but not running/);
+    expect(byId(report, "lmstudio").fix).toMatch(/lms server start|LM Studio/);
+    expect(byId(report, "litellm").message).toMatch(/installed but not running/);
+    expect(byId(report, "litellm").fix).toMatch(/litellm --config/);
+  });
+
+  it("runs a 1-token Ollama smoke and can skip it", async () => {
+    const net = fakeNet({}, () => secret);
+    const report = await doctor(net);
+    expect(byId(report, "smoke-ollama").status).toBe("pass");
+    expect(net.calls).toContain("127.0.0.1:11434/api/generate");
+
+    const skipped = await doctor(net, {}, { skipSmoke: true });
+    expect(byId(skipped, "smoke-ollama").status).toBe("warn");
+    expect(byId(skipped, "smoke-ollama").message).toMatch(/skip/i);
+  });
+
+  it("doctor --fix skips starting stopped runtimes with the start command", async () => {
+    const report = await runDoctor({
+      cwd: dir,
+      env: {},
+      fetch: fakeNet({ "127.0.0.1:11434/api/tags": down }).fetchFn,
+      now: () => NOW,
+      nodeVersion: "22.12.0",
+      installProbe: stubInstall(["ollama"]),
+      fix: true,
+      skipSmoke: true,
+    });
+    const fix = report.fixes?.find((f) => f.id === "ollama");
+    expect(fix?.status).toBe("skipped");
+    expect(fix?.message).toMatch(/not auto-fixable|unsafe|ollama serve/);
   });
 
   it("follows EBBGATE_OLLAMA_URL and EBBGATE_DISPATCHER_URL", async () => {
@@ -369,13 +453,14 @@ describe("ebbgate doctor", () => {
       fetch: fakeNet({}, () => secret).fetchFn,
       now: () => NOW,
       nodeVersion: "22.12.0",
+      installProbe: stubInstall(),
       write: (s) => out.push(s),
     });
     expect(code).toBe(0);
     const parsed = JSON.parse(out[0] ?? "") as DoctorReport;
     expect(parsed.ok).toBe(true);
     expect(parsed.fixes).toBeUndefined();
-    expect(parsed.checks).toHaveLength(12);
+    expect(parsed.checks).toHaveLength(15);
     expect(parsed.checks.map((c) => c.id)).toEqual([
       "node",
       "config",
@@ -386,6 +471,9 @@ describe("ebbgate doctor", () => {
       "runner",
       "gateway",
       "ollama",
+      "lmstudio",
+      "litellm",
+      "smoke-ollama",
       "cloud",
       "sqlite",
       "paperclip",
@@ -405,6 +493,7 @@ describe("ebbgate doctor", () => {
       fetch: fakeNet({}, () => secret).fetchFn,
       now: () => NOW,
       nodeVersion: "22.12.0",
+      installProbe: stubInstall(),
     });
 
     expect(byId(report, "secrets").status).toBe("fail");
@@ -430,6 +519,7 @@ describe("ebbgate doctor", () => {
       fetch: fakeNet({}, () => secret).fetchFn,
       now: () => NOW,
       nodeVersion: "22.12.0",
+      installProbe: stubInstall(),
       write: (s) => out.push(s),
     });
 
@@ -462,6 +552,7 @@ describe("ebbgate doctor", () => {
       fetch: fakeNet({}, () => secret).fetchFn,
       now: () => NOW,
       nodeVersion: "22.12.0",
+      installProbe: stubInstall(),
       fix: true,
     });
     expect(first.fixes?.some((f) => f.id === "secrets" && f.status === "fixed")).toBe(true);
@@ -473,6 +564,7 @@ describe("ebbgate doctor", () => {
       fetch: fakeNet({}, () => secret).fetchFn,
       now: () => NOW,
       nodeVersion: "22.12.0",
+      installProbe: stubInstall(),
       fix: true,
     });
     expect(second.ok).toBe(true);
@@ -493,6 +585,7 @@ describe("ebbgate doctor", () => {
       fetch: fakeNet({ "127.0.0.1:8790/healthz": down }).fetchFn,
       now: () => NOW,
       nodeVersion: "22.12.0",
+      installProbe: stubInstall(),
       fix: true,
     });
 

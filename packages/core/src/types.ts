@@ -50,6 +50,15 @@ export type Tier = "private" | "internal" | "public";
 
 export const TIERS: readonly Tier[] = ["private", "internal", "public"] as const;
 
+/**
+ * Task intensity for two-axis routing (how demanding the work is).
+ * Resolved from `agents.<id>.intensity` (default `medium`); a payload hint may
+ * only raise it. Never trusted as a privacy signal.
+ */
+export type Intensity = "light" | "medium" | "heavy";
+
+export const INTENSITIES: readonly Intensity[] = ["light", "medium", "heavy"] as const;
+
 /** A task as Ebbgate sees it, after parsing the orchestrator's payload. */
 export interface TaskContext {
   runId: string;
@@ -60,6 +69,15 @@ export interface TaskContext {
   /** Resolved from config by agent id. Never trusted from the incoming payload. */
   tier: Tier;
   labels: string[];
+  /**
+   * Resolved from config (`resolveIntensity`). Default `medium` when absent.
+   * A payload hint may only raise this value.
+   */
+  intensity?: Intensity;
+  /** Informational role from config (`agents.<id>.role`). */
+  role?: string;
+  /** Model hints from config (`agents.<id>.models`). Never taken from the payload. */
+  models?: { local?: string; cloud?: string };
 }
 
 /**
@@ -83,11 +101,20 @@ export type Decision =
       action: "local";
       node: NodeId;
       priority: "normal" | "low";
+      /** Optional model hint for the runner (`x-ebbgate-model` in a later PR). */
+      model?: string;
       reason: string;
       rule: RuleRef;
       why: DecisionReason;
     }
-  | { action: "cloud"; reason: string; rule: RuleRef; why: DecisionReason }
+  | {
+      action: "cloud";
+      /** Optional model hint for the runner. */
+      model?: string;
+      reason: string;
+      rule: RuleRef;
+      why: DecisionReason;
+    }
   | { action: "defer"; reason: string; notify: boolean; rule: RuleRef; why: DecisionReason };
 
 /** Which policy rule produced a decision: its index, or "default". */

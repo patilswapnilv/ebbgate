@@ -86,6 +86,22 @@ describe("resolveLabelsForRouting", () => {
     expect(paperclip.labelFetches).toEqual([]);
   });
 
+  it("skips Paperclip for ebbgate_direct wakes", async () => {
+    const paperclip = createFakePaperclip();
+    const r = await resolveLabelsForRouting({
+      labels: [],
+      issueId: "should-not-fetch",
+      wakeReason: "ebbgate_direct",
+      policies: testConfig({
+        localRunner: "http://127.0.0.1:1/run",
+        cloudRunner: "http://127.0.0.1:2/run",
+      }).policies,
+      paperclip,
+    });
+    expect(r).toEqual({ ok: true, labels: [], fetched: false });
+    expect(paperclip.labelFetches).toEqual([]);
+  });
+
   it("skips Paperclip when no match.label rule exists", async () => {
     const paperclip = createFakePaperclip();
     const policies = parseConfig(

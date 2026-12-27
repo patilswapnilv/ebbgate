@@ -1,5 +1,12 @@
 import { type EbbgateConfig, isDefaultRule } from "./config.js";
-import { decide, mayRunInCloud, overallState, resolveTier } from "./policy.js";
+import {
+  decide,
+  mayRunInCloud,
+  overallState,
+  resolveAgentMeta,
+  resolveIntensity,
+  resolveTier,
+} from "./policy.js";
 import { type DecisionReason, describeRule, type ReasonCode, reasonFor } from "./reasons.js";
 import type { Decision, NodeId, NodeStatus, TaskContext, Tier } from "./types.js";
 
@@ -109,6 +116,9 @@ export function decideAdmission(
     };
   }
 
+  const intensity = resolveIntensity(input.agentId ?? "", config);
+  const meta = resolveAgentMeta(input.agentId ?? "", config);
+
   let last: Decision | undefined;
   for (const labels of labelCandidates(input.labels, config)) {
     const task: TaskContext = {
@@ -117,6 +127,8 @@ export function decideAdmission(
       companyId: "(unknown)",
       tier,
       labels,
+      intensity,
+      ...meta,
     };
     const decision = decide(task, nodes, config);
     last = decision;

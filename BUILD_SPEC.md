@@ -3,7 +3,7 @@
 > Working name: **ebbgate**. Name decided 2026-11-16.
 > Tagline: _Agents flow to the cloud when your machine sleeps. Private work waits at the gate._
 
-This file is the source of truth for the shipped **`v0.1.x`** line (presence-only routing). M1–M5 are done and **`ebbgate@0.1.2`** is on npm (`latest`; built-in `node:sqlite`, no native install scripts); **`v0.1.3`** is prepared on `develop`. For the proposed **`v0.2.0` two-axis routing** revision (presence × task intensity / hardware capability, fail-closed gate, hardware probe, orchestrator-agnostic `POST /tasks` / `ebbgate run`), read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and the runnable preview in [`examples/orchestra/`](./examples/orchestra/). Do not implement v0.2.0 features from this file alone.
+This file is the source of truth for the shipped **`v0.1.x`** line (presence-only routing). M1–M5 are done and **`ebbgate@0.1.2`** is on npm (`latest`; built-in `node:sqlite`, no native install scripts); **`v0.1.3`** and **`v0.2.0`** are prepared on `develop`. For the **`v0.2.0` two-axis routing** revision (presence × task intensity / hardware capability, fail-closed gate, hardware probe, orchestrator-agnostic `POST /tasks` / `ebbgate run`), read [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) and the runnable preview in [`examples/orchestra/`](./examples/orchestra/). Do not implement remaining two-axis PRs B–E from this file alone.
 
 ---
 
@@ -27,7 +27,7 @@ A presence-aware **task dispatcher** for AI agents orchestrated by **Paperclip**
 
 Native menu-bar app, web dashboard, multi-user/auth beyond tokens, orchestrators other than Paperclip, model routing (that is LiteLLM's job). (Linux/Windows presence agents shipped post-release via #56.)
 
-> **`v0.2.0` deliberately revises two of these.** Orchestrator-agnostic ingress (`POST /tasks`, `ebbgate run`) and placement hints (`x-ebbgate-model` / intensity / role — still not a model router; LiteLLM / the runner map hints) are specified in [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) open decisions D4 and D6. Until those PRs land, the v0.1 non-goals above still describe the shipped product.
+> **`v0.2.0` deliberately revises two of these.** Orchestrator-agnostic ingress (`POST /tasks` shipped; `ebbgate run` still upcoming) and placement hints (`x-ebbgate-model` / intensity / role — still not a model router; LiteLLM / the runner map hints) are specified in [`docs/two-axis-routing.md`](./docs/two-axis-routing.md) open decisions D4 and D6. Core two-axis (PR A) and AgentBar hardware/control landed in `v0.2.0`; remaining B–E work continues after this release.
 
 ---
 
@@ -195,16 +195,21 @@ Node selection when `local`: prefer nodes marked `prefer: true` that are `availa
 
 ### Endpoints
 
-| Method | Path              | Auth                                      | Purpose                                                                  |
-| ------ | ----------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
-| POST   | `/run`            | `control` scope (or legacy shared secret) | Paperclip `http` adapter target. Resolve tier → decide → forward / defer |
-| POST   | `/presence`       | per-node bearer token                     | Presence heartbeat from a node                                           |
-| POST   | `/nodes/:id/mode` | per-node token                            | Set busy/available/auto                                                  |
-| GET    | `/status`         | `read` scope (or legacy shared secret)    | Nodes, queue depth, in-flight runs, last decisions                       |
-| GET    | `/decisions`      | `read` scope (or legacy shared secret)    | Decision audit log                                                       |
-| GET    | `/events`         | `read` scope (or legacy shared secret)    | Live SSE of privacy-safe v1 operational events                           |
-| POST   | `/admit`          | `control` scope (or legacy shared secret) | Admission check (no run)                                                 |
-| GET    | `/healthz`        | none                                      | Liveness                                                                 |
+| Method | Path                   | Auth                                      | Purpose                                                                  |
+| ------ | ---------------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
+| POST   | `/run`                 | `control` scope (or legacy shared secret) | Paperclip `http` adapter target. Resolve tier → decide → forward / defer |
+| POST   | `/tasks`               | `control` scope                           | Direct (non-Paperclip) task submission; same privacy gate and queue      |
+| GET    | `/tasks`, `/tasks/:id` | `read` scope                              | Task list / inspection (ids and status only; never private bodies)       |
+| POST   | `/runs/:id/stop`       | `control` scope                           | Safe stop: cancel queued or SIGINT→SIGTERM a verified local PID          |
+| POST   | `/presence`            | per-node bearer token                     | Presence heartbeat from a node                                           |
+| POST   | `/nodes/:id/mode`      | per-node token                            | Set busy/available/auto                                                  |
+| GET    | `/status`              | `read` scope (or legacy shared secret)    | Nodes, queue depth, budgets, in-flight runs, last decisions              |
+| GET    | `/decisions`           | `read` scope (or legacy shared secret)    | Decision audit log                                                       |
+| GET    | `/audit`               | `read` scope                              | Control-plane stop/cancel audit (append-only)                            |
+| GET    | `/budgets`, `/spend`   | `read` scope                              | Spend ledger summary (USD counters; no bodies)                           |
+| GET    | `/events`              | `read` scope (or legacy shared secret)    | Live SSE of privacy-safe v1 operational events                           |
+| POST   | `/admit`               | `control` scope (or legacy shared secret) | Admission check (no run)                                                 |
+| GET    | `/healthz`             | none                                      | Liveness                                                                 |
 
 ### /run flow
 

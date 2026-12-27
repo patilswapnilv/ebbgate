@@ -17,15 +17,23 @@ Private / deferred work is **not** forwarded. The cloud runner never receives th
 
 ## Auth surfaces
 
-| Endpoint                                 | Auth                                                             |
-| ---------------------------------------- | ---------------------------------------------------------------- |
-| `POST /run`                              | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
-| `POST /admit` (no run, `ebbgate admit`)  | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
-| `GET /status`                            | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
-| `GET /decisions` (audit log)             | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
-| `GET /events` (live SSE)                 | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
-| `POST /presence`, `POST /nodes/:id/mode` | Bearer = that node’s `token`                                     |
-| `GET /healthz`                           | none                                                             |
+| Endpoint                                   | Auth                                                             |
+| ------------------------------------------ | ---------------------------------------------------------------- |
+| `POST /run`                                | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
+| `POST /tasks` (direct / non-Paperclip)     | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
+| `POST /runs/:id/stop`, `/tasks/:id/cancel` | Bearer with `control` scope                                      |
+| `POST /admit` (no run, `ebbgate admit`)    | Bearer with `control` scope (or legacy `paperclip.sharedSecret`) |
+| `GET /status`                              | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `GET /tasks`, `GET /tasks/:id`             | Bearer with `read` scope (never returns private bodies)          |
+| `GET /decisions` (decision audit)          | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `GET /audit` (stop / control audit)        | Bearer with `read` scope                                         |
+| `GET /budgets`, `GET /spend`               | Bearer with `read` scope                                         |
+| `GET /events` (live SSE)                   | Bearer with `read` scope (or legacy `paperclip.sharedSecret`)    |
+| `GET /hardware`                            | Bearer with `read` scope (hardware profile + local model fits)   |
+| `GET /providers`                           | Bearer with `read` scope (redacted provider registry)            |
+| `POST /discovery/refresh`                  | Bearer with `read` scope (re-probe local runtimes; no secrets)   |
+| `POST /presence`, `POST /nodes/:id/mode`   | Bearer = that node’s `token`                                     |
+| `GET /healthz`                             | none                                                             |
 
 ### Scoped API tokens
 
@@ -37,21 +45,44 @@ Optional `api.tokens` entries grant `read` and/or `control`. `control` implies
 api:
   tokens:
     - token: "${EG_READ_TOKEN}"
-      scopes: [read] # /status, /decisions, /events
+      scopes: [read] # /status, /decisions, /events, /tasks, /budgets, /spend, /audit
     - token: "${EG_CONTROL_TOKEN}"
-      scopes: [control] # also /run, /admit
+      scopes: [control] # also /run, /tasks, /admit, stop/cancel
 ```
 
 `paperclip.sharedSecret` remains the Paperclip wake credential and still grants
 full `read` + `control` when no scoped token matches (backwards compatible).
 
+### Hardware + providers (AgentBar)
+
+`GET /hardware` and `GET /providers` expose the host compute profile (five tiers
+`t1`–`t5` by model budget up to the 96–128 GB class), discovered local models
+with fit / predicted tok/s, and the configured provider registry. Hosted provider
+`apiKey` values are never returned (`hasApiKey: true|false` only); `baseUrl`
+values are stripped of userinfo and credential-like query params.
+
+When a provider registry is configured, the dispatcher checks that an eligible
+`location: local` provider exists before placing a `private` task locally. If
+none is configured, it defers (fail closed) rather than sending work to a hosted
+API. An empty registry preserves legacy behaviour. Reachability of a configured
+local provider is **not** probed at decision time — an unavailable Ollama still
+counts as configured. The dispatcher does not select the runner's LLM provider;
+operators must configure the runtime so private tasks use only local backends.
+
+`ebbgate probe [--json|--yaml] [--include-slow]` prints a diagnostic profile on
+the CLI (not a paste-ready `ebbgate.yaml` fragment). Models predicted under 10
+tok/s are hidden unless `--include-slow` / `discovery.includeSlowModels` /
+`?includeSlow=1`.
+
 ### Live event stream (`GET /events`)
 
 Server-Sent Events of privacy-safe v1 operational events (`schemaVersion: "1"`),
 exported from `@ebbgate/core` as `ebbgateEventSchema` / `parseEbbgateEvent`.
-Payloads carry ids, tiers, routing decisions, presence and timestamps only —
-never wake bodies, prompts or secrets. Reconnect with `Last-Event-ID` or
-`?cursor=<id>`; the daemon also sends SSE comment keepalives.
+Payloads carry ids, tiers, routing decisions, presence, hardware/provider
+summaries and timestamps only — never wake bodies, prompts or secrets (including
+provider API keys). Reconnect with `Last-Event-ID` or `?cursor=<id>`; the daemon
+also sends SSE comment keepalives. New event types: `hardware.updated`,
+`providers.updated`.
 
 Paperclip outbound webhooks today use a shared-secret bearer (no HMAC body signature). See `TODO(verify-paperclip)` markers in the dispatcher.
 

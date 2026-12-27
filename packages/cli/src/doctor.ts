@@ -18,6 +18,24 @@ import {
   ollamaPullHint,
   ollamaStartHint,
 } from "./ollama-setup.js";
+import {
+  defaultInstallProbe,
+  litellmStartCommand,
+  lmStudioStartCommand,
+  probeLitellmInstall,
+  probeLmStudioInstall,
+  probeOllamaInstall,
+  type RuntimeInstallProbe,
+  runtimeStartCommand,
+} from "./runtime-install.js";
+import {
+  runConnectorSmokes,
+  type SmokeResult,
+  type SmokeTarget,
+  shouldSkipSmoke,
+  smokeFixHint,
+  smokeToCheckStatus,
+} from "./smoke.js";
 
 /** OpenClaw getting-started; gateway WARN points here so users can install it. */
 const OPENCLAW_DOCS_URL = "https://docs.openclaw.ai/getting-started";
@@ -79,10 +97,16 @@ export interface DoctorOptions {
    * missing SQLite parent directories). Default doctor stays read-only.
    */
   fix?: boolean;
+  /** Skip 1-token connector smokes (`--skip-smoke` / `EBBGATE_SKIP_SMOKE`). */
+  skipSmoke?: boolean;
+  /** Injectable install probe (PATH / app paths) for tests. */
+  installProbe?: RuntimeInstallProbe;
 }
 
 export const MIN_NODE_MAJOR = 22;
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
+const DEFAULT_LMSTUDIO_URL = "http://127.0.0.1:1234";
+const DEFAULT_LITELLM_URL = "http://127.0.0.1:4000";
 /** Stands in for unset ${VARS}, so the rest of the config can still be checked. */
 const PLACEHOLDER = "ebbgate-doctor-placeholder-value";
 
@@ -100,6 +124,9 @@ interface Context {
   /** Parsed config; unset variables replaced by PLACEHOLDER. */
   config?: EbbgateConfig;
   missingVars: Set<string>;
+  skipSmoke: boolean;
+  skipSmokeReason?: string;
+  installProbe: RuntimeInstallProbe;
 }
 
 export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport> {
@@ -113,15 +140,27 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
 
 async function collectDoctorReport(opts: DoctorOptions = {}): Promise<DoctorReport> {
   const env = opts.env ?? process.env;
+  const skip = opts.skipSmoke
+    ? { skip: true as const, reason: "Skipping smoke tests (--skip-smoke)." }
+    : shouldSkipSmoke({ env });
+  const platform = opts.platform ?? process.platform;
   const ctx: Context = {
     cwd: resolve(opts.cwd ?? process.cwd()),
     env,
     fetchFn: opts.fetch ?? fetch,
     now: opts.now ?? (() => new Date()),
     timeoutMs: opts.timeoutMs ?? 2_000,
-    platform: opts.platform ?? process.platform,
+    platform,
     merged: { ...env },
     missingVars: new Set(),
+    skipSmoke: skip.skip,
+    ...(skip.reason ? { skipSmokeReason: skip.reason } : {}),
+    installProbe:
+      opts.installProbe ??
+      defaultInstallProbe({
+        platform,
+        env,
+      }),
   };
 
   const checks: CheckResult[] = [checkNode(opts.nodeVersion ?? process.versions.node)];
@@ -132,7 +171,11 @@ async function collectDoctorReport(opts: DoctorOptions = {}): Promise<DoctorRepo
   checks.push(checkHeartbeat(ctx, dispatcher.nodes));
   checks.push(await checkRunner(ctx));
   checks.push(await checkGateway(ctx));
-  checks.push(await checkOllama(ctx));
+  const ollama = await checkOllama(ctx);
+  checks.push(ollama.check);
+  checks.push(await checkLmStudio(ctx));
+  checks.push(await checkLitellm(ctx));
+  checks.push(...(await checkConnectorSmokes(ctx, ollama)));
   checks.push(checkCloud(ctx));
   checks.push(checkSqlite(ctx));
   checks.push(await checkPaperclip(ctx));
@@ -511,7 +554,14 @@ async function checkGateway(ctx: Context): Promise<CheckResult> {
   }
 }
 
-async function checkOllama(ctx: Context): Promise<CheckResult> {
+interface OllamaCheckContext {
+  check: CheckResult;
+  /** Base URL when reachable (for smoke). */
+  url?: string;
+  model?: string;
+}
+
+async function checkOllama(ctx: Context): Promise<OllamaCheckContext> {
   const title = "Ollama";
   const base = (
     ctx.merged.EBBGATE_OLLAMA_URL ??
@@ -529,32 +579,217 @@ async function checkOllama(ctx: Context): Promise<CheckResult> {
     const count = Array.isArray(body.models) ? body.models.length : 0;
     if (count === 0) {
       return {
-        id: "ollama",
-        title,
-        status: "warn",
-        message: `${base} is up but has no models`,
-        fix: ollamaPullHint(model),
+        check: {
+          id: "ollama",
+          title,
+          status: "warn",
+          message: `${base} is up but has no models`,
+          fix: ollamaPullHint(model),
+        },
+        url: base,
+        model,
       };
     }
     if (ctx.config?.local?.model && !hasModel(names, model)) {
       return {
+        check: {
+          id: "ollama",
+          title,
+          status: "warn",
+          message: `${base} (${count} model(s)), but ${model} from ebbgate.yaml is not pulled`,
+          fix: ollamaPullHint(model),
+        },
+        url: base,
+        model,
+      };
+    }
+    const smokeModel =
+      ctx.config?.local?.model && hasModel(names, model)
+        ? model
+        : names[0]
+          ? names[0].endsWith(":latest")
+            ? names[0].slice(0, -":latest".length)
+            : names[0]
+          : model;
+    return {
+      check: {
+        id: "ollama",
+        title,
+        status: "pass",
+        message: `${base} (${count} model(s))`,
+      },
+      url: base,
+      model: smokeModel,
+    };
+  } catch (err) {
+    const install = await probeOllamaInstall(ctx.installProbe);
+    if (install.installed) {
+      return {
+        check: {
+          id: "ollama",
+          title,
+          status: "warn",
+          message: `${base} not reachable (${describe(err)}); installed but not running${
+            install.evidence ? ` (${install.evidence})` : ""
+          }`,
+          fix: `${ollamaStartHint(ctx.platform)}. Or set EBBGATE_OLLAMA_URL`,
+        },
+      };
+    }
+    return {
+      check: {
         id: "ollama",
         title,
         status: "warn",
-        message: `${base} (${count} model(s)), but ${model} from ebbgate.yaml is not pulled`,
-        fix: ollamaPullHint(model),
-      };
-    }
-    return { id: "ollama", title, status: "pass", message: `${base} (${count} model(s))` };
-  } catch (err) {
-    return {
-      id: "ollama",
-      title,
-      status: "warn",
-      message: `${base} not reachable (${describe(err)}); local runs need a local model`,
-      fix: `${ollamaInstallHint(ctx.platform)}, or let \`ebbgate init --force\` do it (secrets are kept). Already installed? ${ollamaStartHint(ctx.platform)}. Or set EBBGATE_OLLAMA_URL`,
+        message: `${base} not reachable (${describe(err)}); Ollama is not installed`,
+        fix: `${ollamaInstallHint(ctx.platform)}, or let \`ebbgate init --force\` do it (secrets are kept). Or set EBBGATE_OLLAMA_URL`,
+      },
     };
   }
+}
+
+async function checkLmStudio(ctx: Context): Promise<CheckResult> {
+  const title = "LM Studio";
+  const base = (ctx.merged.EBBGATE_LMSTUDIO_URL ?? DEFAULT_LMSTUDIO_URL).replace(/\/$/, "");
+  try {
+    const res = await get(ctx, `${base}/v1/models`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = (await res.json().catch(() => ({}))) as { data?: Array<{ id?: unknown }> };
+    const count = Array.isArray(body.data) ? body.data.length : 0;
+    return {
+      id: "lmstudio",
+      title,
+      status: "pass",
+      message: `${base} (${count} model(s))`,
+    };
+  } catch (err) {
+    const install = await probeLmStudioInstall(ctx.installProbe);
+    if (install.installed) {
+      return {
+        id: "lmstudio",
+        title,
+        status: "warn",
+        message: `${base} not reachable (${describe(err)}); installed but not running${
+          install.evidence ? ` (${install.evidence})` : ""
+        }`,
+        fix: lmStudioStartCommand(ctx.platform),
+      };
+    }
+    // Optional connector: missing is fine when Ollama is the default local runtime.
+    return {
+      id: "lmstudio",
+      title,
+      status: "pass",
+      message: `not installed (optional; default local runtime is Ollama)`,
+    };
+  }
+}
+
+async function checkLitellm(ctx: Context): Promise<CheckResult> {
+  const title = "LiteLLM";
+  const base = (ctx.merged.EBBGATE_LITELLM_URL ?? DEFAULT_LITELLM_URL).replace(/\/$/, "");
+  try {
+    const res = await get(ctx, `${base}/health`);
+    await discard(res);
+    if (!res.ok && res.status >= 500) throw new Error(`HTTP ${res.status}`);
+    return {
+      id: "litellm",
+      title,
+      status: "pass",
+      message: `${base} is up`,
+    };
+  } catch (err) {
+    const install = await probeLitellmInstall(ctx.installProbe);
+    if (install.installed) {
+      return {
+        id: "litellm",
+        title,
+        status: "warn",
+        message: `${base} not reachable (${describe(err)}); installed but not running${
+          install.evidence ? ` (${install.evidence})` : ""
+        }`,
+        fix: litellmStartCommand(),
+      };
+    }
+    return {
+      id: "litellm",
+      title,
+      status: "pass",
+      message: `not installed (optional; init writes litellm.config.yaml for when you start it)`,
+    };
+  }
+}
+
+async function checkConnectorSmokes(
+  ctx: Context,
+  ollama: OllamaCheckContext,
+): Promise<CheckResult[]> {
+  const targets: SmokeTarget[] = [];
+  if (ollama.url) {
+    targets.push({
+      id: "ollama",
+      baseUrl: ollama.url,
+      ...(ollama.model ? { model: ollama.model } : {}),
+    });
+  }
+
+  const lmBase = (ctx.merged.EBBGATE_LMSTUDIO_URL ?? DEFAULT_LMSTUDIO_URL).replace(/\/$/, "");
+  try {
+    const res = await get(ctx, `${lmBase}/v1/models`);
+    if (res.ok || res.status < 500) {
+      const body = (await res.json().catch(() => ({}))) as { data?: Array<{ id?: unknown }> };
+      const first = Array.isArray(body.data)
+        ? body.data.map((m) => m?.id).find((id): id is string => typeof id === "string")
+        : undefined;
+      targets.push({
+        id: "lmstudio",
+        baseUrl: lmBase,
+        ...(first ? { model: first } : {}),
+      });
+    } else {
+      await discard(res);
+    }
+  } catch {
+    // not running
+  }
+
+  const litellmBase = (ctx.merged.EBBGATE_LITELLM_URL ?? DEFAULT_LITELLM_URL).replace(/\/$/, "");
+  try {
+    const res = await get(ctx, `${litellmBase}/health`);
+    await discard(res);
+    if (res.ok || res.status < 500) {
+      const key = ctx.merged.LITELLM_MASTER_KEY;
+      targets.push({
+        id: "litellm",
+        baseUrl: litellmBase,
+        ...(key && !ctx.missingVars.has("LITELLM_MASTER_KEY") ? { apiKey: key } : {}),
+      });
+    }
+  } catch {
+    // not running
+  }
+
+  if (targets.length === 0) return [];
+
+  const results = await runConnectorSmokes(targets, {
+    fetch: ctx.fetchFn,
+    timeoutMs: Math.max(ctx.timeoutMs, 4_000),
+    skip: ctx.skipSmoke,
+    ...(ctx.skipSmokeReason ? { skipReason: ctx.skipSmokeReason } : {}),
+  });
+  return results.map(smokeResultToCheck);
+}
+
+function smokeResultToCheck(result: SmokeResult): CheckResult {
+  const status = smokeToCheckStatus(result);
+  const fix = smokeFixHint(result);
+  return {
+    id: `smoke-${result.id}`,
+    title: result.title,
+    status,
+    message: result.message,
+    ...(fix ? { fix } : {}),
+  };
 }
 
 function checkCloud(ctx: Context): CheckResult {
@@ -651,10 +886,21 @@ function checkSqlite(ctx: Context): CheckResult {
   return { id: "sqlite", title, status: "pass", message: `${path} is writable` };
 }
 
+/** Runtime / smoke checks that need a human to start a process — never auto-started. */
+const RUNTIME_START_CHECK_IDS = new Set([
+  "ollama",
+  "lmstudio",
+  "litellm",
+  "smoke-ollama",
+  "smoke-lmstudio",
+  "smoke-litellm",
+]);
+
 /**
  * Safe, idempotent repairs only: tighten secrets-file mode to 0600, and create
  * a missing SQLite parent directory. Never overwrites secrets, deletes DBs, or
- * starts services. Paths stay under the configured secrets / EBBGATE_DB locations.
+ * starts services (installed-but-stopped runtimes get a skipped fix with the
+ * exact start command). Paths stay under the configured secrets / EBBGATE_DB locations.
  */
 export function applySafeFixes(report: DoctorReport, opts: DoctorOptions = {}): FixResult[] {
   const cwd = resolve(opts.cwd ?? process.cwd());
@@ -679,6 +925,23 @@ export function applySafeFixes(report: DoctorReport, opts: DoctorOptions = {}): 
     }
     if (check.id === "sqlite") {
       fixes.push(fixSqliteParentDir(check, cwd, merged));
+      continue;
+    }
+    if (RUNTIME_START_CHECK_IDS.has(check.id) && check.status === "warn") {
+      fixes.push({
+        id: check.id,
+        title: check.title,
+        status: "skipped",
+        message: `not auto-fixable (starting services is unsafe): ${
+          check.fix ??
+          runtimeStartCommand(
+            check.id.startsWith("smoke-")
+              ? (check.id.slice("smoke-".length) as "ollama" | "lmstudio" | "litellm")
+              : (check.id as "ollama" | "lmstudio" | "litellm"),
+            opts.platform ?? process.platform,
+          )
+        }`,
+      });
       continue;
     }
     if (check.status === "fail") {
@@ -966,6 +1229,10 @@ export async function runDoctorCommand(
     ...opts,
     ...(configPath ? { configPath } : {}),
     ...(args.includes("--fix") ? { fix: true } : {}),
+    ...(args.includes("--skip-smoke") ||
+    shouldSkipSmoke({ args, ...(opts.env ? { env: opts.env } : {}) }).skip
+      ? { skipSmoke: true }
+      : {}),
   });
   write(args.includes("--json") ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
   return report.ok ? 0 : 1;

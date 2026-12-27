@@ -31,7 +31,7 @@ Paperclip ──POST /run──► Ebbgate dispatcher ──► runner shim ─�
 | Agent runtime | Does the work: reads the wake, calls models and tools, reports back to Paperclip. Set with `EBBGATE_GATEWAY_URL`.                          | You: OpenClaw, or another runtime that accepts Paperclip's `http` adapter body. |
 | Models        | The LLMs the runtime calls. `ebbgate init` can install Ollama and pull a model, and writes `litellm.config.yaml` with local-first aliases. | Ollama / LM Studio / LiteLLM                                                    |
 
-So a real setup needs an agent runtime on each node; without one the runner shim answers `502 {"error":"gateway unreachable"}` and Paperclip records the run as failed. The default gateway path (`/paperclip`) is still `TODO(verify-paperclip)`. Ebbgate talks to Ollama only to set it up (`ebbgate init` can install it and pull a model) and to report which models are installed and loaded (presence reports and `ebbgate doctor`). It never sends a prompt there.
+So a real setup needs an agent runtime on each node; without one the runner shim answers `502 {"error":"gateway unreachable"}` and Paperclip records the run as failed. The default gateway path (`/paperclip`) is still `TODO(verify-paperclip)`. Ebbgate talks to Ollama to set it up (`ebbgate init` can install it and pull a model), to report which models are installed and loaded (presence reports and `ebbgate doctor`), and for an optional **1-token smoke** round-trip during `init` / `doctor` (connectivity only; prompt and completion bodies are never logged or persisted). Opt out with `--skip-smoke` or `EBBGATE_SKIP_SMOKE=1`.
 
 A cloud run skips the runner shim: the dispatcher forwards the body straight to `cloud.runner`, which is another agent runtime you host. Only `ebbgate demo` and the `ebbgate try` playground include stand-in runners, so you can see routing without any of this installed.
 
@@ -85,7 +85,7 @@ The deferred queue is durable: claims are leases reclaimed after a crash, every 
 
 ## Explainability
 
-`decide()` and `decideAdmission()` return a structured reason (`why`: stable code + short sentence, tier, presence, rule). The dispatcher audits every decision and serves `GET /status` (why each waiting task waits), `GET /decisions`, and a live privacy-safe SSE stream at `GET /events` (`schemaVersion: "1"`, also exported from `@ebbgate/core`). See [`explainability.md`](./explainability.md) and [`security.md`](./security.md).
+`decide()` and `decideAdmission()` return a structured reason (`why`: stable code + short sentence, tier, presence, rule). The dispatcher audits every decision and serves `GET /status` (why each waiting task waits), `GET /decisions`, a live privacy-safe SSE stream at `GET /events` (`schemaVersion: "1"`, also exported from `@ebbgate/core`), plus AgentBar discovery at `GET /hardware` and `GET /providers` (redacted; never API keys). See [`explainability.md`](./explainability.md) and [`security.md`](./security.md).
 
 ## Demo mode
 

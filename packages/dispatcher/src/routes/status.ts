@@ -11,6 +11,7 @@ import {
   presenceSummary,
   queueCounts,
 } from "../services/audit.js";
+import { budgetSnapshot } from "../services/budgets.js";
 import { countPendingDeferred, resolveCoveringRunId } from "../services/queue.js";
 import { getRunOutcome, listInFlightRuns, listRecentDecisions } from "../services/runs.js";
 
@@ -31,6 +32,8 @@ export function statusRoutes(): Hono<AppEnv> {
     const nodes = presence.listNodeStatuses();
     const waiting = listWaiting(db, GROUPING_SCAN_LIMIT);
     const byReason = heldByReason(waiting);
+    const includeSlow = c.req.query("includeSlow") === "1" || c.req.query("includeSlow") === "true";
+    const discovery = c.get("discovery").getSnapshot({ includeSlow });
     return c.json({
       generatedAt: c.get("now")().toISOString(),
       presence: presenceSummary(nodes),
@@ -38,12 +41,18 @@ export function statusRoutes(): Hono<AppEnv> {
       waiting: waiting.slice(0, STATUS_WAITING_LIMIT),
       heldByReason: byReason,
       topReason: byReason[0] ?? null,
+      // Spend / budget summary (privacy-safe counters only).
+      budgets: budgetSnapshot(db, c.get("config"), c.get("now")()),
       // v0.1 fields, kept for existing clients.
       nodes,
       queueDepth: countPendingDeferred(db),
       // Payloads never leave the dispatcher through /status.
       inFlight: listInFlightRuns(db).map(({ payload_json: _payload, ...run }) => run),
       recentDecisions: listRecentDecisions(db, 20),
+      // AgentBar: hardware + redacted providers (never apiKey).
+      hardware: discovery.hardware,
+      providers: discovery.providers,
+      localModels: discovery.models,
     });
   });
 

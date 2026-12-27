@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type EbbgateConfig, loadConfig } from "../src/config.js";
-import { resolveTier } from "../src/policy.js";
+import { resolveAgentMeta, resolveIntensity, resolveTier } from "../src/policy.js";
 import type { NodeStatus, PresenceReport, PresenceState, TaskContext } from "../src/types.js";
 
 export const TEST_ENV = {
@@ -58,6 +58,8 @@ export function task(
     companyId: "company_test",
     issueId: "issue_1",
     tier: resolveTier(agentId, config),
+    intensity: resolveIntensity(agentId, config),
+    ...resolveAgentMeta(agentId, config),
     labels,
   };
 }

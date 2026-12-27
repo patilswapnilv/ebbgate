@@ -59,6 +59,11 @@ export interface InitOptions {
     sleep?: (ms: number) => Promise<void>;
     waitMs?: number;
   };
+  /**
+   * 1-token connector smokes during detection. Default true; pass false /
+   * `--skip-smoke` / `EBBGATE_SKIP_SMOKE` for offline or non-interactive runs.
+   */
+  smoke?: boolean;
 }
 
 export interface InitResult {
@@ -145,6 +150,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
     platform,
     env,
     secrets: existingSecrets,
+    ...(opts.smoke === false ? { smoke: false } : {}),
   });
 
   if (!opts.yes) {
@@ -152,7 +158,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   }
 
   let ollamaUrl = opts.answers?.ollamaUrl ?? detection.ollama.url ?? DETECT_DEFAULTS.ollama;
-  const litellmUrl = opts.answers?.litellmUrl ?? detection.litellm ?? DETECT_DEFAULTS.litellm;
+  const litellmUrl = opts.answers?.litellmUrl ?? detection.litellm.url ?? DETECT_DEFAULTS.litellm;
   let paperclipApiUrl =
     opts.answers?.paperclipApiUrl ?? detection.paperclip.url ?? DETECT_DEFAULTS.paperclip;
 
@@ -170,7 +176,7 @@ export async function runInit(opts: InitOptions = {}): Promise<InitResult> {
   }
 
   const model =
-    opts.answers?.model ?? pickDefaultModel(detection.ollama.models, DEFAULT_OLLAMA_MODEL);
+    opts.answers?.model ?? pickDefaultModel(detection.ollama.models ?? [], DEFAULT_OLLAMA_MODEL);
   if (!isValidModelName(model)) throw new Error(`invalid model name: ${model}`);
 
   let ollama: OllamaSetupResult | undefined;

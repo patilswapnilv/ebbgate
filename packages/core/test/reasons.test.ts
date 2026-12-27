@@ -189,11 +189,31 @@ describe("reason vocabulary", () => {
     }
   });
 
-  it("reasonFor appends detail", () => {
+  it("includes the three two-axis reason codes", () => {
+    expect(REASON_CODES.RUN_LOCAL_SPILLOVER).toMatch(/stronger local node/);
+    expect(REASON_CODES.RUN_CLOUD_OVER_CAPACITY).toMatch(/powerful enough/);
+    expect(REASON_CODES.HELD_PRIVATE_NO_CAPABLE_NODE).toMatch(/powerful enough/);
+  });
+
+  it("reasonFor appends detail and optional intensity/node", () => {
     expect(
       reasonFor("RUN_LOCAL", { tier: "public", presence: "available", rule: 0, detail: "mini" })
         .text,
     ).toBe("running on your Mac (mini)");
+    expect(
+      reasonFor("RUN_LOCAL_SPILLOVER", {
+        tier: "private",
+        presence: "available",
+        rule: 0,
+        detail: "laptop below heavy",
+        intensity: "heavy",
+        node: "mac-studio",
+      }),
+    ).toMatchObject({
+      code: "RUN_LOCAL_SPILLOVER",
+      intensity: "heavy",
+      node: "mac-studio",
+    });
   });
 });
 

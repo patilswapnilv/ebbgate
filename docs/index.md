@@ -40,7 +40,7 @@ npx ebbgate try
 node examples/orchestra/orchestra.mjs
 ```
 
-`ebbgate@0.1.3` is prepared on `develop` (built-in `node:sqlite`, no native install scripts — plain `npx -y ebbgate@0.1.3 demo` on npm 12; presence-only product; Linux/Windows presence, AgentBar events, Paperclip label/disposition handling). **v0.2.0** is the proposed [two-axis routing](./two-axis-routing.md) line (presence × intensity/capability); the [orchestra example](../examples/orchestra/) is a zero-dependency preview. The Paperclip integration is tested with Paperclip 2026.1207.0; spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
+`ebbgate@0.2.0` is prepared on `develop` (built-in `node:sqlite`, no native install scripts — plain `npx -y ebbgate@0.2.0 demo` on npm 12; hardware discovery & multi-provider registry, AgentBar control plane, optional two-axis PR A and PR B, init/doctor runtime smoke, localhost OpenAI-compatible proxy with AgentBar controls, cache-token metering and burn-down pace). The CLI `ebbgate run` and remaining [two-axis](./two-axis-routing.md) follow-ups continue after this release; the [orchestra example](../examples/orchestra/) remains a zero-dependency preview. The Paperclip integration is tested with Paperclip 2026.1207.0; spots still to confirm are marked `TODO(verify-paperclip)`. `ebbgate admit` is **experimental** while [paperclip#17402](https://github.com/paperclipai/paperclip/pull/17402) is unmerged.
 
 | Guide | What it covers |
 | --- | --- |
@@ -48,6 +48,6 @@ node examples/orchestra/orchestra.mjs
 | [Compose M4 stack](./compose-m4.md) | Pinned Paperclip image + seeded company (`examples/compose`) |
 | [Architecture](./architecture.md) | Presence → dispatcher → local / cloud / defer |
 | [Privacy guarantee](./privacy-guarantee.md) | The tested promise and threat model |
-| [Two-axis routing](./two-axis-routing.md) | Proposed `v0.2.0` design: intensity × capability, probe, `POST /tasks` |
+| [Two-axis routing](./two-axis-routing.md) | `v0.2.0` design: intensity × capability (PR A and PR B shipped), probe, `POST /tasks` |
 | [Explainability](./explainability.md) | Reason codes, `status`, `why`, SwiftBar |
 | [Troubleshooting](./troubleshooting.md) | Exact error string → cause → fix |

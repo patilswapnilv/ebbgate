@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { EbbgateConfig, Tier } from "@ebbgate/core";
+import {
+  type EbbgateConfig,
+  type Intensity,
+  isIntensity,
+  raiseIntensity,
+  type Tier,
+} from "@ebbgate/core";
 import type { Db } from "../db/index.js";
 import type { Logger } from "../logger.js";
 import type { PaperclipClient } from "../paperclip/types.js";
@@ -20,8 +26,8 @@ import type { Notifier } from "./notifier.js";
  * policy engine. So a private task can wait, expire or be dead-lettered, but it
  * never falls back to the cloud.
  */
-export type DeferredStatus = "pending" | "waking" | "done" | "expired" | "dead";
-export type TerminalStatus = Extract<DeferredStatus, "done" | "expired" | "dead">;
+export type DeferredStatus = "pending" | "waking" | "done" | "expired" | "dead" | "cancelled";
+export type TerminalStatus = Extract<DeferredStatus, "done" | "expired" | "dead" | "cancelled">;
 
 /** How a held deferral is resumed when a local node returns. */
 export type ResumeVia = "wake" | "replay";
@@ -53,6 +59,12 @@ export interface DeferredRow {
    * `replay`: re-decide and forward the stored payload (CLI-origin; no Paperclip issue).
    */
   resume_via: ResumeVia;
+  /**
+   * Two-axis raise-only intensity inherited from an earlier hold on the same
+   * issue, persisted *separately* from the (hintless) payload. `null` outside
+   * two-axis mode. Ids/enums only — never a payload.
+   */
+  inherited_intensity: string | null;
 }
 
 /** How long a `waking` claim is held before it is considered abandoned (crash, restart). */
@@ -139,6 +151,12 @@ export function persistDeferred(
     expiresAt?: string;
     /** Defaults to `wake`. CLI-origin tasks use `replay`. */
     resumeVia?: ResumeVia;
+    /**
+     * Two-axis raise-only intensity inherited from an earlier hold. Stored apart
+     * from the payload so a hintless re-deferral cannot lose it. Ignored (kept
+     * NULL) outside two-axis mode: callers pass nothing.
+     */
+    inheritedIntensity?: Intensity;
   },
 ): PersistResult {
   return db
@@ -146,16 +164,18 @@ export function persistDeferred(
       if (args.issueId) {
         const active = getActiveDeferredByIssueId(db, args.issueId);
         if (active) {
+          raiseActiveInheritedIntensity(db, active, args.inheritedIntensity);
           linkRunAlias(db, args.runId, active.run_id, args.createdAt);
-          return { created: false, row: active };
+          const raised = getDeferredByRunId(db, active.run_id) ?? active;
+          return { created: false, row: raised };
         }
       }
 
       const changes = db
         .prepare(
           `INSERT INTO deferred (run_id, issue_id, agent_id, company_id, tier, reason, payload_json,
-             created_at, status, wake_idempotency_key, expires_at, resume_via)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+             created_at, status, wake_idempotency_key, expires_at, resume_via, inherited_intensity)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
            ON CONFLICT DO NOTHING`,
         )
         .run(
@@ -170,6 +190,7 @@ export function persistDeferred(
           wakeKeyFor(args.runId),
           args.expiresAt ?? null,
           args.resumeVia ?? "wake",
+          args.inheritedIntensity ?? null,
         ).changes;
 
       const byRun = getDeferredByRunId(db, args.runId);
@@ -179,13 +200,35 @@ export function persistDeferred(
       if (args.issueId) {
         const active = getActiveDeferredByIssueId(db, args.issueId);
         if (active) {
+          raiseActiveInheritedIntensity(db, active, args.inheritedIntensity);
           linkRunAlias(db, args.runId, active.run_id, args.createdAt);
-          return { created: false, row: active };
+          const raised = getDeferredByRunId(db, active.run_id) ?? active;
+          return { created: false, row: raised };
         }
       }
       throw new Error(`deferred row for ${args.runId} missing after insert`);
     })
     .immediate();
+}
+
+/**
+ * A duplicate ingress for an issue whose deferral is still active must not lose a
+ * stronger inherited intensity: raise the active row's `inherited_intensity`
+ * raise-only. Never lowers the stored value.
+ */
+function raiseActiveInheritedIntensity(
+  db: Db,
+  active: DeferredRow,
+  incoming: Intensity | undefined,
+): void {
+  if (!incoming) return;
+  const current = isIntensity(active.inherited_intensity) ? active.inherited_intensity : undefined;
+  const next = current ? raiseIntensity(current, incoming) : incoming;
+  if (next === current) return;
+  db.prepare(
+    `UPDATE deferred SET inherited_intensity = ?
+     WHERE id = ? AND status IN ('pending', 'waking')`,
+  ).run(next, active.id);
 }
 
 /** Record that `runId` was acknowledged as a duplicate of `coveringRunId`. */
@@ -238,6 +281,32 @@ function normalizeDeferredRow(row: DeferredRow): DeferredRow {
   };
 }
 
+/**
+ * Cancel a held deferral immediately (operator stop). Conditional on still
+ * `pending` or `waking`. Returns the row when cancelled, otherwise undefined.
+ */
+export function cancelDeferred(db: Db, runId: string, finishedAt: string): DeferredRow | undefined {
+  return db.transaction(() => {
+    const row = getDeferredByRunId(db, runId);
+    if (!row || (row.status !== "pending" && row.status !== "waking")) return undefined;
+    const res = db
+      .prepare(
+        `UPDATE deferred
+         SET status = 'cancelled', terminal_reason = ?, finished_at = ?,
+             lease_owner = NULL, lease_expires_at = NULL, claimed_at = NULL
+         WHERE id = ? AND status IN ('pending', 'waking')`,
+      )
+      .run("cancelled by operator stop", finishedAt, row.id);
+    if (res.changes !== 1) return undefined;
+    return {
+      ...row,
+      status: "cancelled" as const,
+      terminal_reason: "cancelled by operator stop",
+      finished_at: finishedAt,
+    };
+  })();
+}
+
 /** The held (`pending` / `waking`) deferral for an issue, if any. */
 export function getActiveDeferredByIssueId(db: Db, issueId: string): DeferredRow | undefined {
   const row = db
@@ -249,6 +318,61 @@ export function getActiveDeferredByIssueId(db: Db, issueId: string): DeferredRow
     )
     .get(issueId) as DeferredRow | undefined;
   return row ? normalizeDeferredRow(row) : undefined;
+}
+
+/**
+ * The newest deferral for an issue that may still carry an *unsatisfied*
+ * capability/presence hold, including closed rows. Two-axis `/run` uses it to
+ * recover a raise-only intensity hint after a drain wake closed the row
+ * (`terminal_reason = 'woken'`) and Paperclip re-drives the issue.
+ *
+ * Eligible: still `pending`/`waking`, or `done` with a `woken` /
+ * `superseded by paperclip …` reason. Skipped: `cancelled` (operator stop),
+ * `expired`, `dead`, and `done` rows closed for other reasons (covered dups).
+ *
+ * We cannot tell from the row alone whether the woken work later finished, so a
+ * completed row may still contribute its hint. That is safe: the hint is applied
+ * raise-only and never changes tier, so the worst case is holding a task for a
+ * stronger node it no longer needs — never a leak or a downgrade.
+ */
+export function getLatestDeferredByIssueId(db: Db, issueId: string): DeferredRow | undefined {
+  const row = db
+    .prepare(
+      `SELECT * FROM deferred
+       WHERE issue_id = ? AND status <> 'cancelled'
+         AND (status IN ('pending', 'waking')
+              OR (status = 'done' AND (terminal_reason = 'woken'
+                                       OR terminal_reason LIKE 'superseded by paperclip%')))
+       ORDER BY created_at DESC, id DESC
+       LIMIT 1`,
+    )
+    .get(issueId) as DeferredRow | undefined;
+  return row ? normalizeDeferredRow(row) : undefined;
+}
+
+/**
+ * Every eligible hold for an issue (same rules as {@link getLatestDeferredByIssueId},
+ * plus an optional agent filter), oldest first. Two-axis `/run` uses it to find the
+ * *strongest* hint across all holds: a newer active row must not mask an older one
+ * that asked for a stronger node (I8 / mutant 8).
+ */
+export function listEligibleDeferredByIssueId(
+  db: Db,
+  issueId: string,
+  agentId?: string,
+): DeferredRow[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM deferred
+       WHERE issue_id = ? AND status <> 'cancelled'
+         AND (status IN ('pending', 'waking')
+              OR (status = 'done' AND (terminal_reason = 'woken'
+                                       OR terminal_reason LIKE 'superseded by paperclip%')))
+         AND (? IS NULL OR agent_id = ?)
+       ORDER BY created_at ASC, id ASC`,
+    )
+    .all(issueId, agentId ?? null, agentId ?? null) as DeferredRow[];
+  return rows.map(normalizeDeferredRow);
 }
 
 /**
@@ -288,6 +412,7 @@ export function countDeferredByStatus(db: Db): Record<DeferredStatus, number> {
     done: 0,
     expired: 0,
     dead: 0,
+    cancelled: 0,
   };
   const rows = db.prepare(`SELECT status, COUNT(*) AS n FROM deferred GROUP BY status`).all() as {
     status: DeferredStatus;
@@ -556,6 +681,13 @@ export async function drainDeferred(args: {
    * wake-only drains may omit it.
    */
   replayTask?: (row: DeferredRow) => Promise<void>;
+  /**
+   * Dry-run placeability check before claiming a row. When it returns false,
+   * the row stays `pending` with **no attempt spent** (provider-held private
+   * work, capability holds, etc.). The post-claim replay/wake path remains as
+   * a race backstop.
+   */
+  isPlaceable?: (row: DeferredRow) => boolean | Promise<boolean>;
 }): Promise<DrainResult> {
   const { db, paperclip, notifier, logger, clock, deferredMaxAgeHours, drainConcurrency } = args;
   const policy: QueuePolicy = { ...DEFAULT_QUEUE_POLICY, ...args.policy };
@@ -601,15 +733,20 @@ export async function drainDeferred(args: {
   }
 
   if (paperclip.unavailable) {
-    // Nothing is claimed, so no attempt is spent: the tasks stay pending and are
-    // woken by the first drain after a restart with a key.
+    // Wake rows need Paperclip; replay rows do not. Keep wake rows pending
+    // (no attempt burned) and continue draining only `resume_via = replay`.
     const reason = skippedReason(paperclip.unavailable);
     const mark = db.prepare(
       `UPDATE deferred SET last_error = ?
        WHERE id = ? AND status = 'pending' AND last_error IS NOT ?`,
     );
     let marked = 0;
+    const replayOnly: DeferredRow[] = [];
     for (const row of toWake) {
+      if (row.resume_via === "replay") {
+        replayOnly.push(row);
+        continue;
+      }
       for (const id of [row.id, ...(coveredBy.get(row.id) ?? [])]) {
         marked += mark.run(reason, id, reason).changes;
       }
@@ -617,7 +754,9 @@ export async function drainDeferred(args: {
     if (marked > 0) {
       logger.warn({ tasks: marked, reason: paperclip.unavailable }, "deferred wakes skipped");
     }
-    return result;
+    toWake.length = 0;
+    toWake.push(...replayOnly);
+    if (toWake.length === 0) return result;
   }
 
   const succeed = db.transaction((row: DeferredRow, at: string) => {
@@ -681,6 +820,14 @@ export async function drainDeferred(args: {
         if (claimAt.getTime() > expiryMs(row, maxAgeMs)) {
           await expire(row, claimAt);
           return; // covered rows stay pending and get their own chance
+        }
+        if (args.isPlaceable) {
+          const placeable = await args.isPlaceable(row);
+          if (!placeable) {
+            // Still unplaceable (e.g. private with no local provider): leave
+            // pending, spend no attempt, try again on a later drain.
+            return;
+          }
         }
         if (!claim(db, row.id, owner, claimAt, policy.leaseMs)) return;
         try {

@@ -21,7 +21,7 @@ What "private work" may do instead: run on one of your own nodes, or wait in the
 
 ### Proposed additions for `v0.2.0` (two-axis routing)
 
-The shipped suite above covers **I1–I4** from `BUILD_SPEC.md` §1. The [two-axis routing technical spec](./two-axis-routing.md) adds **I5–I9** once product PRs A–C land: capability may only narrow local candidates; every `decide()` branch (including over-capacity) returns through `guard()`; capability-held private tasks are not dead-lettered by unrelated presence flips; intensity / role / models / tier resolve from config (a payload hint may only raise intensity); a private agent cannot name a cloud model. Until then, the zero-dependency [orchestra example](../examples/orchestra/) mirrors those invariants with simulated runners (`private tasks sent to cloud: 0`).
+The shipped suite above covers **I1–I4** from `BUILD_SPEC.md` §1. Two-axis routing (PRs A and B, via `routing.mode: two-axis`) enforces **I5–I9** on the decision engine and every dispatcher path: capability may only narrow local candidates; every `decide()` branch (including over-capacity) returns through `guard()`; capability-held private tasks are not dead-lettered by unrelated presence flips; intensity / role / models / tier resolve from config (a payload hint may only raise intensity); a private agent cannot name a cloud model. The zero-dependency [orchestra example](../examples/orchestra/) mirrors those invariants with simulated runners (`private tasks sent to cloud: 0`).
 
 ## Defences, in layers
 
@@ -87,20 +87,23 @@ CI runs both on Linux, and `test:privacy` again on macOS.
   - Random admission bodies over HTTP.
   - Random sequences of `/run` requests, presence reports, clock jumps (backwards too) and restarts against the full dispatcher.
   - Failures shrink to a minimal counterexample, and the seed is printed so it can be replayed.
-- **Mutation check.** `scripts/privacy-mutants.mjs` disables each defence in turn and fails if the suite still passes: the runtime guard, config validation, runner separation, unknown-means-private, clock-skew handling, `issuePrivate`, the missing-agent rule, the CLI re-check, recovery fail-closed, keeping the secret off cloud forwards, and holding deferred tasks without spending wake attempts when no Paperclip key is configured. If you add a defence, add a mutant for it.
+- **Mutation check.** `scripts/privacy-mutants.mjs` disables each defence in turn and fails if the suite still passes: the runtime guard, config validation, runner separation, unknown-means-private, clock-skew handling, `issuePrivate`, the missing-agent rule, the CLI re-check, recovery fail-closed, keeping the secret off cloud forwards, holding deferred tasks without spending wake attempts when no Paperclip key is configured, and the two-axis defences — the over-capacity guard, the tiers/capability filters, `validateAgentModels`, a payload intensity hint lowering the configured intensity, recovery reading intensity from the stored payload, and the drain pre-check treating a still-`defer` decision as placeable. If you add a defence, add a mutant for it.
 
-| File                                 | Covers                                                                                                                                                       |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `core/.../config.test.ts`            | Missing, empty or invalid policy files; leaky rule shapes; tier typos; runner separation; `__proto__` agent keys                                             |
-| `core/.../policy-fuzz.test.ts`       | Validation soundness; the guard on its own; ghost nodes; admission invariants                                                                                |
-| `core/.../presence.test.ts`          | Missing, garbage or future heartbeats; freshness window property                                                                                             |
-| `dispatcher/.../ingress.test.ts`     | Unknown agents, cloud as the only target, spoofed fields, labels, malformed payloads, auth, a busy Mac, a failing local runner, the credential not forwarded |
-| `dispatcher/.../presence.test.ts`    | Stale, skewed or tampered heartbeats, unknown nodes, 300-step flapping                                                                                       |
-| `dispatcher/.../restart.test.ts`     | Crash before or after dispatch, mid-forward, node drops, corrupted payloads, config changes, crash loops                                                     |
-| `dispatcher/.../concurrency.test.ts` | 400 concurrent runs with flapping; duplicate ids; racing recoveries                                                                                          |
-| `dispatcher/.../admission.test.ts`   | `POST /admit` with the Mac offline, `issuePrivate`, ghost nodes, malformed bodies, an HTTP property test                                                     |
-| `dispatcher/.../fuzz.test.ts`        | End-to-end random sequences with restarts                                                                                                                    |
-| `cli/.../admit.test.ts`              | `ebbgate admit` with the Mac offline, `--private`, a lying, hanging or unreachable dispatcher, usage errors                                                  |
+| File                                         | Covers                                                                                                                                                                             |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core/.../config.test.ts`                    | Missing, empty or invalid policy files; leaky rule shapes; tier typos; runner separation; `__proto__` agent keys                                                                   |
+| `core/.../policy-fuzz.test.ts`               | Validation soundness; the guard on its own; ghost nodes; admission invariants                                                                                                      |
+| `core/.../presence.test.ts`                  | Missing, garbage or future heartbeats; freshness window property                                                                                                                   |
+| `dispatcher/.../ingress.test.ts`             | Unknown agents, cloud as the only target, spoofed fields, labels, malformed payloads, auth, a busy Mac, a failing local runner, the credential not forwarded                       |
+| `dispatcher/.../presence.test.ts`            | Stale, skewed or tampered heartbeats, unknown nodes, 300-step flapping                                                                                                             |
+| `dispatcher/.../restart.test.ts`             | Crash before or after dispatch, mid-forward, node drops, corrupted payloads, config changes, crash loops                                                                           |
+| `dispatcher/.../concurrency.test.ts`         | 400 concurrent runs with flapping; duplicate ids; racing recoveries                                                                                                                |
+| `dispatcher/.../admission.test.ts`           | `POST /admit` with the Mac offline, `issuePrivate`, ghost nodes, malformed bodies, an HTTP property test                                                                           |
+| `dispatcher/.../fuzz.test.ts`                | End-to-end random sequences with restarts                                                                                                                                          |
+| `dispatcher/.../drain-capability.test.ts`    | Laptop returns with the studio offline: a heavy private task stays `pending` with `attempts == 0`, then drains to the studio; a payload hint cannot lower the configured intensity |
+| `dispatcher/.../topology.test.ts`            | Seeded random presence flips and submissions: the fake cloud never receives private work; held tasks drain to a capable node; none dead-lettered                                   |
+| `dispatcher/.../recovery-capability.test.ts` | Recovery resolves intensity/role/models from config, ignoring a lowering stored-payload hint                                                                                       |
+| `cli/.../admit.test.ts`                      | `ebbgate admit` with the Mac offline, `--private`, a lying, hanging or unreachable dispatcher, usage errors                                                                        |
 
 ## Found and fixed while building the suite
 

@@ -1,4 +1,13 @@
-import { type Decision, decide, mayRunInCloud, resolveTier, type TaskContext } from "@ebbgate/core";
+import {
+  applyIntensityHint,
+  type Decision,
+  decide,
+  INTENSITY_RANK,
+  type Intensity,
+  isTwoAxisMode,
+  resolveTier,
+  type TaskContext,
+} from "@ebbgate/core";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-types.js";
 import { authorizeApi } from "../auth.js";
@@ -11,33 +20,21 @@ import {
 } from "../paperclip/wake-class.js";
 import { annotateDeferral } from "../services/annotate.js";
 import {
-  emitTaskQueued,
-  emitTaskRouted,
-  emitTaskStarted,
-  emitTaskTerminal,
-} from "../services/events.js";
-import {
-  expiryFor,
   getActiveDeferredByIssueId,
   getDeferredByRunId,
   linkRunAlias,
-  persistDeferred,
+  listEligibleDeferredByIssueId,
   supersedeActiveDeferral,
 } from "../services/queue.js";
-import { relayResponse } from "../services/relay.js";
 import { annotateFailClosedDefer, applyResolvedLabels } from "../services/resolve-labels.js";
-import { forwardToRunner, idempotencyKeyFor } from "../services/runner.js";
+import { routeAndDispatch } from "../services/route-task.js";
+import { getRun, recordDecision } from "../services/runs.js";
 import {
-  finishRun,
-  getRun,
-  insertRunning,
-  markDispatched,
-  recordDecision,
-} from "../services/runs.js";
-
-function ttl(expiresAt: string | undefined): { expiresAt?: string } {
-  return expiresAt ? { expiresAt } : {};
-}
+  capabilityFieldsWithHint,
+  intensityHintFrom,
+  storedIntensityHint,
+  strongestIntensityHint,
+} from "../services/task-capability.js";
 
 export function runRoutes(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -69,39 +66,7 @@ export function runRoutes(): Hono<AppEnv> {
     const events = c.get("events");
     const now = c.get("now");
     const fetchFn = c.get("fetch");
-
-    /**
-     * Record the runner's outcome, unless interruption recovery already took the
-     * run over (the update is conditional on the run still being `running`).
-     */
-    const settle = (
-      runId: string,
-      status: number,
-      meta: {
-        agentId: string;
-        issueId?: string;
-        tier: TaskContext["tier"];
-        target: "local" | "cloud";
-        nodeId?: string;
-      },
-    ): void => {
-      const outcome = status >= 200 && status < 300 ? "completed" : "failed";
-      if (!finishRun(db, runId, outcome, now().toISOString(), status)) {
-        logger.info({ runId, status }, "late runner response ignored; run was already re-decided");
-        return;
-      }
-      emitTaskTerminal(events, {
-        outcome,
-        taskId: runId,
-        agentId: meta.agentId,
-        ...(meta.issueId ? { issueId: meta.issueId } : {}),
-        tier: meta.tier,
-        target: meta.target,
-        ...(meta.nodeId ? { nodeId: meta.nodeId } : {}),
-        httpStatus: status,
-        ts: now().toISOString(),
-      });
-    };
+    const inflight = c.get("inflight");
 
     let input: ReturnType<typeof paperclip.parseRun>;
     try {
@@ -113,6 +78,9 @@ export function runRoutes(): Hono<AppEnv> {
 
     const wake = classifyPaperclipWake(input);
     const tier = resolveTier(input.agentId, config);
+    // Intensity/role/models come from config; a payload hint may only raise
+    // intensity (never lower it, never touch tier) — I8 / mutant 8.
+    const capability = capabilityFieldsWithHint(input.agentId, config, intensityHintFrom(body));
     const task: TaskContext = {
       runId: input.runId,
       agentId: input.agentId,
@@ -121,7 +89,40 @@ export function runRoutes(): Hono<AppEnv> {
       ...(input.wakeReason ? { wakeReason: input.wakeReason } : {}),
       tier,
       labels: input.labels,
+      ...capability,
     };
+
+    // Two-axis: a hintless wake — a post-202 recovery, or the /run Paperclip
+    // sends after a drain was closed as `woken` — must recover the raise-only
+    // intensity stored on the issue's deferrals. Otherwise the task is rebuilt at
+    // config intensity and can be re-placed on a weaker node (I8 / mutant 8).
+    //
+    // Consider *every* eligible hold for the issue (active rows plus closed ones
+    // eligible the same way as getLatestDeferredByIssueId) and take the strongest
+    // hint, so a newer active row can never mask an older stronger hold. Each
+    // row contributes both its payload hint and its persisted inherited_intensity.
+    // Raise-only; presence-only mode is untouched.
+    let inheritedIntensity: Intensity | undefined;
+    if (isTwoAxisMode(config.routing) && task.issueId) {
+      let strongest: Intensity | undefined;
+      for (const hold of listEligibleDeferredByIssueId(db, task.issueId, task.agentId)) {
+        const hint = strongestIntensityHint(
+          storedIntensityHint(hold.payload_json),
+          hold.inherited_intensity,
+        );
+        if (hint && (!strongest || INTENSITY_RANK[hint] > INTENSITY_RANK[strongest])) {
+          strongest = hint;
+        }
+      }
+      // The intensity this request resolves to on its own (config + its own body
+      // hint). Anything above it is inherited and must be persisted separately, so
+      // a later hintless re-deferral or interrupted-run recovery cannot lose it.
+      const bodyResolved = capability.intensity;
+      if (strongest) task.intensity = applyIntensityHint(bodyResolved, strongest);
+      if (task.intensity && INTENSITY_RANK[task.intensity] > INTENSITY_RANK[bodyResolved]) {
+        inheritedIntensity = task.intensity;
+      }
+    }
 
     // Idempotent ingress: a re-submit of a run Ebbgate already holds is answered
     // from the stored state and never dispatched or queued a second time.
@@ -177,6 +178,9 @@ export function runRoutes(): Hono<AppEnv> {
               why: probe.why,
             },
             decidedAt,
+            // Two-axis: the probe reason may not carry intensity; record what the
+            // task resolves to. Presence-only mode stores null.
+            ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
           });
           // Info only — never error. Ids and wake class; no payload/secrets (I4).
           logger.info(
@@ -246,66 +250,57 @@ export function runRoutes(): Hono<AppEnv> {
     if (resolved.failClosed) {
       decision = annotateFailClosedDefer(decision, resolved.failClosed.error);
     }
-    const decidedAt = now().toISOString();
-    recordDecision(db, {
-      runId: task.runId,
-      agentId: task.agentId,
-      ...(task.issueId ? { issueId: task.issueId } : {}),
-      tier: effectiveTier,
-      decision,
-      decidedAt,
-    });
-    emitTaskRouted(events, {
-      taskId: task.runId,
-      agentId: task.agentId,
-      ...(task.issueId ? { issueId: task.issueId } : {}),
-      decision,
-      ts: decidedAt,
-    });
-    logDemoDecision(c.get("demo"), { task, tier: effectiveTier, nodes, decision });
 
-    if (decision.action === "defer") {
-      // CLI-origin tasks (`wakeReason: ebbgate_cli`) have no Paperclip issue/agent
-      // to wake; drain re-dispatches the stored payload instead.
-      const resumeVia =
-        input.wakeReason === "ebbgate_cli" ? ("replay" as const) : ("wake" as const);
-      // Persist first, then notify Paperclip / notifier (invariant 3).
-      const persisted = persistDeferred(db, {
-        runId: task.runId,
-        ...(task.issueId ? { issueId: task.issueId } : {}),
-        agentId: task.agentId,
-        companyId: task.companyId,
-        tier: effectiveTier,
-        reason: decision.reason,
-        payload: storeBody,
-        createdAt: decidedAt,
+    // CLI-origin tasks (`wakeReason: ebbgate_cli`) have no Paperclip issue/agent
+    // to wake; drain re-dispatches the stored payload instead.
+    const resumeVia = input.wakeReason === "ebbgate_cli" ? ("replay" as const) : ("wake" as const);
+    const provider = config.cloud?.provider;
+
+    const result = await routeAndDispatch(
+      {
+        db,
+        config,
+        events,
+        notifier,
+        logger,
+        now,
+        fetch: fetchFn,
+        inflight,
+        deferTtlHours: config.agents[task.agentId]?.deferTtlHours,
+      },
+      {
+        task,
+        storeBody,
+        forwardBody: body,
+        headers: c.req.raw.headers,
+        nodes,
+        decision,
         resumeVia,
-        ...ttl(expiryFor(decidedAt, config.agents[task.agentId]?.deferTtlHours)),
-      });
-      if (!persisted.created) {
-        // A concurrent re-submit won the insert; it owns the annotations.
+        ...(provider ? { provider } : {}),
+        ...(inheritedIntensity ? { inheritedIntensity } : {}),
+      },
+    );
+
+    logDemoDecision(c.get("demo"), {
+      task,
+      tier: effectiveTier,
+      nodes,
+      decision: result.decision ?? decision,
+    });
+
+    if (result.kind === "deferred") {
+      if (result.duplicate) {
         return c.json(
           {
             status: "accepted",
             action: "defer",
-            reason: persisted.row.reason,
+            reason: result.decision.reason,
             duplicate: true,
-            ...wakeBlock(wake, persisted.row.run_id),
+            ...wakeBlock(wake),
           },
           202,
         );
       }
-
-      emitTaskQueued(events, {
-        taskId: task.runId,
-        agentId: task.agentId,
-        ...(task.issueId ? { issueId: task.issueId } : {}),
-        tier: effectiveTier,
-        code: decision.why.code,
-        text: decision.why.text,
-        ts: decidedAt,
-      });
-
       if (task.issueId) {
         await annotateDeferral(
           { db, config, paperclip, logger },
@@ -316,11 +311,6 @@ export function runRoutes(): Hono<AppEnv> {
           },
         );
       }
-
-      if (decision.notify) {
-        await notifier.notify("task_deferred", null, decision.reason);
-      }
-
       // Paperclip 2026.1207.0 treats any 2xx as success and ignores the body, so a
       // deferred run is recorded as `succeeded`; it may later re-wake the issue
       // as issue_disposition_repair (possibly after a scheduled_retry delay).
@@ -328,139 +318,17 @@ export function runRoutes(): Hono<AppEnv> {
         {
           status: "accepted",
           action: "defer",
-          reason: decision.reason,
+          reason: result.decision.reason,
           ...wakeBlock(wake),
         },
         202,
       );
     }
 
-    if (decision.action === "cloud") {
-      if (!mayRunInCloud(tier)) {
-        // Defense in depth — should be unreachable given decide() guard.
-        logger.error({ runId: task.runId }, "refusing cloud dispatch for private tier");
-        return c.json({ error: "private tasks never run in the cloud" }, 500);
-      }
-      const cloudRunner = config.cloud?.runner;
-      if (!cloudRunner) {
-        // Unreachable: config load rejects `cloud` actions without a cloud runner.
-        logger.error({ runId: task.runId }, "cloud action without a configured cloud runner");
-        return c.json({ error: "no cloud runner configured" }, 500);
-      }
-      const fresh = insertRunning(db, {
-        runId: task.runId,
-        ...(task.issueId ? { issueId: task.issueId } : {}),
-        agentId: task.agentId,
-        companyId: task.companyId,
-        target: "cloud",
-        startedAt: decidedAt,
-        payload: storeBody,
-      });
-      if (!fresh) return c.json({ error: "duplicate run" }, 409);
-      try {
-        markDispatched(db, task.runId, now().toISOString());
-        emitTaskStarted(events, {
-          taskId: task.runId,
-          agentId: task.agentId,
-          ...(task.issueId ? { issueId: task.issueId } : {}),
-          tier: effectiveTier,
-          target: "cloud",
-          ts: now().toISOString(),
-        });
-        // Forward the original wake body unchanged; storeBody may carry fetched labels.
-        const result = await forwardToRunner(cloudRunner, body, c.req.raw.headers, fetchFn, {
-          timeoutMs: config.server.runnerTimeoutMs,
-          idempotencyKey: idempotencyKeyFor(task.runId),
-          forwardAuthorization: false,
-        });
-        settle(task.runId, result.status, {
-          agentId: task.agentId,
-          ...(task.issueId ? { issueId: task.issueId } : {}),
-          tier: effectiveTier,
-          target: "cloud",
-        });
-        return relayResponse(result);
-      } catch (err) {
-        if (finishRun(db, task.runId, "failed", now().toISOString(), 502)) {
-          emitTaskTerminal(events, {
-            outcome: "failed",
-            taskId: task.runId,
-            agentId: task.agentId,
-            ...(task.issueId ? { issueId: task.issueId } : {}),
-            tier: effectiveTier,
-            target: "cloud",
-            httpStatus: 502,
-            ts: now().toISOString(),
-          });
-        }
-        logger.error({ err: String(err) }, "cloud forward failed");
-        return c.json({ error: "cloud runner unreachable" }, 502);
-      }
+    if (result.kind === "error") {
+      return c.json({ error: result.error }, result.status);
     }
-
-    // local
-    const nodeId = decision.node;
-    const runnerUrl = Object.hasOwn(config.nodes, nodeId)
-      ? config.nodes[nodeId]?.runner
-      : undefined;
-    if (!runnerUrl) {
-      return c.json({ error: `no runner for node ${nodeId}` }, 500);
-    }
-    const fresh = insertRunning(db, {
-      runId: task.runId,
-      ...(task.issueId ? { issueId: task.issueId } : {}),
-      agentId: task.agentId,
-      companyId: task.companyId,
-      target: "local",
-      nodeId,
-      priority: decision.priority,
-      startedAt: decidedAt,
-      payload: storeBody,
-    });
-    if (!fresh) return c.json({ error: "duplicate run" }, 409);
-    try {
-      markDispatched(db, task.runId, now().toISOString());
-      emitTaskStarted(events, {
-        taskId: task.runId,
-        agentId: task.agentId,
-        ...(task.issueId ? { issueId: task.issueId } : {}),
-        tier: effectiveTier,
-        target: "local",
-        nodeId,
-        priority: decision.priority,
-        ts: now().toISOString(),
-      });
-      const result = await forwardToRunner(runnerUrl, body, c.req.raw.headers, fetchFn, {
-        timeoutMs: config.server.runnerTimeoutMs,
-        idempotencyKey: idempotencyKeyFor(task.runId),
-      });
-      settle(task.runId, result.status, {
-        agentId: task.agentId,
-        ...(task.issueId ? { issueId: task.issueId } : {}),
-        tier: effectiveTier,
-        target: "local",
-        nodeId,
-      });
-      return relayResponse(result);
-    } catch (err) {
-      if (!finishRun(db, task.runId, "failed", now().toISOString(), 502)) {
-        logger.info({ runId: task.runId }, "local forward ended after the run was interrupted");
-      } else {
-        emitTaskTerminal(events, {
-          outcome: "failed",
-          taskId: task.runId,
-          agentId: task.agentId,
-          ...(task.issueId ? { issueId: task.issueId } : {}),
-          tier: effectiveTier,
-          target: "local",
-          nodeId,
-          httpStatus: 502,
-          ts: now().toISOString(),
-        });
-      }
-      logger.error({ err: String(err) }, "local forward failed");
-      return c.json({ error: "local runner unreachable" }, 502);
-    }
+    return result.response;
   });
 
   return app;

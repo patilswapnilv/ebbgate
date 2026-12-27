@@ -112,10 +112,12 @@ describe("detectEnvironment", () => {
       platform: "linux",
       env: { PAPERCLIP_API_KEY: "good-key" },
       timeoutMs: 200,
+      smoke: false,
     });
 
     expect(d.ollama.url).toBe(DETECT_DEFAULTS.ollama);
     expect(d.ollama.models).toEqual(["llama3.2:latest", "qwen2.5:1.5b"]);
+    expect(d.ollama.presence).toBe("running");
     expect(d.paperclip.url).toBe(DETECT_DEFAULTS.paperclip);
     expect(d.paperclip.version).toBe("2026.1207.0");
     expect(d.paperclip.deploymentMode).toBe("local_trusted");
@@ -125,6 +127,8 @@ describe("detectEnvironment", () => {
     const text = formatDetectionSummary(d);
     expect(text).toContain("Ollama");
     expect(text).toContain("llama3.2:latest");
+    expect(text).toContain("LM Studio");
+    expect(text).toContain("LiteLLM");
     expect(text).toContain("2026.1207.0");
     expect(text).toContain("local_trusted");
     expect(text).toMatch(/API key.*valid/i);
@@ -150,6 +154,7 @@ describe("detectEnvironment", () => {
       platform: "darwin",
       env: {},
       timeoutMs: 200,
+      smoke: false,
     });
     expect(unset.paperclip.key).toBe("unset");
     expect(formatDetectionSummary(unset)).not.toMatch(/Bearer|secret|token=/i);
@@ -159,6 +164,7 @@ describe("detectEnvironment", () => {
       platform: "darwin",
       env: { PAPERCLIP_API_KEY: "bad-secret-should-not-leak" },
       timeoutMs: 200,
+      smoke: false,
     });
     expect(bad.paperclip.key).toBe("invalid");
     expect(formatDetectionSummary(bad)).not.toContain("bad-secret-should-not-leak");
@@ -195,6 +201,7 @@ describe("ebbgate init (smart, platform-aware)", () => {
       fetch: fetchFn,
       env: { PAPERCLIP_API_KEY: "good-key" },
       platform: "linux",
+      smoke: false,
       ollama: { mode: "skip", skipReason: "test", platform: "linux", log: () => {} },
     });
 
@@ -221,6 +228,7 @@ describe("ebbgate init (smart, platform-aware)", () => {
       fetch: fetchFn,
       env: {},
       platform: "linux",
+      smoke: false,
     });
     expect(result.answers.model).toBe("qwen2.5:1.5b");
   });

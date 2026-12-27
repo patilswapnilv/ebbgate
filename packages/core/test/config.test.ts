@@ -172,6 +172,35 @@ describe("privacy validation", () => {
   });
 });
 
+describe("agent role header safety", () => {
+  function rawWithRole(role: string) {
+    return {
+      ...baseRaw([privateLocal, defaultCloud]),
+      agents: { agent_inbox: { tier: "private", role } },
+    };
+  }
+
+  it("rejects roles that are unsafe in an HTTP header value", () => {
+    for (const role of ["财务", "finance\nteam", "a\rb", "a\0b"]) {
+      const issues = issuesOf(() => parseConfig(rawWithRole(role)));
+      expect(issues.map((i) => i.path)).toContain("agents.agent_inbox.role");
+    }
+  });
+
+  it("accepts header-safe roles (ASCII and Latin-1)", () => {
+    expect(parseConfig(rawWithRole("finance")).agents.agent_inbox?.role).toBe("finance");
+    expect(parseConfig(rawWithRole("café")).agents.agent_inbox?.role).toBe("café");
+  });
+
+  it("still enforces the 1-64 length rule", () => {
+    expect(issuesOf(() => parseConfig(rawWithRole(""))).map((i) => i.path)).toContain(
+      "agents.agent_inbox.role",
+    );
+    const tooLong = issuesOf(() => parseConfig(rawWithRole("a".repeat(65))));
+    expect(tooLong.map((i) => i.path)).toContain("agents.agent_inbox.role");
+  });
+});
+
 describe("structural validation", () => {
   it("requires a default rule", () => {
     const issues = issuesOf(() => parseConfig(baseRaw([privateLocal])));
@@ -223,6 +252,19 @@ describe("structural validation", () => {
   });
 });
 
+describe("proxy port validation", () => {
+  it("rejects a proxy port equal to the dispatcher port when enabled", () => {
+    const raw = { ...baseRaw([privateLocal, defaultCloud]), proxy: { enabled: true, port: 8790 } };
+    const issues = issuesOf(() => parseConfig(raw));
+    expect(issues.some((i) => i.path === "proxy.port")).toBe(true);
+  });
+
+  it("allows a disabled proxy to reuse the dispatcher port", () => {
+    const raw = { ...baseRaw([privateLocal, defaultCloud]), proxy: { enabled: false, port: 8790 } };
+    expect(() => parseConfig(raw)).not.toThrow();
+  });
+});
+
 describe("deriveState", () => {
   const now = new Date("2026-11-16T10:01:00.000Z");
   const seen = "2026-11-16T10:00:30.000Z"; // 30 s ago
@@ -251,6 +293,28 @@ describe("deriveState", () => {
     expect(deriveState(report("mini", { mode: "available", onBattery: true }), seen, now, 90)).toBe(
       "available",
     );
+  });
+});
+
+describe("budgets and control config", () => {
+  it("accepts optional budgets and control sections with defaults", () => {
+    const config = parseConfig(
+      {
+        ...baseRaw([privateLocal, defaultCloud]),
+        budgets: {
+          dailyUsd: 25,
+          monthlyUsd: 400,
+          perProviderUsd: { openai: 100 },
+          perAgentUsd: { agent_research: 50 },
+        },
+        control: {},
+      },
+      {},
+    );
+    expect(config.budgets?.dailyUsd).toBe(25);
+    expect(config.budgets?.warnAt).toBe(0.8);
+    expect(config.budgets?.applyToLocal).toBe(false);
+    expect(config.control?.stopGraceMs).toBe(5_000);
   });
 });
 

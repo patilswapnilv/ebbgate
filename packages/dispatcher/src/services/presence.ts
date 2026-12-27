@@ -1,15 +1,21 @@
 import {
+  applyIntensityHint,
   type Decision,
   decide,
   deriveState,
   type EbbgateConfig,
+  INTENSITY_RANK,
+  type Intensity,
+  isTwoAxisMode,
   mayRunInCloud,
   type NodeStatus,
   type PresenceMode,
   type PresenceReport,
   type PresenceState,
   reasonFor,
+  resolveProviders,
   resolveTier,
+  selectProvidersForTier,
   type TaskContext,
   type Tier,
 } from "@ebbgate/core";
@@ -18,6 +24,7 @@ import { type DemoWriter, logDemoDecision, logDemoPresence } from "../demo.js";
 import type { Logger } from "../logger.js";
 import type { PaperclipClient } from "../paperclip/types.js";
 import { annotateDeferral, postPendingAnnotations } from "./annotate.js";
+import { applyBudgetGate, presenceFromNodes } from "./budgets.js";
 import {
   type EventBus,
   emitPresenceChanged,
@@ -33,6 +40,7 @@ import {
   type DeferredRow,
   drainDeferred,
   expiryFor,
+  getDeferredByRunId,
   newLeaseOwner,
   persistDeferred,
   queuePolicyFrom,
@@ -41,7 +49,7 @@ import {
   releaseStaleClaims,
 } from "./queue.js";
 import { annotateFailClosedDefer, applyResolvedLabels } from "./resolve-labels.js";
-import { forwardToRunner, idempotencyKeyFor } from "./runner.js";
+import { ebbgateHints, forwardToRunner, idempotencyKeyFor } from "./runner.js";
 import {
   claimInterruptedRuns,
   finishRun,
@@ -54,6 +62,11 @@ import {
   reconcileOrphanedRuns,
   recordDecision,
 } from "./runs.js";
+import {
+  capabilityFieldsWithHint,
+  storedIntensityHint,
+  strongestIntensityHint,
+} from "./task-capability.js";
 
 export interface NodeRow {
   id: string;
@@ -245,15 +258,32 @@ export function createPresenceService(deps: {
       dispatched_at: null,
       interrupted_reason: "node_offline",
       http_status: null,
+      pid: null,
+      process_name: null,
+      inherited_intensity: row.inherited_intensity,
     };
     const nodes = listNodeStatuses();
     const recovered = await recoveryTask(synthetic, payload);
+    // Operator stop may have cancelled the waking row during label resolution.
+    const stillHeld = getDeferredByRunId(db, row.run_id);
+    if (!stillHeld || stillHeld.status === "cancelled") {
+      throw new Error(`replay cancelled by operator stop`);
+    }
     const task = recovered.task;
     payload = recovered.storeBody;
     let decision: Decision = decide(task, nodes, config);
     if (recovered.failClosedError) {
       decision = annotateFailClosedDefer(decision, recovered.failClosedError);
     }
+    decision = applyBudgetGate(db, config, {
+      decision,
+      agentId: task.agentId,
+      tier: task.tier,
+      presence: presenceFromNodes(nodes),
+      now: now(),
+      events,
+      ...(config.cloud?.provider ? { provider: config.cloud.provider } : {}),
+    });
     if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
       logger.error({ runId: row.run_id }, "refusing cloud replay for private tier");
       decision = {
@@ -269,7 +299,7 @@ export function createPresenceService(deps: {
       };
     }
     if (decision.action === "defer") {
-      // Still no local capacity: leave the claim to fail/retry like a failed wake.
+      // Still no local capacity (or budget-held): leave the claim to fail/retry like a failed wake.
       // Label-lookup fail-closed also lands here so the drain backs off instead of cloud.
       throw new Error(`replay still deferred: ${decision.reason}`);
     }
@@ -291,6 +321,8 @@ export function createPresenceService(deps: {
       tier: task.tier,
       decision,
       decidedAt,
+      // Two-axis: record the intensity the replay placed with.
+      ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
     });
     emitTaskRouted(events, {
       taskId: row.run_id,
@@ -311,6 +343,7 @@ export function createPresenceService(deps: {
       startedAt: decidedAt,
       payload,
       origin: "replacement",
+      ...(recovered.inheritedIntensity ? { inheritedIntensity: recovered.inheritedIntensity } : {}),
     });
     if (!inserted) {
       logger.info(
@@ -335,6 +368,7 @@ export function createPresenceService(deps: {
       timeoutMs: config.server.runnerTimeoutMs,
       idempotencyKey: idempotencyKeyFor(row.run_id),
       forwardAuthorization: decision.action !== "cloud",
+      ...ebbgateHints(task, decision, config.routing),
     });
     const ok = result.status >= 200 && result.status < 300;
     finishRun(db, replacementId, ok ? "completed" : "failed", now().toISOString(), result.status);
@@ -352,6 +386,72 @@ export function createPresenceService(deps: {
     if (!ok) {
       throw new Error(`replay runner returned HTTP ${result.status}`);
     }
+  }
+
+  /**
+   * Labels for a dry-run decision, read from a stored payload. A parse failure
+   * yields no labels (fail closed on match.label). Never used for tier/intensity.
+   */
+  function labelsFromPayload(payloadJson: string): string[] {
+    const labels: string[] = [];
+    try {
+      const body = JSON.parse(payloadJson) as {
+        context?: { labels?: unknown };
+        labels?: unknown;
+      };
+      const raw = body.context?.labels ?? body.labels;
+      if (Array.isArray(raw)) {
+        for (const l of raw) {
+          if (typeof l === "string" && l.length > 0) labels.push(l);
+        }
+      }
+    } catch {
+      // Payload parse failure: decide with empty labels (fail closed on match.label).
+    }
+    return labels;
+  }
+
+  /**
+   * Pre-claim placeability so drains do not burn attempts on still-unplaceable work.
+   *
+   * - Private + configured providers with no eligible local entry: never placeable
+   *   (wake or replay) — avoids attempt burn and wake loops while hosted-only.
+   * - Legacy (presence-only) `resume_via = wake`: always placeable even if the Mac
+   *   is offline; waking Paperclip does not require a live local node, and the
+   *   re-decide happens on `/run`. Kept byte-identical to the one-axis behaviour.
+   * - Two-axis `resume_via = wake`: a fresh decide() that would still defer (the
+   *   laptop is up but only the studio is capable) is skipped, so a capability
+   *   hold does not loop wake -> /run -> defer (3.7).
+   * - `resume_via = replay`: requires a fresh decide() that is not defer (needs a
+   *   live capable target to forward). Capability fields come from config (I8).
+   */
+  function isDeferredPlaceable(row: DeferredRow): boolean {
+    const tier = resolveTier(row.agent_id, config);
+    const providers = resolveProviders(config);
+    if (tier === "private" && providers.length > 0) {
+      const { local } = selectProvidersForTier(tier, providers);
+      if (local.length === 0) return false;
+    }
+    if (row.resume_via !== "replay" && !isTwoAxisMode(config.routing)) return true;
+
+    const task: TaskContext = {
+      runId: row.run_id,
+      agentId: row.agent_id,
+      companyId: row.company_id,
+      ...(row.issue_id ? { issueId: row.issue_id } : {}),
+      tier,
+      labels: labelsFromPayload(row.payload_json),
+      // Config is the source of truth (I8); the stored intensity hint and any
+      // persisted inherited_intensity are re-applied raise-only so a capability
+      // hold is not pre-checked as placeable on a node too weak for it
+      // (D9 / mutant 8). Presence-only rows never carry inherited_intensity.
+      ...capabilityFieldsWithHint(
+        row.agent_id,
+        config,
+        strongestIntensityHint(storedIntensityHint(row.payload_json), row.inherited_intensity),
+      ),
+    };
+    return decide(task, listNodeStatuses(), config).action !== "defer";
   }
 
   function drain(): Promise<void> {
@@ -377,6 +477,7 @@ export function createPresenceService(deps: {
             owner,
             stopping: () => stopping,
             replayTask: replayDeferredTask,
+            isPlaceable: isDeferredPlaceable,
           });
         }
       } finally {
@@ -417,6 +518,16 @@ export function createPresenceService(deps: {
     if (next === "available") {
       await notifier.notify("node_online", nodeId, `node ${nodeId} is available`);
       await drain();
+      return;
+    }
+
+    // Two-axis: a capable node may enter `busy` and still be usable when policy
+    // permits `local-low` (for example the reserved studio when private work is
+    // held). Draining on that transition prevents a capability hold from staying
+    // pending while a node that could take it sits busy. Presence-only keeps the
+    // available-only trigger.
+    if (next === "busy" && isTwoAxisMode(config.routing)) {
+      await drain();
     }
   }
 
@@ -427,7 +538,13 @@ export function createPresenceService(deps: {
   async function recoveryTask(
     run: RunRow,
     payload: unknown,
-  ): Promise<{ task: TaskContext; storeBody: unknown; failClosedError?: string }> {
+  ): Promise<{
+    task: TaskContext;
+    storeBody: unknown;
+    failClosedError?: string;
+    /** Two-axis inherited intensity to carry onto the replacement row, if any. */
+    inheritedIntensity?: Intensity;
+  }> {
     let labels: string[] = [];
     let wakeReason: string | undefined;
     let tier: Tier = resolveTier(run.agent_id, config);
@@ -446,6 +563,11 @@ export function createPresenceService(deps: {
       tier = "private";
       parseFailed = true;
     }
+    // Intensity/role/models always come from config, never from the stored
+    // payload (I8 / mutant 9). The stored intensity hint and the row's persisted
+    // inherited_intensity are re-applied raise-only (D9 / mutant 8), so a task
+    // held for a stronger node is not silently downgraded when it is replayed or
+    // recovered.
     const task: TaskContext = {
       runId: run.run_id,
       agentId: run.agent_id,
@@ -454,8 +576,35 @@ export function createPresenceService(deps: {
       ...(wakeReason ? { wakeReason } : {}),
       tier,
       labels,
+      // Intensity/role/models always come from config, never from the stored
+      // payload — same rule as tier (I8 / mutant 9). The stored intensity hint
+      // is re-applied raise-only (D9 / mutant 8), so a task held for a stronger
+      // node is not silently downgraded when it is replayed or recovered.
+      ...capabilityFieldsWithHint(run.agent_id, config, storedIntensityHint(run.payload_json)),
     };
-    if (parseFailed) return { task, storeBody: payload };
+    // The row's persisted inherited_intensity is re-applied raise-only on top:
+    // this is what keeps a second deferral or an interrupted-run recovery from
+    // silently dropping a heavier need. Presence-only rows never carry one.
+    let inheritedIntensity: Intensity | undefined;
+    if (isTwoAxisMode(config.routing)) {
+      const base = task.intensity ?? "medium";
+      const combined = strongestIntensityHint(
+        storedIntensityHint(run.payload_json),
+        run.inherited_intensity,
+      );
+      const raised = combined ? applyIntensityHint(base, combined) : base;
+      if (INTENSITY_RANK[raised] > INTENSITY_RANK[base]) {
+        inheritedIntensity = raised;
+        task.intensity = raised;
+      }
+    }
+    if (parseFailed) {
+      return {
+        task,
+        storeBody: payload,
+        ...(inheritedIntensity ? { inheritedIntensity } : {}),
+      };
+    }
 
     const resolved = await applyResolvedLabels({
       task,
@@ -470,10 +619,19 @@ export function createPresenceService(deps: {
       );
       task.tier = "private";
       task.labels = [];
-      return { task, storeBody: payload, failClosedError: resolved.failClosed.error };
+      return {
+        task,
+        storeBody: payload,
+        failClosedError: resolved.failClosed.error,
+        ...(inheritedIntensity ? { inheritedIntensity } : {}),
+      };
     }
     task.labels = resolved.labels;
-    return { task, storeBody: resolved.storeBody };
+    return {
+      task,
+      storeBody: resolved.storeBody,
+      ...(inheritedIntensity ? { inheritedIntensity } : {}),
+    };
   }
 
   let recovering: Promise<void> | null = null;
@@ -528,6 +686,15 @@ export function createPresenceService(deps: {
     if (recovered.failClosedError) {
       decision = annotateFailClosedDefer(decision, recovered.failClosedError);
     }
+    decision = applyBudgetGate(db, config, {
+      decision,
+      agentId: task.agentId,
+      tier: task.tier,
+      presence: presenceFromNodes(nodes),
+      now: now(),
+      events,
+      ...(config.cloud?.provider ? { provider: config.cloud.provider } : {}),
+    });
     if (decision.action === "cloud" && !mayRunInCloud(task.tier)) {
       // Defense in depth, as on ingress: unreachable while decide() guards, but a
       // replayed private run must never be the one path that skips the check.
@@ -546,6 +713,11 @@ export function createPresenceService(deps: {
     }
     const decidedAt = now().toISOString();
     logDemoDecision(demo, { task, tier: task.tier, nodes, decision });
+    // Preserve CLI/direct replay mode through interruption recovery.
+    const resumeVia =
+      task.wakeReason === "ebbgate_cli" || task.wakeReason === "ebbgate_direct"
+        ? ("replay" as const)
+        : ("wake" as const);
 
     if (decision.action === "defer") {
       // The deferred row and the recovery marker commit together.
@@ -557,6 +729,7 @@ export function createPresenceService(deps: {
           tier: task.tier,
           decision,
           decidedAt,
+          ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
         });
         persistDeferred(db, {
           runId: `${run.run_id}:redecide`,
@@ -567,6 +740,10 @@ export function createPresenceService(deps: {
           reason: decision.reason,
           payload: storeBody,
           createdAt: decidedAt,
+          resumeVia,
+          ...(recovered.inheritedIntensity
+            ? { inheritedIntensity: recovered.inheritedIntensity }
+            : {}),
           ...withExpiry(deferExpiry(run.agent_id, decidedAt)),
         });
         markRecovered(db, run.run_id, decidedAt);
@@ -623,6 +800,7 @@ export function createPresenceService(deps: {
         tier: task.tier,
         decision,
         decidedAt,
+        ...(isTwoAxisMode(config.routing) ? { intensity: task.intensity } : {}),
       });
       const fresh = insertRunning(db, {
         runId: replacementId,
@@ -636,6 +814,9 @@ export function createPresenceService(deps: {
         startedAt: decidedAt,
         payload: storeBody,
         origin: "replacement",
+        ...(recovered.inheritedIntensity
+          ? { inheritedIntensity: recovered.inheritedIntensity }
+          : {}),
       });
       markRecovered(db, run.run_id, decidedAt);
       return fresh;
@@ -669,6 +850,7 @@ export function createPresenceService(deps: {
         timeoutMs: config.server.runnerTimeoutMs,
         idempotencyKey: idempotencyKeyFor(run.run_id),
         forwardAuthorization: decision.action !== "cloud",
+        ...ebbgateHints(task, decision, config.routing),
       });
       const ok = result.status >= 200 && result.status < 300;
       if (!ok) {
@@ -902,8 +1084,13 @@ export function createPresenceService(deps: {
       // Retry wakes that failed earlier, and recover claims abandoned by a crash,
       // without waiting for another transition. Expired claims are released here
       // first, so a stranded `waking` row is retried even when nothing else is pending.
-      const anyAvailable = listNodeStatuses().some((n) => n.state === "available");
-      if (!anyAvailable) return;
+      // Two-axis also retries while a node is merely `busy` (policy may still allow
+      // `local-low`); the pre-check keeps unplaceable rows from burning attempts.
+      const twoAxis = isTwoAxisMode(config.routing);
+      const anyDrainable = listNodeStatuses().some(
+        (n) => n.state === "available" || (twoAxis && n.state === "busy"),
+      );
+      if (!anyDrainable) return;
       releaseStaleClaims(db, now(), policy.leaseMs, policy.maxAttempts);
       if (countPendingDeferred(db) > 0) await drain();
     },

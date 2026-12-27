@@ -32,6 +32,15 @@ export function listen(app: FetchApp, opts: ListenOptions): Promise<Server> {
 
   const server = createServer((incoming, outgoing) => {
     void (async () => {
+      // Abort the Fetch Request signal if the client disconnects before the
+      // response finishes (including while awaiting upstream headers/body).
+      const requestAbort = new AbortController();
+      const onClose = (): void => {
+        if (!outgoing.writableEnded) requestAbort.abort();
+      };
+      outgoing.once("close", onClose);
+      if (outgoing.destroyed) requestAbort.abort();
+
       try {
         // Count bytes as they arrive; never trust Content-Length alone.
         const chunks: Buffer[] = [];
@@ -53,6 +62,8 @@ export function listen(app: FetchApp, opts: ListenOptions): Promise<Server> {
           return;
         }
 
+        if (requestAbort.signal.aborted) return;
+
         const rawBody = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
         const hostHeader = incoming.headers.host ?? `${host}:${opts.port}`;
         const url = new URL(incoming.url ?? "/", `http://${hostHeader}`);
@@ -68,12 +79,16 @@ export function listen(app: FetchApp, opts: ListenOptions): Promise<Server> {
         }
 
         const method = incoming.method ?? "GET";
-        const init: RequestInit = { method, headers };
+        const init: RequestInit = { method, headers, signal: requestAbort.signal };
         if (rawBody && method !== "GET" && method !== "HEAD") {
           init.body = new Uint8Array(rawBody);
         }
 
         const response = await app.fetch(new Request(url, init));
+        if (outgoing.destroyed || outgoing.writableEnded) {
+          void response.body?.cancel().catch(() => {});
+          return;
+        }
         outgoing.statusCode = response.status;
         response.headers.forEach((value, key) => {
           // Node sets transfer-encoding itself when streaming.
@@ -102,13 +117,15 @@ export function listen(app: FetchApp, opts: ListenOptions): Promise<Server> {
 
         outgoing.end(Buffer.from(await response.arrayBuffer()));
       } catch {
-        if (!outgoing.headersSent) {
+        if (!outgoing.destroyed && !outgoing.headersSent) {
           outgoing.statusCode = 500;
           outgoing.setHeader("content-type", "application/json");
         }
-        if (!outgoing.writableEnded) {
+        if (!outgoing.destroyed && !outgoing.writableEnded) {
           outgoing.end(JSON.stringify({ error: "internal error" }));
         }
+      } finally {
+        outgoing.off("close", onClose);
       }
     })();
   });

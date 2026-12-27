@@ -29,6 +29,9 @@ Codes are stable: match on them in scripts and alerts. The sentence may be rewor
 | `HELD_MAC_BUSY`               | held until your Mac is free, because the policy says to wait             |
 | `HELD_POLICY`                 | held because the policy says to wait                                     |
 | `HELD_NO_RULE`                | held because no policy rule matched (safe fallback)                      |
+| `HELD_LABEL_LOOKUP_FAILED`    | held because issue label lookup failed (fail closed)                     |
+| `HELD_BUDGET_EXCEEDED`        | held because a spend budget hard cap was reached (paid/cloud runs)       |
+| `CANCELLED_BY_CONTROL`        | cancelled by an operator stop request                                    |
 | `HELD_UNKNOWN`                | (status only) deferred before the audit log existed; stored reason shown |
 | `ADMIT_NODE` / `ADMIT_REMOTE` | admission granted on this node / remotely                                |
 | `REFUSE_UNKNOWN_NODE`         | admission probe named a node that isn't configured                       |
@@ -46,7 +49,9 @@ saw and the matched `rule` (index or `default`).
 Table `decision_audit` (migration `006_decision_audit.sql`), separate from the queue.
 One row per decision: kind (`route` / `admission`), task (run) id, agent id, issue id,
 environment id (admission), decision, target (node id, `cloud`, `queue`, `remote`),
-tier, reason code and text, rule, presence state, timestamp.
+tier, reason code and text, rule, presence state, timestamp. Migration
+`014_two_axis_audit.sql` adds nullable `intensity` and `model` columns, recorded when
+two-axis routing contributed to the placement.
 
 - **No payloads, prompts or secrets** are ever written to it.
 - **Append-only:** a trigger rejects every `UPDATE`.
@@ -67,17 +72,29 @@ Read endpoints accept a Bearer token with `read` scope, or the legacy
 
 - `GET /status` — `presence` (overall + per node), `queue` counts (`pending`, `waking`,
   `done`, `expired`, `held`), `waiting` (oldest first, up to 100, each with `code`,
-  `text`, and when wakes are retrying: `attempts`, `nextAttemptAt`, `lastErrorClass`),
+  `text`, `intensity`/`model` when a two-axis capability hold applies, and when wakes
+  are retrying: `attempts`, `nextAttemptAt`, `lastErrorClass`),
   `heldByReason`, `topReason`. The v0.1 fields (`nodes`, `queueDepth`,
   `inFlight`, `recentDecisions`) are kept; `inFlight` no longer includes payloads.
 - `GET /decisions?taskId=&agentId=&kind=route|admission&limit=1..500` — audit entries,
-  newest first. With `taskId`, also `waiting` (the task's queue entry, or `null`) and
+  newest first, each with `intensity`/`model` when two-axis routing applied. With
+  `taskId`, also `waiting` (the task's queue entry, or `null`) and
   `outcome` (`{ status, httpStatus }` for a finished run, or `null`).
   A run id matches its derived ids (`<run>:redecide`, `<run>:local`, `<run>:cloud`).
 - `GET /events` — live Server-Sent Events stream of the same decision surface
-  (plus task lifecycle, presence changes and daemon heartbeats). Each `data:` line
-  is a JSON `EbbgateEventV1` (`schemaVersion: "1"`). Reconnect with `Last-Event-ID`
-  or `?cursor=<id>`.
+  (plus task lifecycle, presence changes, daemon heartbeats, budget alerts,
+  stop/cancel, and `hardware.updated` / `providers.updated`). Each `data:` line
+  is a JSON `EbbgateEventV1` (`schemaVersion: "1"`). Reconnect with
+  `Last-Event-ID` or `?cursor=<id>`. Extra control-plane event types:
+  `task.cancelled`, `budget.warning`, `budget.exceeded`, `run.stop`.
+- `GET /budgets` / `GET /spend` — spend ledger summary (USD counters; no bodies).
+- `GET /audit` — append-only control-plane audit (stop/cancel requests and outcomes).
+- `POST /tasks` — direct (non-Paperclip) task submission; same privacy gate and queue.
+- `POST /runs/:id/stop` (or `POST /tasks/:id/cancel`) — SIGINT-first safe stop
+  (`control` scope); never auto-SIGKILL in v1.
+- `GET /hardware` / `GET /providers` — host compute profile (tiers `t1`–`t5`),
+  local model fit/speed estimates, and the redacted provider registry (never
+  API keys). `POST /discovery/refresh` re-probes local runtimes.
 
 ## CLI
 
@@ -90,6 +107,7 @@ The dispatcher comes from `--dispatcher` or `EBBGATE_DISPATCHER_URL` (default
 ebbgate status            # presence, queue counts, why each waiting task waits
 ebbgate status --json
 ebbgate status --swiftbar # SwiftBar / xbar menu document (always exit 0)
+ebbgate probe [--json]    # hardware tier + local model fit/speed (AgentBar)
 ebbgate why <taskId>      # exit 0 found, 1 no decisions recorded, 2 error
 ebbgate why <taskId> --json
 ebbgate decisions --agent agent_inbox --kind route --limit 20 [--json]

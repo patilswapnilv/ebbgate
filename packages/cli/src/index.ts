@@ -40,6 +40,7 @@ export {
   type PresenceMethod,
   pickDefaultModel,
   presenceMethod,
+  type RuntimeDetection,
 } from "./detect.js";
 export {
   applySafeFixes,
@@ -106,6 +107,20 @@ export {
   parsePaperclipSecretId,
 } from "./paperclip-secret-ref.js";
 export {
+  classifyRuntimePresence,
+  defaultInstallProbe,
+  formatRuntimePresenceLine,
+  probeLitellmInstall,
+  probeLmStudioInstall,
+  probeOllamaInstall,
+  probePaperclipInstall,
+  type RuntimeId,
+  type RuntimeInstallEvidence,
+  type RuntimeInstallProbe,
+  type RuntimePresence,
+  runtimeStartCommand,
+} from "./runtime-install.js";
+export {
   listenUrl,
   parseServeArgs,
   type ResolvedServe,
@@ -117,6 +132,18 @@ export {
   type ServeOptions,
   startServe,
 } from "./serve.js";
+export {
+  runConnectorSmokes,
+  type SmokeConnectorId,
+  type SmokeFailureKind,
+  type SmokeOptions,
+  type SmokeResult,
+  type SmokeStatus,
+  type SmokeTarget,
+  shouldSkipSmoke,
+  smokeFixHint,
+  smokeToCheckStatus,
+} from "./smoke.js";
 export {
   parseTryArgs,
   runTryCommand,
