@@ -6,7 +6,7 @@ A self-contained, **zero-dependency** demo of the proposed _two-axis_ Ebbgate ro
 - axis 2: **task intensity vs. node capability** (can that node actually run it?)
 - a **fail-closed privacy gate** over both: a `private` task is only ever run on a capable local node or held at the gate, never sent to the cloud.
 
-> Preview of the [two-axis routing technical spec](../../docs/two-axis-routing.md). Runners are **simulated**: no model is called and nothing leaves this process. The output demonstrates routing and gating behaviour, not model quality or speed. What ships today on npm (`ebbgate@0.1.x`) is still presence-only; see the root [README](../../README.md).
+> Preview of the [two-axis routing technical spec](../../docs/two-axis-routing.md). Runners are **simulated**: no model is called and nothing leaves this process. The output demonstrates routing and gating behaviour, not model quality or speed. Ebbgate keeps presence-only routing by default, and two-axis routing is opt-in via `routing.mode: two-axis`; see the root [README](../../README.md).
 
 ## Run it
 
